@@ -3,6 +3,7 @@ import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import {
   Aws,
+  type CfnResource,
   Duration,
   Fn,
   Lazy,
@@ -26,7 +27,7 @@ import * as lambda from "aws-cdk-lib/aws-lambda";
 import * as logs from "aws-cdk-lib/aws-logs";
 import * as ssm from "aws-cdk-lib/aws-ssm";
 import { Construct } from "constructs";
-import { origin, pageAddress, Roles } from "./shared";
+import { DURABLE, origin, pageAddress, Roles } from "./shared";
 
 /** A domain name of the broker's own. */
 export interface BrokerDomain {
@@ -372,6 +373,15 @@ const LOWEST_AGENT_VERSION = "0.1.0";
  * apart.
  */
 const OUTSIDE_ISSUER_AGENT_VERSION = "0.2.0";
+
+/**
+ * What depends on AWS's own address of a broker, which the update procedure says where it
+ * stops an update that would end the broker's API (bin/update.mjs). The address is kept
+ * as an issuer's URL is (ticket #396): it is every token's `aud` (spec #360, decision 4),
+ * and the address a 0.1.x agent keeps and runs on (decision 60).
+ */
+const BROKER_ADDRESS =
+  "It owns AWS's own address of the broker, which is in the `aud` of every token for it, the address that each device registered through it keeps and reports to, and the first of the broker's addresses in its discovery document. A new API has a new address: every token for the old one is refused, so each person signs in again at the new one, and an issuer that admits the broker is deployed with its new addresses; each device registered through it calls an address that no longer answers, so its tunnel is registered again; and whoever was given the old address is given the new one. A domain name of the broker's keeps its tokens and the devices registered through it, since it is mapped to the new API.";
 
 /** The path of an agent's report. */
 const REPORT = "/report";
@@ -779,6 +789,10 @@ export class Broker extends Construct {
       new apigateway.ApiMapping(domain, "Mapping", { api, domainName: domain });
       return domain;
     });
+    // AWS's own hostname for the API is its id, so a new API is a new address, and the
+    // update procedure stops a change set that would replace or remove this one
+    // (bin/update.mjs).
+    (api.node.defaultChild as CfnResource).addMetadata(DURABLE, BROKER_ADDRESS);
     this.url = addresses[1] ?? api.apiEndpoint;
     this.addresses = [api.apiEndpoint, ...addresses.slice(1)];
   }

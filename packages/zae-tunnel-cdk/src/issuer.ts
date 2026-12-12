@@ -15,7 +15,7 @@ import * as kms from "aws-cdk-lib/aws-kms";
 import * as lambda from "aws-cdk-lib/aws-lambda";
 import * as logs from "aws-cdk-lib/aws-logs";
 import { Construct } from "constructs";
-import { origin, Roles } from "./shared";
+import { DURABLE, origin, Roles } from "./shared";
 
 /**
  * Who of a GitHub organisation may have a token for one broker: its policy at the issuer.
@@ -197,11 +197,6 @@ const FAMILY = "family";
 /** The attribute DynamoDB's time to live reads. */
 const EXPIRES = "expires";
 
-/**
- * The metadata of a resource that owns a URL a deployment cannot change, which the update
- * procedure reads in the deployed template (bin/update.mjs): what depends on the URL.
- */
-const DURABLE = "zae-tunnel:durable";
 const ISSUER_URL =
   "It owns the issuer's URL, which is the `iss` of every token the issuer signs, the issuer that each broker at it is given, part of the name of every owner of a tunnel at those brokers, and the GitHub App's callback. A new API has a new URL: each broker refuses the issuer's tokens until it is deployed with the new one, the App's callback has to be changed at GitHub, and every owner is named anew, so the tunnels they have are nobody's. Keeping the issuer's table and its keys does not bring the URL back.";
 

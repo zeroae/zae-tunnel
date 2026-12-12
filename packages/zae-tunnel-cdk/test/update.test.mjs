@@ -54,6 +54,16 @@ function issuerApi(template) {
   return api;
 }
 
+/** The broker's API: the one named for the deployment, `zae-tunnel-home`. */
+function brokerApi(template) {
+  const apis = idOf(template, "AWS::ApiGatewayV2::Api");
+  const [api] = apis.filter(
+    (id) => template.Resources[id].Properties.Name === "zae-tunnel-home",
+  );
+  assert.ok(api, `no broker's API among ${apis}`);
+  return api;
+}
+
 /** A change of a resource, as DescribeChangeSet gives it. */
 const change = (template, id, Action, Replacement) => ({
   Type: "Resource",
@@ -84,9 +94,20 @@ if (command === "cdk") {
     const out = option("--output");
     mkdirSync(out, { recursive: true });
     writeFileSync(join(out, "manifest.json"), JSON.stringify(state.manifest));
+    // The template the change set is made from, where the manifest names it.
+    for (const artifact of Object.values(state.manifest.artifacts ?? {})) {
+      const file = artifact.properties?.templateFile;
+      if (file) writeFileSync(join(out, file), JSON.stringify(state.synthesized));
+    }
     for (const [dir, manifest] of Object.entries(state.nested ?? {})) {
       mkdirSync(join(out, dir), { recursive: true });
       writeFileSync(join(out, dir, "manifest.json"), JSON.stringify(manifest));
+      for (const artifact of Object.values(manifest.artifacts ?? {})) {
+        const file = artifact.properties?.templateFile;
+        if (file) {
+          writeFileSync(join(out, dir, file), JSON.stringify(state.synthesized));
+        }
+      }
     }
   }
   process.exit(state.cdkStatus ?? 0);
@@ -114,6 +135,7 @@ function update(
   {
     changes,
     template = deployed(),
+    synthesized = template,
     args = [],
     manifest,
     nested,
@@ -133,6 +155,7 @@ function update(
     JSON.stringify({
       log,
       template,
+      synthesized,
       nested,
       manifest: manifest ?? {
         version: "48.0.0",
@@ -208,6 +231,73 @@ test("an update that would replace the issuer's API is stopped, nothing is appli
   ]) {
     assert.match(ran.stderr, dependent);
   }
+});
+
+// Ticket #396: AWS's own address of a broker is as durable as an issuer's URL, so an update
+// that would replace or remove the broker's API is stopped the same way, with what depends
+// on the address.
+test("an update that would replace the broker's API, or remove it, is stopped, nothing is applied, and it says what depends on the address", (t) => {
+  const template = deployed();
+  const api = brokerApi(template);
+
+  for (const [changes, said] of [
+    [[change(template, api, "Modify", "True")], `would replace ${api}`],
+    [
+      [change(template, api, "Remove"), change(template, "Renamed", "Add")],
+      `would remove ${api}`,
+    ],
+  ]) {
+    const ran = update(t, { template, changes });
+
+    assert.equal(ran.status, 1, ran.stderr);
+    assert.deepEqual(ran.calls.filter(executes), []);
+    assert.ok(
+      ran.calls.some(
+        ([command, , call]) =>
+          command === "aws" && call === "delete-change-set",
+      ),
+      JSON.stringify(ran.calls),
+    );
+    assert.match(ran.stderr, new RegExp(said));
+    for (const dependent of [
+      /`aud` of every token/,
+      /device registered through it/,
+      /discovery document/,
+      /Nothing was applied/,
+    ]) {
+      assert.match(ran.stderr, dependent);
+    }
+  }
+});
+
+// Ticket #396: a deployment of release 0.1.x has a broker's API with no mark, so the update
+// that brings this release reads the mark in the template its change set was made from.
+test("the first update of a release 0.1.x deployment, whose broker's API has no mark yet, is stopped where it would replace the API", (t) => {
+  const release = JSON.parse(
+    readFileSync(
+      join(import.meta.dirname, "release-0.1.template.json"),
+      "utf8",
+    ),
+  );
+  const synthesized = deployed();
+  const api = brokerApi(synthesized);
+  assert.equal(release.Resources[api]?.Type, "AWS::ApiGatewayV2::Api");
+  assert.equal(
+    release.Resources[api].Metadata?.["zae-tunnel:durable"],
+    undefined,
+  );
+
+  const ran = update(t, {
+    template: release,
+    synthesized,
+    changes: [change(synthesized, api, "Modify", "True")],
+  });
+
+  assert.equal(ran.status, 1, ran.stderr);
+  assert.deepEqual(ran.calls.filter(executes), []);
+  assert.match(ran.stderr, new RegExp(`would replace ${api}`));
+  assert.match(ran.stderr, /`aud` of every token/);
+  assert.match(ran.stderr, /Nothing was applied/);
 });
 
 // Ticket #370: the same procedure passes a change that keeps the API, a replacement of

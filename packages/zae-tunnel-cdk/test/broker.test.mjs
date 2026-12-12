@@ -1564,6 +1564,31 @@ test("a release 0.1.x stack upgrades with every resource under its logical and p
   }
 });
 
+// Ticket #396: AWS's own address of the broker is AWS's hostname for its API, so a new
+// API is a new address. The update procedure stops a change set that would replace or
+// remove a resource with this mark, and prints what the mark says (bin/update.mjs).
+test("the broker's API is marked as owning an address the deployment cannot change, under either issuer, with what depends on it", () => {
+  for (const props of [
+    undefined,
+    { issuer: BrokerIssuer.at("https://issuer.example.com") },
+  ]) {
+    const apis = Object.values(deployment({ props }).resources).filter(
+      ({ Type }) => Type === "AWS::ApiGatewayV2::Api",
+    );
+    assert.equal(apis.length, 1);
+    const said = apis[0].Metadata?.["zae-tunnel:durable"];
+    assert.equal(typeof said, "string", `the mark is ${said}`);
+    for (const dependent of [
+      /`aud` of every token/,
+      /device registered through it/,
+      /discovery document/,
+      /domain name/,
+    ]) {
+      assert.match(said, dependent);
+    }
+  }
+});
+
 /** The whole template of a deployment with the settings. */
 const templateOf = (props) =>
   Template.fromStack(deployment({ ...release01, props }).stack).toJSON();

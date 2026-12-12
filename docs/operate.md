@@ -199,7 +199,7 @@ A deployment changes only when you deploy it. To update it, install a newer `@ze
 npx zae-tunnel-cdk-update zae-tunnel-home
 ```
 
-It takes `cdk deploy`'s options after the stack's name, such as `-c` and `--profile`, and needs AWS's command line, `aws`, besides CDK's, signed in as for `cdk deploy`. It has CDK make a CloudFormation change set and not apply it, reads the change set, and applies it only where it replaces and removes nothing that owns a URL the deployment cannot change, which is an [issuer's API](#an-issuers-url). Where it would, it deletes the change set, says what depends on the URL, and stops with nothing applied. `npx cdk deploy` updates a stack too, and checks none of this.
+It takes `cdk deploy`'s options after the stack's name, such as `-c` and `--profile`, and needs AWS's command line, `aws`, besides CDK's, signed in as for `cdk deploy`. It has CDK make a CloudFormation change set and not apply it, reads the change set, and applies it only where it replaces and removes nothing that owns a URL the deployment cannot change, which is an [issuer's API](#an-issuers-url) or a [broker's](#a-brokers-address). Where it would, it deletes the change set, says what depends on the URL, and stops with nothing applied. `npx cdk deploy` updates a stack too, and checks none of this.
 
 The table, the signing key and the user pool are kept, so tunnels, people and sign-ins stay, and the broker's Lambda is replaced with the one in the package. An issuer keeps its API, its table and its keys, so its URL, its owners and their tunnels stay, and its Lambda is replaced with the one in the package.
 
@@ -222,6 +222,18 @@ An [issuer](reference/construct.md#the-issuer)'s URL is AWS's own hostname for i
 
 Keeping the issuer's table and its keys does not bring the URL back. AWS gives a new API an id of its own, which nobody chooses, and with it a new hostname.
 
+### A broker's address
+
+A broker's own address, as `https://abcde12345.execute-api.us-east-1.amazonaws.com`, is AWS's own hostname for its API, which names the API by its id, like an issuer's URL. It is the `aud` of every token for the broker, the address that each device registered through it keeps and reports to, and the first of the addresses in the broker's discovery document. With no [domain name](#domain-names) it is also the broker's URL, which every person and program was given, and the start of every tunnel's full name. An update keeps it as long as it keeps the API, and `zae-tunnel-cdk-update` stops one that would replace the API or remove it, as it does for an issuer's. Where the API is lost all the same, by `cdk deploy` or with its stack:
+
+- every token for the old address is refused, so whoever is signed in there signs in again at the new one, and an [issuer that admits the broker](reference/construct.md#the-issuer) is deployed again with the broker's new addresses;
+- each device registered through the old address reports to an address that no longer answers, so its tunnel cannot be reached until it is made and registered again at the new one, under a full name that starts with the new host;
+- whoever was given the old address is given the new one, since the discovery document names only the new one.
+
+A domain name of the broker's is mapped to the new API, so the tokens for it, and the devices registered through it, go on as they were. Keeping the broker's table and its key does not bring the address back.
+
+The update procedure stops this for the same reason as for an issuer's URL: nothing an operator does after the API is gone brings back what depended on its address, and an update that replaces an API seldom means to. What it costs an operator who does mean to replace the broker's API is one step: `zae-tunnel-cdk-update` will not apply that change, so they apply it with `npx cdk deploy`, which checks none of this, once they have read the list above.
+
 ## Deleting
 
 To remove a deployment, delete its stack:
@@ -230,7 +242,7 @@ To remove a deployment, delete its stack:
 npx cdk destroy zae-tunnel-home
 ```
 
-By default the table, the signing key and the user pool **stay** when the stack is deleted, the table and the pool are protected from deletion, and the table has point-in-time recovery, so a stack deleted by mistake does not lose every tunnel and person. The rest goes, with the sign-in address and the key's alias, and an issuer's API, with its URL: an issuer deployed again from the table and keys that stayed has another URL, which [An issuer's URL](#an-issuers-url) says what depends on. A table that stays keeps its name, so the same deployment id cannot be deployed again until the table is imported into the new stack or removed; import the key and the pool with it, since a new pool's people own none of the table's tunnels.
+By default the table, the signing key and the user pool **stay** when the stack is deleted, the table and the pool are protected from deletion, and the table has point-in-time recovery, so a stack deleted by mistake does not lose every tunnel and person. The rest goes, with the sign-in address and the key's alias, the broker's API, with its address, and an issuer's API, with its URL: a broker or an issuer deployed again from the table and keys that stayed has another address, which [A broker's address](#a-brokers-address) and [An issuer's URL](#an-issuers-url) say what depends on. A table that stays keeps its name, so the same deployment id cannot be deployed again until the table is imported into the new stack or removed; import the key and the pool with it, since a new pool's people own none of the table's tunnels.
 
 [`disposable: true`](reference/construct.md#disposable) switches all of that off, and the stack's deletion takes everything. AWS keeps a deleted key for 30 days, at no charge, and that stops no new deployment of the same id. To throw away a deployment that was not disposable, set it, deploy, and then delete the stack.
 
