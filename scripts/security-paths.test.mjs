@@ -61,6 +61,12 @@ const PATHS = [
   ["packages/zae-tunnel-cdk/src/broker.ts", "sign-in iam"],
   ["crates/zae-tunnel/src/name.rs", "sign-in"],
   ["crates/zae-tunnel-native/src/confirm.rs", "sign-in"],
+  // The issuer, its whole crate, with the pin of oauth-as in the root manifest (spec
+  // #360, decision 65).
+  ["crates/zae-tunnel-issuer/src/lib.rs", "sign-in"],
+  ["crates/zae-tunnel-issuer/src/store.rs", "sign-in"],
+  ["crates/zae-tunnel-issuer/Cargo.toml", "sign-in"],
+  ["Cargo.toml", "sign-in"],
 
   [
     "crates/zae-tunnel-agent/src/services.rs",

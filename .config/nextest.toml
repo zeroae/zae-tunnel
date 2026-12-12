@@ -1,7 +1,8 @@
-# Each broker test process can start its own AWS emulator on a two-vCPU worker.
+# Each test process of the broker's or the issuer's can start its own AWS emulator on a
+# two-vCPU worker.
 [test-groups.broker]
 max-threads = 2
 
 [[profile.default.overrides]]
-filter = 'package(=zae-tunnel-broker)'
+filter = 'package(=zae-tunnel-broker) | package(=zae-tunnel-issuer)'
 test-group = 'broker'

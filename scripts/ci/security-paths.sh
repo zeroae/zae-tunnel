@@ -55,7 +55,9 @@ CONTROLS=(access-decisions grants sign-in plain-access node-credentials iam)
 # command line's name module chooses whose sign-in a tunnel's name goes to, by the
 # addresses that brokers say are theirs; a sign-in, and the agent of a device, keep one
 # only where the document at that address lists the broker back (the native crate's
-# confirm.rs).
+# confirm.rs). The issuer that signs the tokens a broker takes: its whole crate, and the
+# root manifest, which pins the version of oauth-as it is built on (spec #360, decision
+# 65).
 # Plain access: what a person at the device turns on, what lets a plain session in, and
 # the reading of whether a session that may be plain speaks the tunnel layer.
 # Node credentials: the keys that prove to AWS that the device is a tunnel's node, how
@@ -104,6 +106,8 @@ sign-in           crates/zae-tunnel-broker/src/main.rs
 sign-in           packages/zae-tunnel-cdk/src/broker.ts
 sign-in           crates/zae-tunnel/src/name.rs
 sign-in           crates/zae-tunnel-native/src/confirm.rs
+sign-in           crates/zae-tunnel-issuer/*
+sign-in           Cargo.toml
 
 plain-access      crates/zae-tunnel-agent/src/services.rs
 plain-access      crates/zae-tunnel-agent/src/asked.rs

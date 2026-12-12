@@ -1,0 +1,194 @@
+//! The issuer: it signs the tokens a broker takes, and admits people to a broker by
+//! GitHub organisation and team. OAuth's server side is `oauth-as`, pinned in the
+//! workspace's manifest; what is ours stands in front of it.
+
+use std::{sync::Arc, time::Duration};
+
+use aws_types::SdkConfig;
+use http::{HeaderValue, Method, StatusCode, header};
+use lambda_http::{Body, Response};
+use oauth_as::{
+    http::{AuthorizationService, ServiceBuilder},
+    jwt::{AccessTokenFormat, JwtConfig},
+    server::{AuthorizationServer, ServerConfig, SystemClock},
+};
+use url::form_urlencoded;
+
+pub mod keys;
+pub mod store;
+
+use keys::{Key, TokenKey};
+use store::Store;
+
+/// The one scope: calling a broker.
+pub const SCOPE: &str = "tunnels";
+
+/// What the construct gives the issuer.
+#[derive(Clone, Debug)]
+pub struct Settings {
+    /// The issuer's address: its `iss`, and where its metadata says it serves.
+    pub address: String,
+    /// The table it keeps its records in.
+    pub table: String,
+    /// The KMS keys of its tokens: the first signs, and the public halves of the others
+    /// stay published.
+    pub token_keys: Vec<String>,
+}
+
+/// The grants the issuer takes. The library offers more, which the issuer refuses.
+const GRANTS: [&str; 2] = ["authorization_code", "refresh_token"];
+
+/// What the library's metadata says that this issuer serves as the library serves it.
+/// Every other member is left out, so that a member a later version of the library adds
+/// is not offered before someone has decided that the issuer serves it.
+const SERVED: [&str; 9] = [
+    "issuer",
+    "authorization_endpoint",
+    "token_endpoint",
+    "jwks_uri",
+    "scopes_supported",
+    "response_types_supported",
+    "response_modes_supported",
+    "code_challenge_methods_supported",
+    "authorization_response_iss_parameter_supported",
+];
+
+type Server = AuthorizationServer<Store, SystemClock>;
+
+pub struct Issuer {
+    service: AuthorizationService<Store, SystemClock>,
+    /// The metadata, at both paths.
+    metadata: String,
+}
+
+/// The library's metadata, rewritten to say only what the issuer serves: no device
+/// authorization or registration endpoint, no client secret, no grant it refuses
+/// (spec #360, decision 16).
+fn metadata(server: &Server) -> Result<String, String> {
+    let library = serde_json::to_value(server.metadata()).map_err(|error| error.to_string())?;
+    let serde_json::Value::Object(library) = library else {
+        return Err("the library's metadata is no object".into());
+    };
+    let mut ours: serde_json::Map<_, _> = library
+        .into_iter()
+        .filter(|(member, _)| SERVED.contains(&member.as_str()))
+        .collect();
+    ours.insert("grant_types_supported".into(), GRANTS.into());
+    // Public clients alone: a person's machine or page holds no secret.
+    ours.insert(
+        "token_endpoint_auth_methods_supported".into(),
+        ["none"].into(),
+    );
+    Ok(serde_json::Value::Object(ours).to_string())
+}
+
+/// OAuth's error at the token endpoint (RFC 6749, section 5.2).
+fn token_error(status: StatusCode, error: &str, description: &str) -> Response<Body> {
+    let body = serde_json::json!({"error": error, "error_description": description});
+    let mut answer = Response::new(Body::Text(body.to_string()));
+    *answer.status_mut() = status;
+    let headers = answer.headers_mut();
+    let json = HeaderValue::from_static("application/json");
+    headers.insert(header::CONTENT_TYPE, json);
+    headers.insert(header::CACHE_CONTROL, HeaderValue::from_static("no-store"));
+    answer
+}
+
+fn page(status: StatusCode, text: &str) -> Response<Body> {
+    let mut answer = Response::new(Body::Text(format!("{text}\n")));
+    *answer.status_mut() = status;
+    let plain = HeaderValue::from_static("text/plain; charset=utf-8");
+    answer.headers_mut().insert(header::CONTENT_TYPE, plain);
+    answer
+}
+
+impl Issuer {
+    pub async fn new(aws: &SdkConfig, settings: Settings) -> Result<Issuer, String> {
+        let address = settings.address.trim_end_matches('/').to_owned();
+        let kms = aws_sdk_kms::Client::new(aws);
+        let mut keys = Vec::new();
+        for id in &settings.token_keys {
+            keys.push(TokenKey::read(Key::new(kms.clone(), id)).await?);
+        }
+        // Built so that the first key signs and the rest are retired.
+        keys.reverse();
+        let mut keys = keys.into_iter();
+        let oldest = keys.next().ok_or("no token key")?;
+        // The library signs a token that names no resource for this audience. No broker has
+        // this address, so such a token is for nobody.
+        let mut tokens = JwtConfig::new(oldest, format!("{address}/no-resource"));
+        for key in keys {
+            tokens = tokens.rotate_to(key);
+        }
+        // The second address is the device grant's page, which the library asks for and the
+        // issuer neither serves nor names.
+        let mut config = ServerConfig::new(address.clone(), format!("{address}/device"));
+        config.jwks_uri = Some(format!("{address}/jwks"));
+        config.scopes_supported = Some(vec![SCOPE.to_owned()]);
+        // Always a list: with none the library signs a token for any address a client
+        // names. No broker is admitted yet, and with an empty list the library refuses every
+        // resource (tests/refusals.rs).
+        config.allowed_resources = Some(Box::new([]));
+        config.access_token_format = AccessTokenFormat::Jwt(Box::new(tokens));
+        // An access token's life by default (spec #360, decision 25).
+        config.access_token_ttl = Duration::from_mins(5);
+        let store = Store::new(aws_sdk_dynamodb::Client::new(aws), settings.table);
+        let server = Arc::new(AuthorizationServer::new(config, store));
+        let service = ServiceBuilder::new(Arc::clone(&server)).build();
+        let service = service.map_err(|error| format!("the service: {error}"))?;
+        let metadata = metadata(&server)?;
+        Ok(Issuer { service, metadata })
+    }
+
+    /// Answers one request.
+    pub async fn handle(&self, request: lambda_http::Request) -> Response<Body> {
+        match (request.method(), request.uri().path()) {
+            (
+                &Method::GET,
+                "/.well-known/oauth-authorization-server" | "/.well-known/openid-configuration",
+            ) => {
+                let mut answer = Response::new(Body::Text(self.metadata.clone()));
+                let json = HeaderValue::from_static("application/json");
+                answer.headers_mut().insert(header::CONTENT_TYPE, json);
+                answer
+            }
+            (&Method::GET, "/jwks") => self.library(request).await,
+            (&Method::GET, "/authorize") => {
+                // A deployment comes up with its issuer first, before a GitHub App can be
+                // registered for its address (spec #360, decision 36). Until there is one it
+                // signs nobody in, and answers the browser itself: a redirect would go to an
+                // address no client was checked for.
+                tracing::warn!(
+                    "an authorization request was refused: the issuer has no GitHub App"
+                );
+                let why = "This issuer has no GitHub App yet, and signs nobody in until its operator sets one.";
+                page(StatusCode::SERVICE_UNAVAILABLE, why)
+            }
+            (&Method::POST, "/token") => {
+                // The library would go on to a grant this issuer does not offer, the client
+                // credentials grant among them: it is refused before the library sees it.
+                let form = form_urlencoded::parse(request.body());
+                let mut grants = form.filter(|(name, _)| name == "grant_type");
+                if grants.any(|(_, grant)| !GRANTS.contains(&grant.as_ref())) {
+                    let why = "this issuer takes the authorization code and refresh token grants";
+                    return token_error(StatusCode::BAD_REQUEST, "unsupported_grant_type", why);
+                }
+                self.library(request).await
+            }
+            _ => page(StatusCode::NOT_FOUND, "Unknown endpoint"),
+        }
+    }
+
+    /// OAuth's own answer, from the library.
+    async fn library(&self, request: lambda_http::Request) -> Response<Body> {
+        let request = request.map(|body| oauth_as::http::Body::from(body.to_vec()));
+        let answer = self.service.handle(request).await;
+        answer.map(|body| {
+            let bytes = body.into_bytes();
+            match bytes.is_empty() {
+                true => Body::Empty,
+                false => Body::Text(String::from_utf8_lossy(&bytes).into_owned()),
+            }
+        })
+    }
+}
