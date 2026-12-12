@@ -8,7 +8,9 @@
 //        GitHubCallback is the callback to register the GitHub App with.
 //   2. cdk deploy -c appId=<id> -c appClientId=<id> -c installationId=<id> \
 //        -c appKeyArn=<the key's ARN> -c clientSecretParameter=<the parameter's name>
-//        The issuer with its App. Still no broker.
+//        The issuer with its App. Still no broker. Between the two, the operator runs
+//        scripts/github-app-wizard.sh setup, which registers the App and ends by
+//        printing this context.
 //   3. The second's context, and -c organization=<login> -c team=<name>
 //        Adds the broker, which the issuer admits the team's members to.
 //

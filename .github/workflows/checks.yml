@@ -295,7 +295,9 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - run: scripts/check-toolset.sh git curl cc tar python3 jq
+      # The GitHub App's wizard runs the AWS CLI and OpenSSL on script(1)'s terminal
+      # against AWS's emulator (scripts/github-app-wizard.test.mjs).
+      - run: scripts/check-toolset.sh git curl cc tar python3 jq gpg dpkg-deb aws openssl script
       - run: scripts/install-rust.sh
       # What the dependencies compiled to, keyed by the toolchain and Cargo.lock.
       # A pull request reads main's and saves none, so the caches stay few.
@@ -313,6 +315,7 @@ jobs:
       # The npm package's tests in a page run in headless Chromium, Playwright's build,
       # with what it needs of the system.
       - run: pnpm --filter @zeroae/zae-tunnel exec playwright-core install --with-deps chromium-headless-shell
+      - run: scripts/install-aws-emulator.sh
       # When the release calls these checks on its tag, the command line's client document
       # must be served at its public address as the tag holds it: no answer, a 404 or
       # anything but the file stops the release (spec #360, decision 56). Elsewhere a site
