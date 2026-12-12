@@ -638,8 +638,8 @@ pub struct OutsideIssuer {
 /// The claims that RFC 7519 registers for a token itself, other than `sub`: each is the
 /// same for every person or differs for each token of one, so no owner is named by it.
 /// That a claim is not one of these does not make it one that names a person, which the
-/// operator answers for.
-const TOKENS_OWN_CLAIMS: [&str; 6] = ["iss", "aud", "exp", "nbf", "iat", "jti"];
+/// operator answers for. The construct refuses the same, and its tests read them here.
+pub const TOKENS_OWN_CLAIMS: [&str; 6] = ["iss", "aud", "exp", "nbf", "iat", "jti"];
 
 /// The one issuer whose tokens the broker takes: the deployment's own user pool, or an
 /// issuer outside it.

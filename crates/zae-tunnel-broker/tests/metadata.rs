@@ -5,7 +5,7 @@ mod gateway;
 
 use lambda_http::{Body, Response, http::StatusCode, request};
 use serde_json::{Value, json};
-use zae_tunnel_broker::{Issuer, OutsideIssuer};
+use zae_tunnel_broker::{Issuer, OutsideIssuer, TOKENS_OWN_CLAIMS};
 
 /// Asks a broker at an outside issuer, with no token, at one of its addresses.
 async fn ask_outside(issuer: OutsideIssuer, domain: &str, path: &str) -> Response<Body> {
@@ -504,19 +504,20 @@ fn an_outside_issuer_the_broker_cannot_take_is_refused() {
     ];
     // A claim that RFC 7519 registers for the token itself is the same for every person,
     // or differs for each token of one: no owner is named by it.
-    let claims = ["iss", "aud", "exp", "nbf", "iat", "jti"];
     let refused = refused.map(|(issuer, message)| (issuer, message.to_string()));
-    let refused = refused.into_iter().chain(claims.into_iter().map(|claim| {
-        let issuer = OutsideIssuer {
-            subject_claim: Some(claim.into()),
-            ..outside()
-        };
-        let message = format!(
-            "subject_claim takes a claim that names a person, not {claim:?}, which RFC 7519 \
+    let refused = refused
+        .into_iter()
+        .chain(TOKENS_OWN_CLAIMS.into_iter().map(|claim| {
+            let issuer = OutsideIssuer {
+                subject_claim: Some(claim.into()),
+                ..outside()
+            };
+            let message = format!(
+                "subject_claim takes a claim that names a person, not {claim:?}, which RFC 7519 \
              registers for the token itself"
-        );
-        (issuer, message)
-    }));
+            );
+            (issuer, message)
+        }));
     for (issuer, message) in refused {
         let case = format!("{issuer:?}");
 

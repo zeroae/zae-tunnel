@@ -1789,7 +1789,19 @@ test("only the Lambda of a broker at an outside issuer is told the claim that ho
 });
 
 // Decision 43 of #360: each also fails as the broker starts.
+// The claims that the broker refuses as an outside issuer's subject claim, as it lists them.
+const TOKENS_OWN_CLAIMS = (() => {
+  const broker = readFileSync(
+    join(import.meta.dirname, "../../../crates/zae-tunnel-broker/src/lib.rs"),
+    "utf8",
+  );
+  const list =
+    /pub const TOKENS_OWN_CLAIMS: \[&str; \d+\] = \[([^\]]*)\];/.exec(broker);
+  return [...list[1].matchAll(/"([^"]+)"/g)].map(([, claim]) => claim);
+})();
+
 test("an outside issuer the broker cannot take fails at synthesis, with a message that names the setting", () => {
+  assert.ok(TOKENS_OWN_CLAIMS.includes("iss"), TOKENS_OWN_CLAIMS);
   const url = (given) =>
     `BrokerIssuer.at takes an https URL with no user, password, query or fragment, not ${JSON.stringify(given)}`;
   for (const [given, options, message] of [
@@ -1844,8 +1856,9 @@ test("an outside issuer the broker cannot take fails at synthesis, with a messag
       "subjectClaim takes a claim's name, not an empty one",
     ],
     // A claim that RFC 7519 registers for the token itself is the same for every
-    // person, or differs for each token of one: no owner is named by it.
-    ...["iss", "aud", "exp", "nbf", "iat", "jti"].map((claim) => [
+    // person, or differs for each token of one: no owner is named by it. The construct
+    // refuses each that the broker does.
+    ...TOKENS_OWN_CLAIMS.map((claim) => [
       OUTSIDE,
       { subjectClaim: claim },
       `subjectClaim takes a claim that names a person, not ${JSON.stringify(claim)}, which RFC 7519 registers for the token itself`,
