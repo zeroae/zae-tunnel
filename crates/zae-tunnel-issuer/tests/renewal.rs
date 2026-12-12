@@ -252,3 +252,55 @@ async fn a_sign_in_ends_its_life_after_the_sign_in_at_github_whatever_was_renewe
     assert_eq!(refused["error"], "invalid_grant");
     assert!(refused.get("access_token").is_none(), "{refused}");
 }
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_token_request_that_names_a_parameter_twice_is_refused_and_a_removed_person_gets_nothing()
+{
+    let issuer = Running::with_github().await;
+    let first = signed_in(&issuer, ALICE, BROKER).await;
+    let refresh = first["refresh_token"].as_str().unwrap();
+    on_the_team(&issuer, ALICE, false);
+    let twice = [
+        (
+            "refresh_token twice",
+            vec![
+                ("grant_type", "refresh_token"),
+                ("refresh_token", refresh),
+                ("refresh_token", refresh),
+                ("client_id", CLIENT),
+            ],
+        ),
+        (
+            "grant_type twice",
+            vec![
+                ("grant_type", "refresh_token"),
+                ("grant_type", "refresh_token"),
+                ("refresh_token", refresh),
+                ("client_id", CLIENT),
+            ],
+        ),
+        (
+            "scope twice",
+            vec![
+                ("grant_type", "refresh_token"),
+                ("refresh_token", refresh),
+                ("scope", "tunnels"),
+                ("scope", "tunnels"),
+                ("client_id", CLIENT),
+            ],
+        ),
+    ];
+    for (case, form) in twice {
+        let answer = issuer.post("/token", &form).await;
+        let status = answer.status();
+        let body: serde_json::Value = answer.json().await.unwrap();
+        println!("{case}: {status} {body}");
+        assert_eq!(status, StatusCode::BAD_REQUEST, "{case}");
+        assert_eq!(body["error"], "invalid_request", "{case}");
+        assert!(body.get("access_token").is_none(), "{case}");
+    }
+    // Asked once, the renewal is GitHub's to decide, and it is refused.
+    let (status, refused) = renew(&issuer, refresh).await;
+    println!("once: {status} {refused}");
+    assert_eq!(refused["error"], "invalid_grant");
+}

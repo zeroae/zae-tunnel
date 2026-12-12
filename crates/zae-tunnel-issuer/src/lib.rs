@@ -374,6 +374,16 @@ impl Issuer {
                 page(StatusCode::SERVICE_UNAVAILABLE, why)
             }
             (&Method::POST, "/token") => {
+                // RFC 6749 section 3.2: no parameter more than once. The library takes the
+                // first of a repeated one, where the checks below would read none, and a
+                // renewal would go on without GitHub being asked (tests/renewal.rs).
+                let form: Vec<_> = form_urlencoded::parse(request.body()).collect();
+                let mut names: Vec<_> = form.iter().map(|(name, _)| name).collect();
+                names.sort();
+                if names.windows(2).any(|pair| pair[0] == pair[1]) {
+                    let why = "a parameter was sent more than once";
+                    return token_error(StatusCode::BAD_REQUEST, "invalid_request", why);
+                }
                 // The library would go on to a grant this issuer does not offer, the client
                 // credentials grant among them: it is refused before the library sees it.
                 let form = form_urlencoded::parse(request.body());
