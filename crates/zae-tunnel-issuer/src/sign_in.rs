@@ -14,6 +14,7 @@ use oauth_as::{
         AuthorizationError, AuthorizationErrorRedirect, ValidatedAuthorizationRequest,
     },
     server::UserApproval,
+    store::Storage,
 };
 use serde::{Deserialize, Serialize};
 use url::form_urlencoded;
@@ -108,7 +109,24 @@ impl Issuer {
     /// The authorization endpoint: checks the request, keeps it, and sends the person to
     /// GitHub with a cookie for the callback.
     pub(crate) async fn authorize(&self, query: &str) -> Response<Body> {
-        let request = match self.validated(&pairs(query)).await {
+        let asked = pairs(query);
+        if let Some(address) = one(&asked, "client_id").filter(|c| self.clients.document(c)) {
+            // At each authorization request, and kept for the library to read: the code and
+            // its renewals are the client's as it was then (spec #360, decision 27).
+            let client = match self.documents.client(address).await {
+                Ok(client) => client,
+                Err(why) => {
+                    tracing::warn!(address, why, "a client's document was refused");
+                    let why = format!("invalid_client: {why}");
+                    return page(StatusCode::BAD_REQUEST, &why);
+                }
+            };
+            if let Err(error) = self.store.put_client(client).await {
+                tracing::error!(%error, "a client's document could not be kept");
+                return page(StatusCode::SERVICE_UNAVAILABLE, "Try again in a moment.");
+            }
+        }
+        let request = match self.validated(&asked).await {
             Ok(request) => request,
             Err(refusal) => return refusal,
         };
@@ -141,10 +159,9 @@ impl Issuer {
         asked: &[(String, String)],
     ) -> Result<ValidatedAuthorizationRequest, Response<Body>> {
         // The table may hold a client that an earlier configuration registered, and the
-        // library takes any client the table holds. Clients of documents come with spec
-        // #360's ticket for clients.
+        // library takes any client the table holds.
         let client = one(asked, "client_id");
-        if client.is_none() || client != self.client.as_deref() {
+        if !client.is_some_and(|client| self.clients.lists(client)) {
             tracing::warn!(client, "an authorization request named a client not taken");
             let why = "invalid_client: this issuer does not take this client";
             return Err(page(StatusCode::BAD_REQUEST, why));

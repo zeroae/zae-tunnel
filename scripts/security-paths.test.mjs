@@ -65,6 +65,8 @@ const PATHS = [
   // #360, decision 65).
   ["crates/zae-tunnel-issuer/src/lib.rs", "sign-in"],
   ["crates/zae-tunnel-issuer/src/store.rs", "sign-in"],
+  // The fetch of a client document.
+  ["crates/zae-tunnel-issuer/src/documents.rs", "sign-in"],
   ["crates/zae-tunnel-issuer/Cargo.toml", "sign-in"],
   ["Cargo.toml", "sign-in"],
 

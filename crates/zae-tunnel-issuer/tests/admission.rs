@@ -250,7 +250,7 @@ async fn an_operator_points_a_policy_at_another_team_of_the_same_name_by_its_id_
 
     // As the crate's README tells an operator: the team's id written beside its name.
     issuer
-        .reconfigure(|settings| {
+        .configure(|settings| {
             let id = Some(601);
             let team = Team {
                 name: TEAM.to_owned(),
