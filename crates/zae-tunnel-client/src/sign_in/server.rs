@@ -1,92 +1,69 @@
-//! The authorization server, as the broker's metadata document describes it.
+//! The issuer, as the broker names it and as its own metadata describes it, and the
+//! sign-in's requests to it, made through `rmcp`'s `auth` (spec #360, decisions 46 to 51;
+//! `docs/research/2026-12-12-the-command-line-signs-in-through-rmcp.md`).
+//!
+//! The SDK's: finding the issuer's metadata in MCP's order and taking only one that names
+//! the issuer, the authorization request with its PKCE challenge and its state, the check
+//! of the `iss` of the answer (RFC 9207), the code's exchange, and the renewal, each with
+//! the broker's address as `resource` (RFC 8707). Ours, around it: what the broker says
+//! (`discovery.rs`), the client id, what the access token is for (`token.rs`), the
+//! revocation (RFC 7009) and the end of the browser's sign-in, which the SDK does not
+//! have, and the words of every failure.
 
-use std::{net::Ipv4Addr, time::SystemTime};
+use std::{sync::Arc, time::SystemTime};
 
 use http::{Request, StatusCode, header};
-use jsonwebtoken::{
-    Algorithm, DecodingKey, Validation, decode, decode_header,
-    errors::{Error as JwtError, ErrorKind},
-    jwk::JwkSet,
-};
 use oauth2::{
-    AuthUrl, AuthorizationCode, ClientId, CsrfToken, EndpointNotSet, EndpointSet,
-    PkceCodeChallenge, PkceCodeVerifier, RedirectUrl, RefreshToken, RequestTokenError, Scope,
-    TokenResponse, TokenUrl,
-    basic::{BasicClient, BasicRequestTokenError, BasicTokenResponse, BasicTokenType},
+    AccessToken as OAuthAccessToken, CsrfToken, RefreshToken, TokenResponse, basic::BasicTokenType,
+};
+use rmcp::transport::auth::{
+    AuthError, AuthorizationManager, AuthorizationMetadataSource, CredentialStore,
+    InMemoryCredentialStore, OAuthClientConfig, OAuthTokenResponse, StoredCredentials,
+    VendorExtraTokenFields,
 };
 use serde::Deserialize;
-use serde_json::{Value, json};
-use url::{Host, Url, form_urlencoded};
+use url::{Url, form_urlencoded};
+use zae_tunnel_native::{RESOURCE, confirmed};
 
-use super::store::Kept;
+use super::{
+    discovery::{self, secure},
+    store::Kept,
+    token,
+    wire::Wire,
+};
 use crate::{
     AccessToken, Error,
-    broker::{Broker, is_this_machine},
+    broker::Broker,
     error::words,
     http::{Http, Unreachable},
 };
-use zae_tunnel_native::confirmed;
 
-/// What the metadata document says of signing in. A member not named here is
-/// ignored.
-#[derive(Deserialize)]
-struct Document {
-    client_id: String,
-    scope: String,
-    /// Where the browser comes back to once a sign-out has ended the user pool's
-    /// session in it. A broker's first releases named none.
-    #[serde(default)]
-    post_logout_redirect_uris: Vec<String>,
-    /// Every URL of the broker. A broker's first releases named none.
-    #[serde(default)]
-    addresses: Vec<String>,
-    authorization_server: Metadata,
-}
-
-/// RFC 8414 metadata.
-#[derive(Deserialize)]
-#[serde(expecting = "authorization_server to be RFC 8414 metadata")]
-struct Metadata {
-    issuer: String,
-    authorization_endpoint: String,
-    token_endpoint: String,
-    revocation_endpoint: Option<String>,
-    /// The user pool's sign-out page, a member of ours. A broker's first releases
-    /// named none.
-    logout_endpoint: Option<String>,
-    jwks_uri: String,
-    response_types_supported: Vec<String>,
-    #[serde(default)]
-    token_endpoint_auth_methods_supported: Vec<String>,
-    #[serde(default)]
-    code_challenge_methods_supported: Vec<String>,
-}
-
-type Client = BasicClient<EndpointSet, EndpointNotSet, EndpointNotSet, EndpointNotSet, EndpointSet>;
-
-/// An authorization server that can be used safely.
+/// An issuer that can be used safely, and the SDK that signs in at it.
 pub(super) struct Server {
     /// The broker's URL, which a token for it names as its audience.
     broker: String,
-    client_id: String,
-    scope: String,
     issuer: String,
-    authorization_endpoint: Url,
+    client_id: String,
+    scopes: Vec<String>,
     token_endpoint: Url,
-    /// Where a refresh token is revoked. A broker's first releases named none.
+    /// Where a refresh token is revoked, where the issuer has an endpoint for it.
     revocation_endpoint: Option<Url>,
-    /// Where the browser ends the user pool's session in it.
-    logout_endpoint: Option<Url>,
+    /// Where the browser ends the issuer's sign-in in it.
+    end_session_endpoint: Option<Url>,
     /// Where the browser may come back to from there, each on `127.0.0.1`.
     signed_out: Vec<Url>,
-    jwks_uri: Url,
     /// Every URL of the broker, each an origin as a client writes it.
     addresses: Vec<String>,
+    sdk: AuthorizationManager,
+    /// What the SDK renews with: the refresh token is put here before each renewal.
+    credentials: InMemoryCredentialStore,
+    wire: Arc<Wire>,
 }
 
 /// What the token endpoint gives.
 pub(super) struct Tokens {
     pub(super) access: AccessToken,
+    /// A refresh token, where it is a new one.
     pub(super) refresh: Option<String>,
     /// When the access token expires.
     pub(super) expires: SystemTime,
@@ -94,158 +71,128 @@ pub(super) struct Tokens {
     wrong: Option<String>,
 }
 
-impl Server {
-    /// Reads the broker's metadata document and checks that the server it describes
-    /// can be used safely:
-    ///
-    /// - The issuer is as RFC 8414 wants one, and every address is `https`. Only a
-    ///   broker on this machine may name addresses of this machine without it.
-    /// - The endpoints are of one origin, as a user pool's are. Otherwise a broker
-    ///   could send a person to another server's sign-in and have the code, with its
-    ///   verifier, or the refresh token brought to itself.
-    /// - The authorization endpoint has no parameters of its own. One could ask for
-    ///   the token of another broker beside ours. Nor has the sign-out page.
-    /// - Where the browser comes back to from a sign-out is on `127.0.0.1`, which is
-    ///   where the program listens.
-    /// - It takes the code grant of a public client with the S256 challenge.
-    /// - Each address of the broker is an origin and nothing else, `https` as above.
-    pub(super) async fn read(http: &Http, broker: &Broker) -> Result<Server, Error> {
-        let url = broker.join("/.well-known/zae-tunnel");
-        let wrong = |why: String| Error::BrokerUnreachable(format!("{url}: {why}"));
-        let document = http.get(&url).await?;
-        let Document {
-            client_id,
-            scope,
-            post_logout_redirect_uris,
-            addresses,
-            authorization_server: metadata,
-        } = serde_json::from_slice(&document)
-            .map_err(|error| wrong(words(&error.to_string(), None)))?;
+/// The members of the issuer's metadata that the SDK keeps as it found them.
+#[derive(Default, Deserialize)]
+struct More {
+    revocation_endpoint: Option<String>,
+    end_session_endpoint: Option<String>,
+    #[serde(default)]
+    client_id_metadata_document_supported: bool,
+}
 
-        for (name, value) in [("client_id", &client_id), ("scope", &scope)] {
-            if value.is_empty() || value.contains(char::is_whitespace) {
-                return Err(wrong(format!("{name} is not one word")));
-            }
+impl Server {
+    /// Reads what the broker says of signing in, then the metadata of the one issuer it
+    /// names, and works out this client's client id. `client_document` is the address of
+    /// this client's own client ID metadata document, where it has one.
+    pub(super) async fn read(
+        http: &Http,
+        broker: &Broker,
+        client_document: Option<&str>,
+    ) -> Result<Server, Error> {
+        let says = discovery::read(http, broker).await?;
+        let wire = Arc::new(Wire::new(http.clone(), broker.as_str(), &says));
+        let issuer = says.issuer.clone();
+        let unusable = |why: String| {
+            Error::BrokerUnreachable(format!("{issuer}, the issuer {} names, {why}", says.at))
+        };
+        let mut sdk =
+            AuthorizationManager::new_with_oauth_http_client(broker.as_str(), wire.clone())
+                .await
+                .map_err(|error| unusable(words(&error.to_string(), None)))?;
+        // The SDK reads the document that `wire` hands it, which is the one read above.
+        let pointer = format!("Bearer resource_metadata=\"{}\"", broker.join(RESOURCE));
+        let found = sdk.resolve_metadata_from_challenge(Some(&pointer)).await;
+        let found = found.map_err(|error| {
+            let asked = wire.asked();
+            let why = match unreachable(&error) {
+                Some(why) => why,
+                None if matches!(error, AuthError::AuthorizationServersUnavailable { .. }) => {
+                    asked.join("; ")
+                }
+                None => words(&error.to_string(), None),
+            };
+            unusable(format!("has no metadata of its own that names it: {why}"))
+        })?;
+        // A resolution of any other kind has endpoints the SDK made up from the broker's
+        // address, which are not the issuer's.
+        if found.source != AuthorizationMetadataSource::ProtectedResourceMetadata {
+            return Err(unusable("has no metadata of its own".into()));
         }
-        let address = |name: &str, text: &str| match Url::parse(text) {
+        let metadata = found.metadata;
+        // The SDK takes one with no slash at its end for one named with it.
+        if metadata.issuer.as_deref() != Some(&*issuer) {
+            return Err(unusable("has metadata that names another issuer".into()));
+        }
+        let more = serde_json::to_value(&metadata.additional_fields)
+            .and_then(serde_json::from_value::<More>);
+        let wrong = |why: String| Error::BrokerUnreachable(format!("{issuer}'s metadata: {why}"));
+        let more = more.map_err(|error| wrong(words(&error.to_string(), None)))?;
+        let address = |name: &str, text: &str, more_than_a_path: bool| match Url::parse(text) {
             Ok(url)
-                if url.scheme() == "https"
-                    || (broker.is_this_machine() && is_this_machine(&url)) =>
+                if secure(broker, &url)
+                    && url.fragment().is_none()
+                    && (more_than_a_path || url.query().is_none()) =>
             {
                 Ok(url)
             }
-            _ => Err(wrong(format!("{name} is not an https URL"))),
+            _ => Err(wrong(format!(
+                "{name} is not an https URL with nothing after its path"
+            ))),
         };
-        let issuer = address("issuer", &metadata.issuer)?;
-        let authorization_endpoint =
-            address("authorization_endpoint", &metadata.authorization_endpoint)?;
-        for (name, url) in [
-            ("issuer", &issuer),
-            ("authorization_endpoint", &authorization_endpoint),
-        ] {
-            if url.query().is_some() || url.fragment().is_some() {
-                return Err(wrong(format!("{name} has more than a path")));
-            }
-        }
-        let token_endpoint = address("token_endpoint", &metadata.token_endpoint)?;
-        if authorization_endpoint.origin() != token_endpoint.origin() {
-            return Err(wrong(
-                "authorization_endpoint and token_endpoint are not of one server".into(),
-            ));
-        }
-        let revocation_endpoint = metadata.revocation_endpoint;
-        let revocation_endpoint = revocation_endpoint
-            .map(|endpoint| address("revocation_endpoint", &endpoint))
+        // Its own parameters could ask for another broker's token beside ours.
+        address(
+            "authorization_endpoint",
+            &metadata.authorization_endpoint,
+            false,
+        )?;
+        let token_endpoint = address("token_endpoint", &metadata.token_endpoint, true)?;
+        let revocation_endpoint = (more.revocation_endpoint.as_deref())
+            .map(|it| address("revocation_endpoint", it, true))
             .transpose()?;
-        if revocation_endpoint
-            .as_ref()
-            .is_some_and(|endpoint| endpoint.origin() != token_endpoint.origin())
-        {
-            return Err(wrong(
-                "revocation_endpoint and token_endpoint are not of one server".into(),
-            ));
-        }
-        let logout_endpoint = metadata.logout_endpoint;
-        let logout_endpoint = logout_endpoint
-            .map(|endpoint| address("logout_endpoint", &endpoint))
+        let end_session_endpoint = (more.end_session_endpoint.as_deref())
+            .map(|it| address("end_session_endpoint", it, false))
             .transpose()?;
-        if let Some(endpoint) = &logout_endpoint {
-            if endpoint.origin() != token_endpoint.origin() {
-                return Err(wrong(
-                    "logout_endpoint and token_endpoint are not of one server".into(),
-                ));
-            }
-            if endpoint.query().is_some() || endpoint.fragment().is_some() {
-                return Err(wrong("logout_endpoint has more than a path".into()));
-            }
-        }
-        let signed_out = post_logout_redirect_uris
-            .iter()
-            .map(|address| match Url::parse(address) {
-                Ok(url)
-                    if url.scheme() == "http"
-                        && url.host() == Some(Host::Ipv4(Ipv4Addr::LOCALHOST))
-                        && url.port().is_some()
-                        && url.username().is_empty()
-                        && url.password().is_none()
-                        && url.query().is_none()
-                        && url.fragment().is_none() =>
-                {
-                    Ok(url)
-                }
-                _ => Err(wrong(
-                    "post_logout_redirect_uris has one that is not http://127.0.0.1 with a port"
-                        .into(),
-                )),
-            })
-            .collect::<Result<Vec<_>, _>>()?;
-        let addresses = addresses
-            .iter()
-            .map(|text| {
-                address("addresses", text)?;
-                origin(text)
-                    .ok_or_else(|| wrong("addresses has one that is more than an origin".into()))
-            })
-            .collect::<Result<Vec<_>, _>>()?;
-        let jwks_uri = address("jwks_uri", &metadata.jwks_uri)?;
-        // Below the issuer's own path: at Cognito every pool has the same origin.
-        let pool = format!("{}/", issuer.path().trim_end_matches('/'));
-        if jwks_uri.origin() != issuer.origin() || !jwks_uri.path().starts_with(&pool) {
-            return Err(wrong("jwks_uri is not the issuer's".into()));
-        }
-        for (name, supported, needed) in [
-            (
-                "response_types_supported",
-                &metadata.response_types_supported,
-                "code",
-            ),
-            (
-                "token_endpoint_auth_methods_supported",
-                &metadata.token_endpoint_auth_methods_supported,
-                "none",
-            ),
-            (
-                "code_challenge_methods_supported",
-                &metadata.code_challenge_methods_supported,
-                "S256",
-            ),
-        ] {
-            if !supported.iter().any(|supported| supported == needed) {
-                return Err(wrong(format!("{name} has no {needed}")));
-            }
-        }
+
+        // The operator's registration, or else this client's own document where the
+        // issuer takes one. A client of ours never registers itself.
+        let documents = more.client_id_metadata_document_supported;
+        let own = client_document.filter(|_| documents).map(str::to_owned);
+        let Some(client_id) = says.client_id.clone().or(own) else {
+            let lacks = match client_document {
+                None => "this client names no client ID metadata document".to_owned(),
+                Some(_) => format!("{issuer} takes no client ID metadata document"),
+            };
+            return Err(Error::SignInNeeded(format!(
+                "{} names no client id to sign in with, and {lacks}: either the broker's \
+                 operator registers a client at {issuer} and publishes its id as \
+                 zae_tunnel.client_id in {}, or {issuer} takes client ID metadata documents \
+                 (client_id_metadata_document_supported) and this client names its own",
+                broker.as_str(),
+                broker.join(RESOURCE),
+            )));
+        };
+
+        sdk.set_metadata(metadata);
+        let credentials = InMemoryCredentialStore::new();
+        sdk.set_credential_store(credentials.clone());
+        // The redirect is the one a sign-in listens at, and none for a renewal.
+        let config = OAuthClientConfig::new(client_id.clone(), broker.as_str());
+        sdk.configure_client(config)
+            .map_err(|error| wrong(words(&error.to_string(), None)))?;
+        wire.set_token_endpoint(token_endpoint.clone());
         Ok(Server {
             broker: broker.as_str().to_owned(),
+            issuer,
             client_id,
-            scope,
-            authorization_endpoint,
+            scopes: says.scopes,
             token_endpoint,
             revocation_endpoint,
-            logout_endpoint,
-            signed_out,
-            jwks_uri,
-            addresses,
-            issuer: metadata.issuer,
+            end_session_endpoint,
+            signed_out: says.signed_out,
+            addresses: says.addresses,
+            sdk,
+            credentials,
+            wire,
         })
     }
 
@@ -262,61 +209,117 @@ impl Server {
         self.addresses = confirmed(&self.broker, &self.addresses, read).await;
     }
 
-    fn client(&self) -> Client {
-        BasicClient::new(ClientId::new(self.client_id.clone()))
-            .set_auth_uri(AuthUrl::from_url(self.authorization_endpoint.clone()))
-            .set_token_uri(TokenUrl::from_url(self.token_endpoint.clone()))
+    /// The address to send the person to, and the state the answer has to carry: by the
+    /// SDK, which asks for every scope of the broker's, for the broker's address, with an
+    /// S256 challenge, and keeps the verifier. An issuer that lists the challenges it takes
+    /// without S256 is refused here, before a browser opens.
+    pub(super) async fn authorize(&mut self, redirect: &Url) -> Result<(Url, String), Error> {
+        let wrong =
+            |why: String| Error::BrokerUnreachable(format!("{}'s metadata: {why}", self.issuer));
+        let config = OAuthClientConfig::new(self.client_id.clone(), redirect.as_str());
+        self.sdk
+            .configure_client(config)
+            .map_err(|error| wrong(words(&error.to_string(), None)))?;
+        let scopes: Vec<&str> = self.scopes.iter().map(String::as_str).collect();
+        let address = self.sdk.get_authorization_url(&scopes).await;
+        let address = address.map_err(|error| match error {
+            AuthError::PkceUnsupported => {
+                wrong("code_challenge_methods_supported has no S256".into())
+            }
+            AuthError::InvalidScope(_) => wrong("response_types_supported has no code".into()),
+            error => wrong(words(&error.to_string(), None)),
+        })?;
+        let address = Url::parse(&address).map_err(|error| wrong(error.to_string()))?;
+        let state = address.query_pairs().find(|(name, _)| name == "state");
+        let state = state
+            .map(|(_, state)| state.into_owned())
+            .unwrap_or_default();
+        Ok((address, state))
     }
 
-    /// The address to send the person to, the state the answer has to carry, and the
-    /// verifier its code is exchanged with.
-    pub(super) fn authorize(&self, redirect: &Url) -> (Url, CsrfToken, PkceCodeVerifier) {
-        let (challenge, verifier) = PkceCodeChallenge::new_random_sha256();
-        let (address, state) = self
-            .client()
-            .set_redirect_uri(RedirectUrl::from_url(redirect.clone()))
-            .authorize_url(CsrfToken::new_random)
-            .add_scope(Scope::new(self.scope.clone()))
-            // RFC 8707: what the token is for.
-            .add_extra_param("resource", &self.broker)
-            .set_pkce_challenge(challenge)
-            .url();
-        (address, state, verifier)
-    }
-
-    /// Exchanges the code for tokens.
+    /// Exchanges the code for tokens, by the SDK, which checks the `iss` that came with the
+    /// code against the issuer's (RFC 9207): one of another issuer is refused, and so is
+    /// none where the issuer's metadata says it sends one.
     pub(super) async fn exchange(
         &self,
-        http: &Http,
-        code: String,
-        redirect: &Url,
-        verifier: PkceCodeVerifier,
+        code: &str,
+        state: &str,
+        iss: Option<&str>,
     ) -> Result<Tokens, Error> {
-        let client = self
-            .client()
-            .set_redirect_uri(RedirectUrl::from_url(redirect.clone()));
-        let request = client
-            .exchange_code(AuthorizationCode::new(code))
-            .set_pkce_verifier(verifier)
-            .request_async(http);
-        self.tokens(request).await
+        let answer = self
+            .sdk
+            .exchange_code_for_token_with_issuer(code, state, iss);
+        match answer.await {
+            Ok(answer) => Ok(self.tokens(&answer, None)),
+            Err(
+                error @ (AuthError::AuthorizationServerMismatch { .. }
+                | AuthError::AuthorizationServerMissingIssuer { .. }
+                | AuthError::AuthorizationFailed(_)),
+            ) => Err(Error::SignInNeeded(format!(
+                "the answer the browser brought is not {}'s: {}",
+                self.issuer,
+                words(&error.to_string(), None)
+            ))),
+            Err(_) => Err(self.refused(true)),
+        }
     }
 
-    /// Gets a new access token, and it may be a new refresh token.
-    pub(super) async fn refresh(&self, http: &Http, token: String) -> Result<Tokens, Error> {
-        let client = self.client();
-        let token = RefreshToken::new(token);
-        let request = client.exchange_refresh_token(&token).request_async(http);
-        self.tokens(request).await
+    /// Gets a new access token, and it may be a new refresh token, by the SDK. Only
+    /// `invalid_grant` is a sign-in needed; any other failure leaves the sign-in as it is,
+    /// to be tried again (spec #360, decision 9).
+    pub(super) async fn refresh(&self, _http: &Http, token: String) -> Result<Tokens, Error> {
+        let mut held = OAuthTokenResponse::new(
+            OAuthAccessToken::new(String::new()),
+            BasicTokenType::Bearer,
+            VendorExtraTokenFields::default(),
+        );
+        held.set_refresh_token(Some(RefreshToken::new(token.clone())));
+        let held = StoredCredentials::new(self.client_id.clone(), Some(held), Vec::new(), None);
+        self.credentials
+            .save(held)
+            .await
+            .map_err(|error| Error::BrokerUnreachable(words(&error.to_string(), None)))?;
+        match self.sdk.refresh_token().await {
+            Ok(answer) => Ok(self.tokens(&answer, Some(&token))),
+            Err(AuthError::TokenRefreshRejected(_)) => Err(self.refused(true)),
+            Err(_) => Err(self.refused(false)),
+        }
     }
 
-    /// Revokes a refresh token of this server's (RFC 7009).
-    pub(super) async fn revoke(&self, http: &Http, token: &str) -> Result<(), Error> {
+    /// Why the token endpoint gave no tokens, in its own words where it said any. A
+    /// refusal is a sign-in needed only where `refusal` says the SDK read it as one.
+    fn refused(&self, refusal: bool) -> Error {
+        let endpoint = &self.token_endpoint;
+        match self.wire.last() {
+            Some(Ok((status, body))) if status.is_client_error() => {
+                match serde_json::from_slice::<OAuthRefusal>(&body) {
+                    Ok(OAuthRefusal {
+                        error,
+                        error_description,
+                    }) if !error.is_empty() => {
+                        let said = words(&error, error_description.as_deref());
+                        match refusal {
+                            true => Error::SignInNeeded(said),
+                            false => Error::BrokerUnreachable(format!(
+                                "{endpoint} answered {} {said}",
+                                status.as_u16()
+                            )),
+                        }
+                    }
+                    _ => Error::BrokerUnreachable(format!("{endpoint}: not an OAuth answer")),
+                }
+            }
+            Some(Err(Unreachable(why))) => Error::BrokerUnreachable(why),
+            // What these hold can be a token.
+            _ => Error::BrokerUnreachable(format!("{endpoint}: not an OAuth answer")),
+        }
+    }
+
+    /// Revokes a refresh token of this issuer's (RFC 7009), and says whether it did: an
+    /// issuer whose metadata lists no revocation endpoint is taken as it is.
+    pub(super) async fn revoke(&self, http: &Http, token: &str) -> Result<bool, Error> {
         let Some(endpoint) = &self.revocation_endpoint else {
-            return Err(Error::BrokerUnreachable(format!(
-                "{} names no revocation_endpoint",
-                self.broker
-            )));
+            return Ok(false);
         };
         let wrong = |why| Error::BrokerUnreachable(format!("{endpoint}: {why}"));
         let body = form_urlencoded::Serializer::new(String::new())
@@ -329,9 +332,9 @@ impl Server {
         let request = request.map_err(|error| wrong(error.to_string()))?;
         let answer = http.send(request).await?;
         if answer.status() == StatusCode::OK {
-            return Ok(());
+            return Ok(true);
         }
-        let refusal: Refusal = serde_json::from_slice(answer.body()).unwrap_or_default();
+        let refusal: OAuthRefusal = serde_json::from_slice(answer.body()).unwrap_or_default();
         let status = answer.status().as_u16();
         Err(wrong(format!(
             "answered {status} {}",
@@ -339,32 +342,40 @@ impl Server {
         )))
     }
 
-    /// Where the browser may come back to from the sign-out page.
+    pub(super) fn issuer(&self) -> &str {
+        &self.issuer
+    }
+
+    /// Where the browser may come back to from the issuer's sign-out page.
     pub(super) fn signed_out(&self) -> &[Url] {
         &self.signed_out
     }
 
-    /// The address that ends the user pool's session in the browser, and sends it back
-    /// to `back`. Its parameters are Cognito's own, which take only `back` as it is
-    /// registered (`docs/research/2026-12-05-ending-a-cognito-browser-session.md`,
-    /// section 3 and "Measured on the test deployment").
+    /// The address that ends the issuer's sign-in in the browser, and sends it back to
+    /// `back`: one request to its `end_session_endpoint` with `client_id`, `state`, and
+    /// `back` as both `post_logout_redirect_uri`, OpenID's name, and `logout_uri`,
+    /// Cognito's (spec #360, decision 10;
+    /// `docs/research/2026-12-05-ending-a-cognito-browser-session.md`).
     pub(super) fn logout(&self, back: &Url) -> Result<Url, Error> {
-        let Some(endpoint) = &self.logout_endpoint else {
+        let Some(endpoint) = &self.end_session_endpoint else {
             return Err(Error::BrokerUnreachable(format!(
-                "{} names no logout_endpoint",
-                self.broker
+                "{} names no end_session_endpoint",
+                self.issuer
             )));
         };
         let mut address = endpoint.clone();
         address
             .query_pairs_mut()
             .append_pair("client_id", &self.client_id)
+            .append_pair("state", CsrfToken::new_random().secret())
+            .append_pair("post_logout_redirect_uri", back.as_str())
             .append_pair("logout_uri", back.as_str());
         Ok(address)
     }
 
-    /// A refresh token of this server's as it is kept, with the broker's addresses as
-    /// this server's document says them.
+    /// A refresh token of this issuer's as it is kept, with the broker's addresses as the
+    /// broker's document says them. The token endpoint is written for a 0.1.x reader of
+    /// the file, and read by no client of this release (spec #360, decision 51).
     pub(super) fn kept(&self, refresh_token: String) -> Kept {
         Kept {
             issuer: self.issuer.clone(),
@@ -375,136 +386,58 @@ impl Server {
         }
     }
 
-    /// Whether what is kept came from this server, whatever the broker's addresses were
-    /// then.
+    /// Whether what is kept came from this issuer, as this client: its client id worked
+    /// out again (spec #360, decision 51).
     pub(super) fn gave(&self, kept: &Kept) -> bool {
-        Kept {
-            addresses: Vec::new(),
-            ..self.kept(kept.refresh_token.clone())
-        } == Kept {
-            addresses: Vec::new(),
-            ..kept.clone()
-        }
+        kept.issuer == self.issuer && kept.client_id == self.client_id
     }
 
-    async fn tokens(
-        &self,
-        request: impl Future<Output = Result<BasicTokenResponse, BasicRequestTokenError<Unreachable>>>,
-    ) -> Result<Tokens, Error> {
+    fn tokens(&self, answer: &OAuthTokenResponse, sent: Option<&str>) -> Tokens {
         let asked = SystemTime::now();
-        let answer = request.await.map_err(|error| match error {
-            RequestTokenError::ServerResponse(answer) => Error::SignInNeeded(words(
-                answer.error().as_ref(),
-                answer.error_description().map(String::as_str),
-            )),
-            RequestTokenError::Request(unreachable) => unreachable.into(),
-            // What these hold can be a token.
-            RequestTokenError::Parse(..) | RequestTokenError::Other(_) => {
-                Error::BrokerUnreachable(format!("{}: not an OAuth answer", self.token_endpoint))
-            }
-        })?;
-        // Left out, it is the scope asked for (RFC 6749, section 5.1).
-        let scopes = answer.scopes();
-        let lacks =
-            scopes.is_some_and(|scopes| !scopes.iter().any(|scope| ***scope == *self.scope));
-        let wrong = if !matches!(answer.token_type(), BasicTokenType::Bearer) {
-            Some("is not of the type Bearer".to_owned())
-        } else if lacks {
-            Some(format!("lacks the scope {}", self.scope))
-        } else {
-            None
-        };
-        Ok(Tokens {
+        let wrong = (!matches!(answer.token_type(), BasicTokenType::Bearer))
+            .then(|| "is not of the type Bearer".to_owned());
+        // The SDK puts back the refresh token it sent where the answer has none.
+        let refresh = answer.refresh_token().map(|token| token.secret().clone());
+        Tokens {
             wrong,
             access: AccessToken::new(answer.access_token().secret()),
-            refresh: answer.refresh_token().map(|token| token.secret().clone()),
+            refresh: refresh.filter(|token| Some(token.as_str()) != sent),
             // Left out or absurd, the token is renewed at each call.
             expires: asked
                 .checked_add(answer.expires_in().unwrap_or_default())
                 .unwrap_or(asked),
-        })
-    }
-
-    /// Checks that the broker takes the access token: the user pool signed it, as an
-    /// access token for our client and for this broker alone, that carries our scope.
-    pub(super) async fn check(&self, http: &Http, tokens: &Tokens) -> Result<(), Error> {
-        let refused = |why| Error::SignInNeeded(format!("the access token {why}"));
-        if let Some(why) = &tokens.wrong {
-            return Err(refused(why.clone()));
         }
-        let keys = http.get(self.jwks_uri.as_str()).await?;
-        let keys: JwkSet = serde_json::from_slice(&keys).map_err(|_| {
-            Error::BrokerUnreachable(format!("{}: not a set of keys", self.jwks_uri))
-        })?;
-        self.claims(&keys, &tokens.access)
-            .and_then(|claims| {
-                if claims.token_use != "access" {
-                    Err("is not an access token".to_owned())
-                } else if claims.client_id != self.client_id {
-                    Err("is another client's".to_owned())
-                } else if !claims.scope.split(' ').any(|scope| scope == self.scope) {
-                    Err(format!("lacks the scope {}", self.scope))
-                } else if claims.aud.is_null() {
-                    Err("names no audience".to_owned())
-                } else if claims.aud != json!(self.broker) && claims.aud != json!([self.broker]) {
-                    Err(format!("names another audience than {}", self.broker))
-                } else {
-                    Ok(())
-                }
-            })
-            .map_err(refused)
     }
 
-    /// The claims of a token that one of the keys signed.
-    fn claims(&self, keys: &JwkSet, token: &AccessToken) -> Result<Claims, String> {
-        let why = |error: JwtError| match error.kind() {
-            ErrorKind::InvalidIssuer => "is another issuer's".to_owned(),
-            ErrorKind::ExpiredSignature => "is expired".to_owned(),
-            ErrorKind::MissingRequiredClaim(claim) if claim == "exp" => "has no expiry".to_owned(),
-            ErrorKind::MissingRequiredClaim(claim) if claim == "iss" => "has no issuer".to_owned(),
-            ErrorKind::InvalidSignature => "has a signature of no key of the issuer's".to_owned(),
-            // A message of these can quote the token.
-            _ => "cannot be read".to_owned(),
-        };
-        let header = decode_header(token.secret()).map_err(why)?;
-        let key = header.kid.and_then(|kid| keys.find(&kid));
-        let key = key.ok_or("has a signature of no key of the issuer's")?;
-        let key = DecodingKey::from_jwk(key).map_err(why)?;
-        let mut validation = Validation::new(Algorithm::RS256);
-        validation.set_required_spec_claims(&["exp", "iss"]);
-        validation.set_issuer(&[&self.issuer]);
-        // One audience of several would do; the check wants no other.
-        validation.validate_aud = false;
-        let token = decode::<Claims>(token.secret(), &key, &validation).map_err(why)?;
-        Ok(token.claims)
+    /// Checks that the access token is for this broker alone and of the issuer the broker
+    /// names (`token.rs`). Nothing else of it is checked: the broker's side does.
+    pub(super) fn check(&self, tokens: &Tokens) -> Result<(), Error> {
+        let why = (tokens.wrong.clone())
+            .or_else(|| token::wrong(&tokens.access, &self.broker, &self.issuer));
+        match why {
+            Some(why) => Err(Error::SignInNeeded(format!("the access token {why}"))),
+            None => Ok(()),
+        }
     }
 }
 
-/// The origin that a text is, as a broker's URL is written, where it is an origin and
-/// nothing else.
-fn origin(text: &str) -> Option<String> {
-    let url = Url::parse(text).ok()?;
-    let origin = url.origin().ascii_serialization();
-    (format!("{origin}/") == url.as_str()).then_some(origin)
+/// The words of a failed request that came from our own HTTP, where the SDK's error
+/// holds them.
+fn unreachable(error: &AuthError) -> Option<String> {
+    let mut cause: Option<&(dyn std::error::Error + 'static)> = std::error::Error::source(error);
+    while let Some(deeper) = cause {
+        if let Some(Unreachable(why)) = deeper.downcast_ref::<Unreachable>() {
+            return Some(why.clone());
+        }
+        cause = deeper.source();
+    }
+    None
 }
 
-/// What the revocation endpoint answers a request it refuses.
+/// What the token and revocation endpoints answer a request they refuse.
 #[derive(Default, Deserialize)]
-struct Refusal {
+struct OAuthRefusal {
     #[serde(default)]
     error: String,
-}
-
-/// The claims of a user pool's access token that the check reads.
-#[derive(Deserialize)]
-struct Claims {
-    #[serde(default)]
-    client_id: String,
-    #[serde(default)]
-    scope: String,
-    #[serde(default)]
-    token_use: String,
-    /// One audience, or a list of them (RFC 7519, section 4.1.3).
-    #[serde(default)]
-    aud: Value,
+    error_description: Option<String>,
 }

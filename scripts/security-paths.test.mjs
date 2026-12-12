@@ -57,6 +57,11 @@ const PATHS = [
   ["crates/zae-tunnel-agent/src/agent.rs", "grants"],
 
   ["crates/zae-tunnel-client/src/sign_in/store.rs", "sign-in"],
+  // The command line's checks of a token's audience and issuer, of the discovery
+  // document's one issuer, and the requests rmcp may send (spec #360, decision 65).
+  ["crates/zae-tunnel-client/src/sign_in/token.rs", "sign-in"],
+  ["crates/zae-tunnel-client/src/sign_in/discovery.rs", "sign-in"],
+  ["crates/zae-tunnel-client/src/sign_in/wire.rs", "sign-in"],
   ["packages/zae-tunnel/src/sign-in.ts", "sign-in"],
   ["packages/zae-tunnel/src/mcp-oauth.ts", "sign-in"],
   ["packages/zae-tunnel/bundle-sdk.mjs", "sign-in"],

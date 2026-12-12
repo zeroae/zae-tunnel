@@ -341,9 +341,14 @@ pub fn shown(url: &str) -> &str {
     url.strip_prefix("https://").unwrap_or(url)
 }
 
+/// The command line's own client ID metadata document, whose address is its client id at
+/// an issuer that takes such documents (spec #360, decision 56). It is published by #377.
+pub const CLIENT_DOCUMENT: &str = "https://zeroae.github.io/zae-tunnel/oauth/cli.json";
+
 /// The sign-in to a broker, kept in the folder `sign-in` of the configuration folder.
 pub fn sign_in(url: &str, folder: &Path) -> Result<SignIn, String> {
-    SignIn::new(url, sign_ins(folder)).map_err(|error| error.to_string())
+    let sign_in = SignIn::with_client_document(url, sign_ins(folder), CLIENT_DOCUMENT);
+    sign_in.map_err(|error| error.to_string())
 }
 
 /// The folder that the sign-ins of the machine are kept in.
@@ -353,7 +358,9 @@ pub fn sign_ins(folder: &Path) -> PathBuf {
 
 async fn sign_out(url: &str, folder: &Path) -> Result<(), String> {
     let open = |address: &str| open(TO_SIGN_OUT, address);
-    let sign_out = sign_in(url, folder)?.sign_out(open).await;
+    // What it leaves as it is, it says, and it is no failure.
+    let note = |note: &str| eprintln!("{}", plain(note));
+    let sign_out = sign_in(url, folder)?.sign_out_with(open, note).await;
     sign_out.map_err(|error| error.to_string())
 }
 
