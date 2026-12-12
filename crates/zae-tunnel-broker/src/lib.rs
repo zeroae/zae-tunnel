@@ -635,6 +635,12 @@ pub struct OutsideIssuer {
     pub subject_claim: Option<String>,
 }
 
+/// The claims that RFC 7519 registers for a token itself, other than `sub`: each is the
+/// same for every person or differs for each token of one, so no owner is named by it.
+/// That a claim is not one of these does not make it one that names a person, which the
+/// operator answers for.
+const TOKENS_OWN_CLAIMS: [&str; 6] = ["iss", "aud", "exp", "nbf", "iat", "jti"];
+
 /// The one issuer whose tokens the broker takes: the deployment's own user pool, or an
 /// issuer outside it.
 #[derive(Debug)]
@@ -650,8 +656,9 @@ impl Issuer {
     /// An issuer outside the deployment, as the construct takes one (spec #360,
     /// decision 43): its URL `https`, with no user, password, query or fragment, and
     /// taken as it is written, since a token's `iss` is compared so; each scope as RFC
-    /// 6749 writes one, and none given twice; and a client id and a claim's name, where
-    /// there is one, that are not empty.
+    /// 6749 writes one, and none given twice; a client id and a claim's name, where
+    /// there is one, that are not empty; and no claim that RFC 7519 registers for the
+    /// token itself as the subject's.
     pub fn at(issuer: OutsideIssuer) -> Result<Issuer, String> {
         let url = url::Url::parse(&issuer.issuer).ok().filter(|url| {
             url.scheme() == "https"
@@ -688,6 +695,14 @@ impl Issuer {
         }
         if issuer.subject_claim.as_deref() == Some("") {
             return Err("subject_claim takes a claim's name, not an empty one".into());
+        }
+        if let Some(claim) = issuer.subject_claim.as_deref()
+            && TOKENS_OWN_CLAIMS.contains(&claim)
+        {
+            return Err(format!(
+                "subject_claim takes a claim that names a person, not {claim:?}, which RFC 7519 \
+                 registers for the token itself"
+            ));
         }
         Ok(Issuer(Kind::Outside(issuer)))
     }

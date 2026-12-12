@@ -502,12 +502,27 @@ fn an_outside_issuer_the_broker_cannot_take_is_refused() {
             "subject_claim takes a claim's name, not an empty one",
         ),
     ];
+    // A claim that RFC 7519 registers for the token itself is the same for every person,
+    // or differs for each token of one: no owner is named by it.
+    let claims = ["iss", "aud", "exp", "nbf", "iat", "jti"];
+    let refused = refused.map(|(issuer, message)| (issuer, message.to_string()));
+    let refused = refused.into_iter().chain(claims.into_iter().map(|claim| {
+        let issuer = OutsideIssuer {
+            subject_claim: Some(claim.into()),
+            ..outside()
+        };
+        let message = format!(
+            "subject_claim takes a claim that names a person, not {claim:?}, which RFC 7519 \
+             registers for the token itself"
+        );
+        (issuer, message)
+    }));
     for (issuer, message) in refused {
         let case = format!("{issuer:?}");
 
         let error = Issuer::at(issuer).expect_err(&case);
 
-        assert!(error.starts_with(message), "{case}: {error}");
+        assert!(error.starts_with(&message), "{case}: {error}");
     }
     for issuer in [
         "https://issuer.example",

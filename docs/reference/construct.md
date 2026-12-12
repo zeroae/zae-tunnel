@@ -149,7 +149,7 @@ An email address or a user name keeps none of the last three: a person changes t
 The claim's name is part of every owner's name, so naming another claim at a deployment that has owners, or going back to `sub`, leaves them behind, as a change of issuer does. From the deploy on every person signs in as a new owner with no tunnels. Their old tunnels run on at their devices, and nobody can open a session to them: each person registers each tunnel again at its device and removes the old one there. No record is touched, so naming the first claim again gives the old owners back.
 
 - **Default:** `sub`. A deployment that names none keeps the owners it had.
-- **Limits:** not empty.
+- **Limits:** not empty, and none of the claims that [RFC 7519](https://www.rfc-editor.org/rfc/rfc7519#section-4.1) registers for the token itself: `iss`, `aud`, `exp`, `nbf`, `iat` and `jti`. Each is the same for every person or differs for each token of one. The construct refuses them, and so does the broker. Any other claim is taken, and whether it keeps the four promises is still yours to check.
 
 ### `domains`
 

@@ -94,12 +94,22 @@ export interface IssuerAtOptions {
    * not keep a subject's four promises, as Entra's `oid` does where its `sub` differs
    * for each registration. The broker alone reads it, and no client is told it. Its name
    * is part of every owner's name, so naming another at a deployment that has owners
-   * leaves them behind.
+   * leaves them behind. A claim that RFC 7519 registers for the token itself, such as
+   * `iss`, is refused; that another names one person, and always the same one, is for
+   * the operator to know.
    *
    * @default "sub"
    */
   readonly subjectClaim?: string;
 }
+
+/**
+ * The claims that RFC 7519 registers for a token itself, other than `sub`: each is the
+ * same for every person or differs for each token of one, so no owner is named by it.
+ * The broker refuses them too. That a claim is not one of these does not make it one
+ * that names a person, which the operator answers for.
+ */
+const TOKENS_OWN_CLAIMS = ["iss", "aud", "exp", "nbf", "iat", "jti"];
 
 /** An issuer outside the deployment, as a broker takes it. */
 interface Outside {
@@ -166,6 +176,15 @@ export class BrokerIssuer {
     }
     if (options.subjectClaim === "") {
       throw new Error("subjectClaim takes a claim's name, not an empty one");
+    }
+    if (
+      options.subjectClaim !== undefined &&
+      TOKENS_OWN_CLAIMS.includes(options.subjectClaim)
+    ) {
+      const claim = JSON.stringify(options.subjectClaim);
+      throw new Error(
+        `subjectClaim takes a claim that names a person, not ${claim}, which RFC 7519 registers for the token itself`,
+      );
     }
     const issuer = new BrokerIssuer();
     issuers.set(issuer, {

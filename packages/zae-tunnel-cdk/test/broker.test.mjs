@@ -1843,6 +1843,13 @@ test("an outside issuer the broker cannot take fails at synthesis, with a messag
       { subjectClaim: "" },
       "subjectClaim takes a claim's name, not an empty one",
     ],
+    // A claim that RFC 7519 registers for the token itself is the same for every
+    // person, or differs for each token of one: no owner is named by it.
+    ...["iss", "aud", "exp", "nbf", "iat", "jti"].map((claim) => [
+      OUTSIDE,
+      { subjectClaim: claim },
+      `subjectClaim takes a claim that names a person, not ${JSON.stringify(claim)}, which RFC 7519 registers for the token itself`,
+    ]),
   ]) {
     assert.throws(
       () => BrokerIssuer.at(given, options),
