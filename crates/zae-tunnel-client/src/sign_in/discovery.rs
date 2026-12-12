@@ -261,3 +261,25 @@ fn origin(url: &Url) -> Option<String> {
     let origin = url.origin().ascii_serialization();
     (format!("{origin}/") == url.as_str()).then_some(origin)
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// Every URL a client is told of is `https`, unless the broker is on this machine and
+    /// so is the URL: a broker elsewhere never sends a client to plain HTTP, not even on
+    /// this machine (spec #360, decision 49, point 2). The joined tests run on loopback
+    /// alone, so this one holds the broker elsewhere.
+    #[test]
+    fn a_url_is_https_unless_the_broker_and_it_are_on_this_machine() {
+        let url = |text| Url::parse(text).unwrap();
+        let elsewhere = Broker::parse("https://tunnel.example").unwrap();
+        let here = Broker::parse("http://127.0.0.1:8080").unwrap();
+
+        assert!(secure(&elsewhere, &url("https://issuer.example")));
+        assert!(!secure(&elsewhere, &url("http://issuer.example")));
+        assert!(!secure(&elsewhere, &url("http://127.0.0.1:9000")));
+        assert!(secure(&here, &url("http://127.0.0.1:9000")));
+        assert!(!secure(&here, &url("http://issuer.example")));
+    }
+}
