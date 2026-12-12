@@ -407,14 +407,18 @@ impl Server {
             .then(|| "is not of the type Bearer".to_owned());
         // The SDK puts back the refresh token it sent where the answer has none.
         let refresh = answer.refresh_token().map(|token| token.secret().clone());
+        let access = AccessToken::new(answer.access_token().secret());
+        // The answer's `expires_in`, or else the token's own `exp` (spec #360, decision 51).
+        // Neither there, or absurd, the token is renewed at each call.
+        let expires = match answer.expires_in() {
+            Some(life) => asked.checked_add(life),
+            None => token::expires(&access),
+        };
         Tokens {
             wrong,
-            access: AccessToken::new(answer.access_token().secret()),
+            access,
             refresh: refresh.filter(|token| Some(token.as_str()) != sent),
-            // Left out or absurd, the token is renewed at each call.
-            expires: asked
-                .checked_add(answer.expires_in().unwrap_or_default())
-                .unwrap_or(asked),
+            expires: expires.unwrap_or(asked),
         }
     }
 

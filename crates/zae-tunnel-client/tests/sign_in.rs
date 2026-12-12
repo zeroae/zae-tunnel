@@ -1953,15 +1953,50 @@ async fn an_access_token_is_renewed_shortly_before_it_expires() {
 
 #[tokio::test]
 async fn a_life_of_an_access_token_that_makes_no_sense_is_none() {
-    for expires_in in [Value::Null, json!(u64::MAX)] {
+    // Where the answer has no `expires_in`, the token's `exp` is its life.
+    for (expires_in, exp) in [
+        (Value::Null, Value::Null),
+        (Value::Null, json!(u64::MAX)),
+        (Value::Null, json!("1797069145")),
+        (json!(u64::MAX), Value::Null),
+    ] {
         let (deployment, machine) = signed_in().await;
         deployment.state().token_answer = json!({ "expires_in": expires_in });
+        deployment.state().claims = json!({ "exp": exp });
         let later = machine.another_run(&deployment);
         for renewals in 1..=2 {
             later.access_token().await.unwrap();
             let requests = deployment.state().token_requests.len();
-            assert_eq!(requests, 1 + renewals, "{expires_in}");
+            assert_eq!(requests, 1 + renewals, "{expires_in} {exp}");
         }
+    }
+}
+
+/// An access token lives as the answer's `expires_in` says, and as the token's own `exp`
+/// says where the answer has none (spec #360, decision 51).
+#[tokio::test]
+async fn an_access_token_lives_as_the_answer_says_and_else_as_its_exp_says() {
+    let in_a_while = |seconds| {
+        let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH);
+        json!({ "exp": now.unwrap().as_secs() + seconds })
+    };
+    for (answer, claims, renewals) in [
+        (json!({"expires_in": 30}), in_a_while(3600), 2),
+        (json!({"expires_in": 3600}), in_a_while(30), 1),
+        (json!({"expires_in": null}), in_a_while(3600), 1),
+        (json!({"expires_in": null}), in_a_while(30), 2),
+    ] {
+        let (deployment, machine) = signed_in().await;
+        deployment.state().token_answer = answer.clone();
+        deployment.state().claims = claims.clone();
+        let later = machine.another_run(&deployment);
+
+        for _ in 0..2 {
+            later.access_token().await.unwrap();
+        }
+
+        let requests = deployment.state().token_requests.len();
+        assert_eq!(requests, 1 + renewals, "{answer} {claims}");
     }
 }
 
