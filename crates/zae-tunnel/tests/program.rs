@@ -749,8 +749,12 @@ async fn auth_token_json_counts_the_seconds_from_the_tokens_exp_where_the_answer
         document,
         json!({"access_token": given, "expires_in": expires_in})
     );
-    // `exp` is LIFE seconds after a whole second at most a second before the run began.
-    assert!((LIFE - took..=LIFE).contains(&expires_in), "{expires_in}");
+    // `exp` is LIFE seconds after a whole second at most a second before the run began, and
+    // the program floors what is left when it prints: up to `took` + 1 seconds go.
+    assert!(
+        (LIFE - took - 1..=LIFE).contains(&expires_in),
+        "{expires_in}"
+    );
 }
 
 /// `auth token --json` says no seconds are left where neither the answer nor the token says
