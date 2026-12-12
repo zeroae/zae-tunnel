@@ -7,9 +7,13 @@
 //   npx zae-tunnel-cdk-update <stack> [cdk deploy's options]
 //
 // It needs CDK's command line, `cdk`, and AWS's, `aws`, signed in as for `cdk deploy`.
-// What owns such a URL is marked in the deployed template, by the construct
-// (`zae-tunnel:durable` in src/issuer.ts), with what depends on the URL. A change set is
-// read by AWS's reference for DescribeChangeSet: a change of a resource that is `Remove`,
+// What owns such a URL is marked by the construct (`zae-tunnel:durable` in src/shared.ts),
+// with what depends on the URL: an issuer's API and a broker's. The mark is read in the
+// deployed template, where a resource the change removes is, and in the one the change set
+// was made from, where a resource first marked by this update is: a release 0.1.x broker's
+// API has no mark (test/release-0.1.template.json). Such a resource that the update removes
+// is known by a marked one of its type and name in the new template. A change set is read
+// by AWS's reference for DescribeChangeSet: a change of a resource that is `Remove`,
 // or `Modify` with `Replacement` `True` or `Conditional`, would end the resource that is.
 import { spawnSync } from "node:child_process";
 import { mkdtempSync, readFileSync, rmSync } from "node:fs";
@@ -65,7 +69,10 @@ run("cdk", [
   assembly,
 ]);
 
-/** Every stack of an assembly, and of each assembly it nests, as a stage's stacks are. */
+/**
+ * Every stack of an assembly, and of each assembly it nests, as a stage's stacks are, each
+ * with the folder of its assembly.
+ */
 function stacks(folder) {
   const manifest = JSON.parse(
     readFileSync(join(folder, "manifest.json"), "utf8"),
@@ -74,7 +81,9 @@ function stacks(folder) {
     if (artifact.type === "cdk:cloud-assembly") {
       return stacks(join(folder, artifact.properties.directoryName));
     }
-    return artifact.type === "aws:cloudformation:stack" ? [[id, artifact]] : [];
+    return artifact.type === "aws:cloudformation:stack"
+      ? [[id, artifact, folder]]
+      : [];
   });
 }
 
@@ -83,7 +92,7 @@ const found = stacks(assembly).filter(
   ([id, artifact]) => id === stack || artifact.displayName === stack,
 );
 if (found.length !== 1) fail(`the app has no one stack ${stack}`);
-const [[id, artifact]] = found;
+const [[id, artifact, folder]] = found;
 const name = artifact.properties?.stackName ?? id;
 const region = artifact.environment?.split("/").at(-1);
 
@@ -149,13 +158,31 @@ const ending = changes
   .map(({ ResourceChange }) => ResourceChange)
   .filter((change) => change && ends(change));
 // Only a resource that is there can end, so the stack has a template.
-const resources =
+const [deployed, synthesized] =
   ending.length === 0
-    ? {}
-    : template(aws("cloudformation", "get-template", "--stack-name", name))
-        .Resources;
-const stopped = ending.filter(
-  ({ LogicalResourceId }) => resources[LogicalResourceId]?.Metadata?.[DURABLE],
+    ? [{}, {}]
+    : [
+        template(aws("cloudformation", "get-template", "--stack-name", name)),
+        JSON.parse(
+          readFileSync(join(folder, artifact.properties.templateFile), "utf8"),
+        ),
+      ].map(({ Resources }) => Resources ?? {});
+/** What depends on a resource's URL, as the deployed template or the new one says. */
+const durable = (resource) =>
+  deployed[resource]?.Metadata?.[DURABLE] ??
+  synthesized[resource]?.Metadata?.[DURABLE] ??
+  sameName(deployed[resource])?.Metadata?.[DURABLE];
+/** The resource of the new template with a deployed one's type and name, if it has one. */
+function sameName(resource) {
+  const named = resource?.Properties?.Name;
+  if (typeof named !== "string") return undefined;
+  return Object.values(synthesized).find(
+    ({ Type, Properties }) =>
+      Type === resource.Type && Properties?.Name === named,
+  );
+}
+const stopped = ending.filter(({ LogicalResourceId }) =>
+  durable(LogicalResourceId),
 );
 
 if (stopped.length > 0) {
@@ -163,7 +190,7 @@ if (stopped.length > 0) {
   for (const change of stopped) {
     const { LogicalResourceId: resource, ResourceType: type } = change;
     console.error(
-      `${PROGRAM}: this update of ${name} ${ends(change)} ${resource} (${type}). ${resources[resource].Metadata[DURABLE]}`,
+      `${PROGRAM}: this update of ${name} ${ends(change)} ${resource} (${type}). ${durable(resource)}`,
     );
   }
   fail(

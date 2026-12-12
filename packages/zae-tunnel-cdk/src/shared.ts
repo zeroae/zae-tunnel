@@ -4,6 +4,14 @@ import { Stack, Token } from "aws-cdk-lib";
 import * as iam from "aws-cdk-lib/aws-iam";
 import type { Construct } from "constructs";
 
+/**
+ * The metadata of a resource that owns a URL a deployment cannot change, which the update
+ * procedure reads (bin/update.mjs): what depends on the URL. An issuer's API and a
+ * broker's carry it, since AWS's own hostname for an API is its id, and a new API is a
+ * new URL.
+ */
+export const DURABLE = "zae-tunnel:durable";
+
 /** The settings of a construct's roles, which `BrokerProps` and `IssuerProps` both have. */
 export interface RoleNames {
   readonly roleNameFormat?: string;
