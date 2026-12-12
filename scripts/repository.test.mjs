@@ -4295,15 +4295,19 @@ test("a release's checks hold the published client document strictly, a pull req
 
   const { jobs } = release();
   assert.equal(jobs.checks.uses, "./.github/workflows/checks.yml");
-  const needs = (name, seen = new Set()) => {
-    for (const needed of [jobs[name].needs ?? []].flat()) {
-      if (!seen.has(needed)) needs(needed, seen.add(needed));
-    }
-    return seen;
-  };
-  for (const publishing of ["github-release", "npm", "crates-io", "pypi"]) {
+  // Each job that puts something where others take it from: the registries, the
+  // release's page, the handbook's archive and the deployment.
+  for (const publishing of [
+    "github-release",
+    "npm",
+    "crates-io",
+    "pypi",
+    "handbook",
+    "deploy",
+  ]) {
+    assert.ok(jobs[publishing], `no job ${publishing}`);
     assert.ok(
-      needs(publishing).has("checks"),
+      before(jobs, publishing).has("checks"),
       `${publishing} does not wait for the checks`,
     );
   }

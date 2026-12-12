@@ -10,6 +10,7 @@
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { createServer } from "node:http";
+import { createServer as createConnectionServer } from "node:net";
 import { join } from "node:path";
 import { after, before, test } from "node:test";
 
@@ -24,19 +25,26 @@ const file = JSON.parse(
  * served as JSON, and the same document, which gives `{ compared: true }`. Two things
  * fail nothing unless the run is `strict`, and give `{ compared: false }` with the
  * `reason` to show: an answer of 404, a document that has not been published, and no
- * answer at all, a site that this machine's network does not reach. An answer that was
- * received and is neither fails in every run.
+ * whole answer, a site that this machine's network does not reach or loses on the way.
+ * An answer that was received whole and is neither fails in every run.
  */
 const served = async (address, document, { strict }) => {
   let answer;
+  let text;
   try {
     answer = await fetch(address, {
       headers: { accept: "application/json" },
       redirect: "manual",
       signal: AbortSignal.timeout(30_000),
     });
+    // The whole answer, since a connection may go after its headers came.
+    text = await answer.text();
   } catch (error) {
-    const said = `${address} could not be reached (${error.cause?.message ?? error.message})`;
+    // The first of these that says anything: a connection refused at every address of
+    // a name has its reason in the code alone.
+    const why =
+      error.cause?.message || error.cause?.code || error.message || error.name;
+    const said = `${address} could not be reached (${why})`;
     assert.ok(!strict, said);
     return {
       compared: false,
@@ -55,7 +63,6 @@ const served = async (address, document, { strict }) => {
     .trim()
     .toLowerCase();
   assert.equal(kind, "application/json", `${address} is not served as JSON`);
-  const text = await answer.text();
   let published;
   try {
     published = JSON.parse(text);
@@ -91,6 +98,16 @@ const answers = {
 };
 const site = createServer((request, response) => {
   if (request.url === "/hangs-up.json") return request.socket.destroy();
+  // The headers of the file, then half of it, and the connection goes.
+  if (request.url === "/cuts-off.json") {
+    const body = JSON.stringify(file);
+    response.writeHead(200, {
+      "content-type": "application/json",
+      "content-length": Buffer.byteLength(body),
+    });
+    response.write(body.slice(0, 10), () => request.socket.destroy());
+    return;
+  }
   const [status, kind, body, headers] = answers[request.url] ?? [
     404,
     "text/html",
@@ -104,14 +121,13 @@ before(
 after(() => site.close());
 const at = (path) => `http://127.0.0.1:${site.address().port}${path}`;
 
-// A port of loopback that nothing listens on: one that a server had and gave back.
-let closed;
-before(async () => {
-  const server = createServer();
-  await new Promise((listening) => server.listen(0, "127.0.0.1", listening));
-  closed = server.address().port;
-  await new Promise((done) => server.close(done));
-});
+// A port of loopback that answers nothing: it takes a connection and drops it. It is
+// held for the whole run, since a port given back could be another test's by then.
+const deaf = createConnectionServer((socket) => socket.destroy());
+before(
+  () => new Promise((listening) => deaf.listen(0, "127.0.0.1", listening)),
+);
+after(() => deaf.close());
 
 // What the check makes of each answer, by mode: `true` for a document compared and the
 // same, a pattern of the reason for a comparison skipped, or `fails` with a pattern of
@@ -146,10 +162,16 @@ const cases = [
     fails(/answered 404/),
   ],
   [
-    "nothing, since nothing listens there",
-    () => `http://127.0.0.1:${closed}/cli.json`,
-    /^NOT REACHED: .* could not be reached \(.*ECONNREFUSED.*\)/,
-    fails(/could not be reached \(.*ECONNREFUSED.*\)/),
+    "nothing, since the connection is dropped",
+    () => `http://127.0.0.1:${deaf.address().port}/cli.json`,
+    /^NOT REACHED: .* could not be reached \(.+\)/,
+    fails(/could not be reached \(.+\)/),
+  ],
+  [
+    "the file's headers, and hangs up before its end",
+    "/cuts-off.json",
+    /^NOT REACHED: .* could not be reached \(.+\)/,
+    fails(/could not be reached \(.+\)/),
   ],
   [
     "nothing, and hangs up",
