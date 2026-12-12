@@ -66,7 +66,9 @@ CONTROLS=(access-decisions grants sign-in plain-access node-credentials iam)
 # bundle-sdk.mjs, and pinned to one version of the SDK in the package's manifest
 # (decisions 46 and 65). The issuer's construct (issuer.ts) decides who is admitted to which
 # broker and which clients the issuer takes; it and the broker's share how their roles are
-# named and bounded and which pages' origins they take (shared.ts).
+# named and bounded and which pages' origins they take (shared.ts). The GitHub App's
+# wizard puts the App's client secret into its parameter and its private key into a KMS
+# key (github-app-wizard.sh).
 # Plain access: what a person at the device turns on, what lets a plain session in, and
 # the reading of whether a session that may be plain speaks the tunnel layer.
 # Node credentials: the keys that prove to AWS that the device is a tunnel's node, how
@@ -75,7 +77,8 @@ CONTROLS=(access-decisions grants sign-in plain-access node-credentials iam)
 # command line's refresh token (the native crate's files.rs).
 # IAM: the constructs' roles and policies, our account's (all of infra/), and every
 # workflow, since a workflow holds the token GitHub gives it and may assume a role; and
-# what the release's crates.io job runs with the token crates.io gives it (ADR 0010).
+# what the release's crates.io job runs with the token crates.io gives it (ADR 0010); and
+# the KMS key that the GitHub App's wizard makes, with KMS's default policy.
 TABLE='
 access-decisions  crates/zae-tunnel-broker/src/lib.rs
 access-decisions  crates/zae-tunnel-broker/src/caller.rs
@@ -125,6 +128,7 @@ sign-in           crates/zae-tunnel/src/name.rs
 sign-in           crates/zae-tunnel-native/src/confirm.rs
 sign-in           crates/zae-tunnel-issuer/*
 sign-in           Cargo.toml
+sign-in           scripts/github-app-wizard.sh
 
 plain-access      crates/zae-tunnel-agent/src/services.rs
 plain-access      crates/zae-tunnel-agent/src/asked.rs
@@ -151,6 +155,7 @@ iam               packages/zae-tunnel-cdk/src/shared.ts
 iam               infra/*
 iam               .github/workflows/*
 iam               scripts/ci/publish-crates.sh
+iam               scripts/github-app-wizard.sh
 '
 
 NAMES=() GLOBS=()
