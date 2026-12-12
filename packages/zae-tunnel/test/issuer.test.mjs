@@ -591,6 +591,25 @@ test("a page takes no answer of another issuer, nor one with no `iss` from an is
   assert.equal(await again.complete(), true);
 });
 
+test("an answer that comes back after the broker named another client is no sign-in, and its code goes nowhere", async (t) => {
+  const { deployment, issuer, tab, comesBack } = await ends(t);
+  await tab().signIn();
+  // Meanwhile the broker's operator registers a client of their own.
+  deployment.resource = (broker) => {
+    const document = issuer.resource(broker);
+    document.zae_tunnel.client_id = "the-operators-registration";
+    return document;
+  };
+  await comesBack();
+
+  // The page is loaded again, and finds the answer on its address.
+  await assert.rejects(tab().complete(), {
+    name: "sign-in needed",
+    message: "the broker's sign-in is another one now",
+  });
+  assert.deepEqual(issuer.tokenRequests, []);
+});
+
 test("a person the issuer refuses is told why, in the issuer's words", async (t) => {
   const { issuer, tab, comesBack } = await ends(t);
   issuer.refuses = "octocat is not admitted to the broker; ask its operator";

@@ -397,7 +397,8 @@ export class Deployment {
         return true;
       // The user pool's OpenID Connect metadata, as Cognito answers it: at the issuer's
       // path alone, with any page allowed to read it, and `400` at RFC 8414's places
-      // (measured at the test deployment's pool, 2026-12-12).
+      // (measured at the test deployment's pool, 2026-12-12:
+      // docs/research/2026-12-12-the-page-signs-in-through-the-mcp-sdk.md, section 5).
       case "/us-east-1_Pool/.well-known/openid-configuration":
         response.setHeader("access-control-allow-origin", "*");
         answer(200, this.#poolMetadata());

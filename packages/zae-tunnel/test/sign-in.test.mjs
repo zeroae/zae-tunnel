@@ -194,6 +194,12 @@ test("a sign-out that cannot send the browser to the sign-out page says so, and 
       { issuer: "http://127.0.0.1:1/another-pool" },
       "the broker's sign-in is another one now",
     ],
+    // The tab signed in as another client than the broker names now.
+    [
+      {},
+      { clientId: "another-client" },
+      "the broker's sign-in is another one now",
+    ],
   ];
   for (const [metadata, signedIn, why] of cases) {
     deployment.metadata = metadata;

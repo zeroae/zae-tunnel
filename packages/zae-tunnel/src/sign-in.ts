@@ -65,12 +65,16 @@ interface Server {
 
 /** What a tab keeps of its sign-in, across the redirect and a reload. */
 interface Kept {
-  /** A sign-in under way: what its answer must carry, its verifier and its issuer. */
+  /**
+   * A sign-in under way: what its answer must carry, its verifier, and the issuer and
+   * client it was asked at and as.
+   */
   pending?: {
     state: string;
     verifier: string;
     redirect: string;
     issuer: string;
+    clientId: string;
   };
   /**
    * A sign-in that holds, at an issuer, with where its refresh token came from. One
@@ -210,6 +214,7 @@ export class PageSignIn {
         verifier: started.codeVerifier,
         redirect: this.redirect,
         issuer: server.issuer,
+        clientId: server.clientId,
       },
     });
     location.assign(started.authorizationUrl.href);
@@ -260,7 +265,11 @@ export class PageSignIn {
     }
     const signOuts = this.#signOuts;
     const server = await this.#serverOf();
-    if (pending.issuer !== server.issuer) {
+    // The code is exchanged at the issuer and as the client it was asked at and as.
+    if (
+      pending.issuer !== server.issuer ||
+      pending.clientId !== server.clientId
+    ) {
       throw new TunnelError("sign-in needed", ANOTHER);
     }
     let tokens: Tokens;
@@ -275,7 +284,7 @@ export class PageSignIn {
         codeVerifier: pending.verifier,
         redirectUri: pending.redirect,
         resource: this.broker,
-        fetchFn: asking(),
+        fetchFn: fetchFollowingNoRedirect(),
       });
     } catch (error) {
       if (error instanceof IssuerMismatchError) {
@@ -286,7 +295,7 @@ export class PageSignIn {
             : `the answer is of another issuer than ${server.issuer}`,
         );
       }
-      throw failed(error, server, false);
+      throw tokenEndpointError(error, server, false);
     }
     const refreshToken = this.#accept(signOuts, server, tokens);
     if (refreshToken !== undefined) {
@@ -351,10 +360,10 @@ export class PageSignIn {
         clientInformation: { client_id: signedIn.clientId },
         refreshToken: signedIn.refreshToken,
         resource: this.broker,
-        fetchFn: asking(),
+        fetchFn: fetchFollowingNoRedirect(),
       });
     } catch (error) {
-      const refused = failed(error, server, true);
+      const refused = tokenEndpointError(error, server, true);
       // A refresh token that the issuer refuses is forgotten, unless the tab has another
       // one now.
       if (
@@ -398,16 +407,16 @@ export class PageSignIn {
     this.#keep({});
     const reasons: string[] = [];
     if (signedIn?.revocationEndpoint !== undefined) {
-      const failed = await revoke(
+      const notRevoked = await revoke(
         signedIn.revocationEndpoint,
         signedIn.refreshToken,
         signedIn.clientId,
       );
-      if (failed !== undefined) reasons.push(failed);
+      if (notRevoked !== undefined) reasons.push(notRevoked);
     }
     let page: URL | undefined;
     try {
-      page = await this.#signOutPage(signedIn?.issuer);
+      page = await this.#signOutPage(signedIn);
     } catch (error) {
       reasons.push(
         `the browser's sign-in may still hold: ${(error as Error).message}`,
@@ -427,12 +436,17 @@ export class PageSignIn {
   /**
    * The issuer's sign-out page, which sends the browser back to the page, where the
    * broker lists addresses to come back to, or nothing where it lists none: that of the
-   * issuer the tab signed in at, when it signed in at one (spec #360, decision 10).
+   * issuer the tab signed in at, as the client it signed in as, when it signed in (spec
+   * #360, decision 10).
    */
-  async #signOutPage(signedInAt: string | undefined): Promise<URL | undefined> {
+  async #signOutPage(signedIn: Kept["signedIn"]): Promise<URL | undefined> {
     const server = await this.#serverOf();
     if (!server.comesBack) return undefined;
-    if (signedInAt !== undefined && signedInAt !== server.issuer) {
+    if (
+      signedIn !== undefined &&
+      (signedIn.issuer !== server.issuer ||
+        signedIn.clientId !== server.clientId)
+    ) {
       throw new Error(ANOTHER);
     }
     if (server.endSession === undefined) {
@@ -512,7 +526,12 @@ export class PageSignIn {
     }
     // A sign-in kept by 0.1.x names no issuer, and is none.
     if (typeof kept.signedIn?.issuer !== "string") delete kept.signedIn;
-    if (typeof kept.pending?.issuer !== "string") delete kept.pending;
+    if (
+      typeof kept.pending?.issuer !== "string" ||
+      typeof kept.pending.clientId !== "string"
+    ) {
+      delete kept.pending;
+    }
     return kept;
   }
 
@@ -539,7 +558,11 @@ type Tokens = Awaited<ReturnType<typeof exchangeAuthorization>>;
  * issuer that could not answer, `broker unreachable`, which leaves the sign-in to be
  * tried again.
  */
-function failed(error: unknown, server: Server, renewal: boolean): TunnelError {
+function tokenEndpointError(
+  error: unknown,
+  server: Server,
+  renewal: boolean,
+): TunnelError {
   if (error instanceof TunnelError) return error;
   // The SDK's message is the issuer's `error_description`, or its `error` where it has
   // none.
@@ -618,7 +641,7 @@ function safeUrl(broker: URL, text: unknown): URL | undefined {
  * followed, not even within one origin, which the SDK would follow (spec #360,
  * decision 49, point 2). `seen` is told the JSON of each answer of `200`.
  */
-function asking(seen?: (body: unknown) => void) {
+function fetchFollowingNoRedirect(seen?: (body: unknown) => void) {
   return async (url: string | URL, init?: RequestInit): Promise<Response> => {
     const answer = await fetch(url, {
       ...init,
@@ -645,7 +668,7 @@ function asking(seen?: (body: unknown) => void) {
 }
 
 /** What a broker's document says of signing in, before the issuer is asked. */
-interface Named {
+interface BrokerSays {
   issuer: string;
   clientId: string | undefined;
   scopes: string[];
@@ -670,7 +693,7 @@ async function readServer(
   let metadata: Metadata | undefined;
   try {
     metadata = await discoverAuthorizationServerMetadata(issuer, {
-      fetchFn: asking((body) => {
+      fetchFn: fetchFollowingNoRedirect((body) => {
         raw = body;
       }),
     });
@@ -751,11 +774,11 @@ async function readServer(
 const SCOPE = /^[\x21\x23-\x5b\x5d-\x7e]+$/;
 
 /** The members of `zae_tunnel` that a page reads, checked. */
-function ours(
+function zaeTunnelMembers(
   broker: URL,
   members: Record<string, unknown>,
   wrong: (why: string) => TunnelError,
-): Pick<Named, "addresses" | "comesBack"> {
+): Pick<BrokerSays, "addresses" | "comesBack"> {
   const { addresses, post_logout_redirect_uris: returns } = members;
   if (
     addresses != null &&
@@ -781,7 +804,7 @@ function ours(
  * `200` with a JSON object that holds `resource` is the document; any other, and none at
  * all, as a page gets where the answer has no CORS headers, is a 0.1.x broker's.
  */
-async function readResource(broker: URL): Promise<Named | undefined> {
+async function readResource(broker: URL): Promise<BrokerSays | undefined> {
   const url = `${broker.origin}/.well-known/oauth-protected-resource`;
   let shown: unknown;
   let document:
@@ -791,7 +814,7 @@ async function readResource(broker: URL): Promise<Named | undefined> {
     document = await discoverOAuthProtectedResourceMetadata(
       broker.origin,
       undefined,
-      asking((body) => {
+      fetchFollowingNoRedirect((body) => {
         shown = body;
       }),
     );
@@ -833,7 +856,7 @@ async function readResource(broker: URL): Promise<Named | undefined> {
     issuer,
     clientId: clientId ?? undefined,
     scopes,
-    ...ours(broker, members, (why) => wrong(`zae_tunnel.${why}`)),
+    ...zaeTunnelMembers(broker, members, (why) => wrong(`zae_tunnel.${why}`)),
   };
 }
 
@@ -842,13 +865,13 @@ async function readResource(broker: URL): Promise<Named | undefined> {
  * decision 50): only the issuer, the client id, the scope, the addresses and the
  * addresses a sign-out comes back to. The endpoints are read from the issuer itself.
  */
-async function readOld(broker: URL): Promise<Named> {
+async function readOld(broker: URL): Promise<BrokerSays> {
   const url = `${broker.origin}/.well-known/zae-tunnel`;
   const wrong = (why: string) =>
     new TunnelError("broker unreachable", `${url}: ${why}`);
   let document: unknown;
   try {
-    const answer = await asking()(url);
+    const answer = await fetchFollowingNoRedirect()(url);
     if (!answer.ok) throw new Error(`answered ${answer.status}`);
     document = await answer.json();
   } catch (error) {
@@ -879,7 +902,7 @@ async function readOld(broker: URL): Promise<Named> {
     issuer: issuer as string,
     clientId: client_id as string,
     scopes: [scope as string],
-    ...ours(broker, document, wrong),
+    ...zaeTunnelMembers(broker, document, wrong),
   };
 }
 
@@ -894,7 +917,7 @@ async function revoke(
 ): Promise<string | undefined> {
   let answer: Response;
   try {
-    answer = await asking()(endpoint, {
+    answer = await fetchFollowingNoRedirect()(endpoint, {
       method: "POST",
       headers: { "content-type": "application/x-www-form-urlencoded" },
       body: new URLSearchParams({ token, client_id: clientId }),
