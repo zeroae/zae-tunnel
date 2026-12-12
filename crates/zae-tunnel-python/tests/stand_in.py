@@ -71,6 +71,17 @@ class StandIn:
         reported, as a broker that someone else controls may."""
         self.ask(f"grants {protocol}")
 
+    def signed_in_outside(self, folder: str) -> str:
+        """Another broker, at an issuer outside the deployment whose broker document names
+        no client id, and a sign-in to it that the command line kept in its configuration
+        folder ``folder``. Returns the broker's URL."""
+        return json.loads(self.ask(f"outside {folder}"))["broker"]
+
+    def renewed(self) -> dict[str, Any]:
+        """What that broker's issuer was last asked for a token (``grant_type`` and
+        ``client_id``), and the ``access_token`` it last gave."""
+        return json.loads(self.ask("renewed"))
+
     def stop(self) -> None:
         assert self._process.stdin is not None
         self._process.stdin.close()
