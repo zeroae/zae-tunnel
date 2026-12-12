@@ -135,6 +135,7 @@ impl GitHub {
             .route("/login/oauth/authorize", get(sign_in))
             .route("/login/oauth/access_token", post(exchange))
             .route("/user", get(user))
+            .route("/user/{id}", get(user_by_id))
             .route(
                 "/app/installations/{installation}/access_tokens",
                 post(installation),
@@ -313,6 +314,29 @@ async fn user(State(world): State<Arc<Mutex<World>>>, headers: HeaderMap) -> Res
     match person.and_then(|id| Some((id, world.people.get(id)?))) {
         Some((id, login)) => json_answer(StatusCode::OK, json!({"id": id, "login": login})),
         None => bad_credentials(),
+    }
+}
+
+/// A person by their id, whose login may have changed since: asked as the App's
+/// installation.
+async fn user_by_id(
+    State(world): State<Arc<Mutex<World>>>,
+    Path(id): Path<u64>,
+    headers: HeaderMap,
+) -> Response {
+    if let Some(answer) = unless_answering(&world, format!("GET /user/{id}")).await {
+        return answer;
+    }
+    if refusing(&world) {
+        return bad_credentials();
+    }
+    let world = world.lock().unwrap();
+    if !world.installation_tokens.contains(&bearer(&headers)) {
+        return bad_credentials();
+    }
+    match world.people.get(&id) {
+        Some(login) => json_answer(StatusCode::OK, json!({"id": id, "login": login})),
+        None => not_found(),
     }
 }
 

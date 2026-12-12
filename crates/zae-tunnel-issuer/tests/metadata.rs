@@ -16,6 +16,7 @@ fn served(issuer: &str) -> Value {
         "authorization_endpoint": format!("{issuer}/authorize"),
         "token_endpoint": format!("{issuer}/token"),
         "jwks_uri": format!("{issuer}/jwks"),
+        "revocation_endpoint": format!("{issuer}/revoke"),
         "scopes_supported": ["tunnels"],
         "response_types_supported": ["code"],
         "response_modes_supported": ["query"],

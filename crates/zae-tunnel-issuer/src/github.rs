@@ -183,6 +183,25 @@ impl GitHub {
         Ok(token.to_owned())
     }
 
+    /// A person's login now, by their id, as the installation asks: a login may change and
+    /// the id never does. `None` where GitHub has no such account.
+    pub async fn login(&self, id: u64) -> Result<Option<String>, Failed> {
+        let token = self.token().await?;
+        let path = format!("user/{id}");
+        let (status, answer) = self.send(self.api(Method::GET, &path, &token)).await?;
+        match (status, answer["login"].as_str()) {
+            (StatusCode::OK, Some(login)) => Ok(Some(login.to_owned())),
+            (StatusCode::NOT_FOUND, _) => Ok(None),
+            _ => {
+                let message = answer["message"].as_str().unwrap_or_default();
+                let status = status.as_u16();
+                Err(Failed::Refused(format!(
+                    "a user by id answered {status} {message}"
+                )))
+            }
+        }
+    }
+
     /// Whether a person is an active member of a team, as the installation asks.
     pub async fn member(
         &self,

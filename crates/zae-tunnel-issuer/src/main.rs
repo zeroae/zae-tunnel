@@ -24,11 +24,13 @@ async fn main() -> Result<(), Error> {
         address: setting("ZAE_TUNNEL_ISSUER")?,
         table: setting("ZAE_TUNNEL_ISSUER_TABLE")?,
         token_keys,
-        // The construct gives no GitHub App, client or admission yet, so the issuer signs
-        // nobody in.
+        // The construct gives no GitHub App, client, admission, lives or page yet, so the
+        // issuer signs nobody in.
         github: None,
         client: None,
         admission: None,
+        lives: Default::default(),
+        page_origins: Vec::new(),
     };
     let issuer = Arc::new(Issuer::new(&aws()?, settings).await?);
     run(service_fn(move |request: Request| {
