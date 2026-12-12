@@ -105,22 +105,70 @@ test("a change set that is not as its case expects stops the recording, nothing 
 
   assert.equal(ran.status, 1, ran.stderr);
   assert.equal(existsSync(ran.out), false);
-  assert.match(ran.stderr, /replaces FAILED, not CREATE_COMPLETE/);
+  assert.match(
+    ran.stderr,
+    /answer for replaces is not a replacement of the API: FAILED, Template error/,
+  );
   assert.match(ran.stderr, /nothing was written/);
   assert.ok(deletesStack(ran));
 });
 
-test("a stack that could not be deleted hides no failure before it", (t) => {
-  const ran = record(t, {
+// Each case is held to what its answer is to say, not to its status alone.
+test("an answer with the expected status that says something else stops the recording too", (t) => {
+  const keeps = structuredClone(RECORDED.answers.keeps);
+  keeps.Changes[0].ResourceChange.Replacement = "True";
+  for (const [name, answer, said] of [
+    [
+      "none",
+      {
+        ...RECORDED.answers.none,
+        StatusReason: "Template format error: Unresolved resource dependencies",
+      },
+      /answer for none is not a failure for having no change: FAILED, Template format error/,
+    ],
+    [
+      "keeps",
+      keeps,
+      /answer for keeps is not a change that keeps the API: CREATE_COMPLETE; nothing was written/,
+    ],
+    [
+      "outputs",
+      RECORDED.answers.keeps,
+      /answer for outputs is not a change set with no change of a resource/,
+    ],
+  ]) {
+    const ran = record(t, {
+      answers: { ...RECORDED.answers, [name]: answer },
+    });
+
+    assert.equal(ran.status, 1, ran.stderr);
+    assert.equal(existsSync(ran.out), false);
+    assert.match(ran.stderr, said);
+  }
+});
+
+test("a stack that could not be deleted stops the recording, and hides no failure before it", (t) => {
+  const deleted = record(t, { deleteFails: true });
+  assert.equal(deleted.status, 1, deleted.stderr);
+  assert.equal(existsSync(deleted.out), false);
+  assert.match(
+    deleted.stderr,
+    /may still stand .*aws cloudformation delete-stack --stack-name zae-tunnel-record-change-sets/,
+  );
+  assert.match(deleted.stderr, /was not deleted; nothing was written/);
+
+  const both = record(t, {
     deleteFails: true,
     answers: {
       ...RECORDED.answers,
       none: { ...RECORDED.answers.none, Status: "CREATE_COMPLETE" },
     },
   });
-
-  assert.equal(ran.status, 1, ran.stderr);
-  assert.equal(existsSync(ran.out), false);
-  assert.match(ran.stderr, /none CREATE_COMPLETE, not FAILED/);
-  assert.match(ran.stderr, /may still stand/);
+  assert.equal(both.status, 1, both.stderr);
+  assert.equal(existsSync(both.out), false);
+  assert.match(both.stderr, /may still stand/);
+  assert.match(
+    both.stderr,
+    /answer for none is not a failure for having no change: CREATE_COMPLETE, The submitted/,
+  );
 });

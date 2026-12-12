@@ -1,9 +1,10 @@
 #!/usr/bin/env node
 // Records what CloudFormation answers to DescribeChangeSet for the change sets that
 // `zae-tunnel-cdk-update` reads (bin/update.mjs), on a stack of its own, and writes them,
-// sanitised, to change-sets.json beside this file, or to the file `--out` names. README.md beside it says what ran and
-// when. It writes to AWS: it creates the stack, makes a change set of each case and never
-// executes one, and deletes the stack again. Run it from the package's folder, built:
+// sanitised, to change-sets.json beside this file, or to the file `--out` names. README.md
+// beside it says what ran and when. It writes to AWS: it creates the stack, makes a change
+// set of each case and never executes one, and deletes the stack again. Run it from the
+// package's folder, built:
 //
 //   node test/recorded/record.mjs --profile <profile> [--stack <name>] [--out <file>]
 //
@@ -88,35 +89,63 @@ const withApi = (properties) => ({
 });
 
 // Each case: the template a change set is made from, against the stack as `base` made it,
-// and the status CloudFormation is to give its change set.
-const MADE = "CREATE_COMPLETE";
+// what CloudFormation is to answer for it, and whether its answer is that.
+const made = ({ Status }) => Status === "CREATE_COMPLETE";
+/** Whether the answer changes the issuer's API with this action, and this replacement. */
+const changesApi = ({ Changes }, Action, Replacement) =>
+  (Changes ?? []).some(
+    ({ ResourceChange }) =>
+      ResourceChange?.LogicalResourceId === api &&
+      ResourceChange.Action === Action &&
+      ResourceChange.Replacement === Replacement,
+  );
 const cases = {
   // ProtocolType is the API's one property whose change replaces it (AWS's reference for
   // AWS::ApiGatewayV2::Api); a WebSocket API needs a route selection expression too.
-  replaces: [
-    withApi({
+  replaces: {
+    template: withApi({
       ProtocolType: "WEBSOCKET",
       RouteSelectionExpression: "$request.body.action",
     }),
-    MADE,
-  ],
-  keeps: [withApi({ Description: "A change that keeps the API." }), MADE],
+    expected: "a replacement of the API",
+    answered: (answer) => made(answer) && changesApi(answer, "Modify", "True"),
+  },
+  keeps: {
+    template: withApi({ Description: "A change that keeps the API." }),
+    expected: "a change that keeps the API",
+    answered: (answer) => made(answer) && changesApi(answer, "Modify", "False"),
+  },
   // The API under another logical id, as a construct given another place in the app.
-  removes: [
-    {
+  removes: {
+    template: {
       ...base,
       Resources: { movedApi1234ABCD: base.Resources[api] },
       Outputs: {
         Url: { Value: { "Fn::GetAtt": ["movedApi1234ABCD", "ApiEndpoint"] } },
       },
     },
-    MADE,
-  ],
-  outputs: [
-    { ...base, Outputs: { ...base.Outputs, Id: { Value: { Ref: api } } } },
-    MADE,
-  ],
-  none: [base, "FAILED"],
+    expected: "a removal of the API",
+    answered: (answer) =>
+      made(answer) && changesApi(answer, "Remove", undefined),
+  },
+  outputs: {
+    template: {
+      ...base,
+      Outputs: { ...base.Outputs, Id: { Value: { Ref: api } } },
+    },
+    expected: "a change set with no change of a resource",
+    answered: (answer) => made(answer) && (answer.Changes ?? []).length === 0,
+  },
+  // The words CDK's command line, and update.mjs, read as no change.
+  none: {
+    template: base,
+    expected: "a failure for having no change",
+    answered: ({ Status, StatusReason }) =>
+      Status === "FAILED" &&
+      (StatusReason ?? "").startsWith(
+        "The submitted information didn't contain changes.",
+      ),
+  },
 };
 
 const answers = {};
@@ -137,7 +166,9 @@ try {
     "--stack-name",
     stack,
   ]);
-  for (const [name, [template, expected]] of Object.entries(cases)) {
+  for (const [name, { template, expected, answered }] of Object.entries(
+    cases,
+  )) {
     const named = [
       "--stack-name",
       stack,
@@ -159,10 +190,10 @@ try {
     });
     answers[name] = aws(["cloudformation", "describe-change-set", ...named]);
     aws(["cloudformation", "delete-change-set", ...named]);
-    const { Status, StatusReason } = answers[name];
-    if (Status !== expected) {
+    if (!answered(answers[name])) {
+      const { Status, StatusReason } = answers[name];
       throw new Error(
-        `CloudFormation gave the change set for ${name} ${Status}, not ${expected}: ${StatusReason}`,
+        `CloudFormation's answer for ${name} is not ${expected}: ${Status}${StatusReason ? `, ${StatusReason}` : ""}`,
       );
     }
   }
@@ -180,10 +211,10 @@ try {
     stack,
   ]);
 } catch (error) {
-  if (!failed) throw error;
   console.error(
-    `record.mjs: the stack ${stack} may still stand: ${error.message}`,
+    `record.mjs: the stack ${stack} may still stand (${error.message}): delete it with \`aws cloudformation delete-stack --stack-name ${stack}\` before recording again`,
   );
+  failed ??= new Error(`the stack ${stack} was not deleted`);
 }
 if (failed) {
   console.error(`record.mjs: ${failed.message}; nothing was written`);
