@@ -322,7 +322,7 @@ The organisation's login at GitHub, as in `https://github.com/<organization>`.
 
 **`teams`**
 
-The teams whose members are admitted, by their names as GitHub writes them in a URL. The issuer asks GitHub by each team's id, which it keeps from the first time the name resolves: a team that is renamed keeps its members, and a team that is deleted refuses everyone, its old name included.
+The teams whose members are admitted, by their names as GitHub writes them in a URL. The issuer asks GitHub by each team's id, which it keeps from the first time the name resolves: a team that is renamed keeps its members, and a team that is deleted admits nobody. That ends admission through that team alone: members of the policy's other teams are admitted as before, and another team that takes its old name admits nobody new, until `teamIds`, below, names it.
 
 - **Default:** none: nobody is admitted, unless `wholeOrganization` says otherwise.
 - **Limits:** each name once, with no space or `/`. With `wholeOrganization`, none.
