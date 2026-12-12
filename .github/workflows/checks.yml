@@ -66,9 +66,6 @@ jobs:
       - run: cargo test --workspace --locked --doc
       # An app whose people are signed in already leaves our sign-in out.
       - run: cargo test -p zae-tunnel-client --no-default-features --locked
-      # The tests of released 0.1.x crates, in a workspace of their own, which run the
-      # program that the build above made (tests/released/Cargo.toml says why).
-      - run: cargo test --locked --manifest-path tests/released/Cargo.toml --target-dir target/released
 
   # The workspace's tests on Windows and macOS, each built and run on a machine of its own
   # kind: all but the broker's, which need AWS's emulator and are built on Linux alone. A
@@ -99,9 +96,6 @@ jobs:
           save-if: ${{ github.ref == 'refs/heads/main' }}
       - run: cargo build --workspace --locked
       - run: cargo test --workspace --locked
-      # The tests of released 0.1.x crates, in a workspace of their own, which run the
-      # program that the build above made (tests/released/Cargo.toml says why).
-      - run: cargo test --locked --manifest-path tests/released/Cargo.toml --target-dir target/released
       # It installs the agent for the runner's user: as a LaunchAgent on macOS, and as a
       # value of the Run key on Windows. Linux has a job of its own.
       - run: cargo test -p zae-tunnel --test installed --locked -- --ignored --nocapture

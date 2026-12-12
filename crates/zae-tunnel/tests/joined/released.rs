@@ -37,11 +37,7 @@ use zae_tunnel_native::{
 use zae_tunnel_test_app::{Ports, TestApp};
 use zae_tunnel_types_0_1::{RegistrationCode, Service};
 
-use replay::Aws;
-
-// AWS's services and a broker's addresses, replayed.
-#[path = "../../../crates/zae-tunnel-agent/tests/replay/mod.rs"]
-mod replay;
+use crate::replay::{self, Aws};
 
 const TUNNEL: &str = "5b0e8f0a-4a55-4a7c-9a53-2c1f1f0b7d11";
 
@@ -51,25 +47,6 @@ const OWN: [&str; 2] = ["https://broker.example", "https://tunnel.example"];
 /// What the agent of 0.1.1 says at a broker whose lowest version is 0.2.0.
 const UPDATE: &str =
     "a newer zae-tunnel is needed: this one is 0.1.1, and its broker accepts 0.2.0 or newer";
-
-/// The program of this release, as the root workspace builds it: at ZAE_TUNNEL_PROGRAM
-/// where that is set, and otherwise in its target folder (`Cargo.toml` says how).
-fn program() -> std::path::PathBuf {
-    let program = std::env::var_os("ZAE_TUNNEL_PROGRAM").map_or_else(
-        || {
-            let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
-            let name = format!("zae-tunnel{}", std::env::consts::EXE_SUFFIX);
-            root.join("target/debug").join(name)
-        },
-        std::path::PathBuf::from,
-    );
-    assert!(
-        program.is_file(),
-        "no program at {}: run `cargo build --workspace --locked` first",
-        program.display()
-    );
-    program
-}
 
 /// The session that the broker starts for a client of the tunnel.
 const SESSION: &str = "a@example.com-1";
@@ -163,7 +140,7 @@ impl Device {
     /// What the program on the device says of a tunnel that a person names so, or why it
     /// refuses: the program of this release, which reads what the agent of 0.1.1 kept.
     async fn show(&self, name: &str) -> Result<String, String> {
-        let mut program = Command::new(program());
+        let mut program = Command::new(env!("CARGO_BIN_EXE_zae-tunnel"));
         program
             .args(["show", name])
             .env_clear()

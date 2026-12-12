@@ -33,6 +33,57 @@ const read = (path) => readFileSync(join(root, path), "utf8");
 const workflows = readdirSync(join(root, ".github/workflows"));
 const declaredVersion = /^version = "(.+)"$/m.exec(read("Cargo.toml"))[1];
 
+// A crate of the workspace as an earlier release has it on crates.io, which a test runs
+// to show that release still works (spec #360, decision 60): a dev-dependency under a
+// name of its own, at exactly one release. The checks of what the workspace asks of its
+// own crates pass over it and nothing else.
+const CRATES_IO = "registry+https://github.com/rust-lang/crates.io-index";
+const releasedFixture = (dependency) =>
+  dependency.kind === "dev" &&
+  !dependency.path &&
+  dependency.source === CRATES_IO &&
+  typeof dependency.rename === "string" &&
+  /^=\d+\.\d+\.\d+$/.test(dependency.req);
+
+test("a crate of the workspace comes from crates.io only as an earlier release that a test runs, under a name of its own", () => {
+  const { packages } = JSON.parse(
+    run("cargo", "metadata", "--no-deps", "--locked", "--format-version", "1"),
+  );
+  const members = new Set(packages.map(({ name }) => name));
+  for (const { name, dependencies } of packages)
+    for (const dependency of dependencies)
+      if (members.has(dependency.name) && !dependency.path)
+        assert.ok(
+          releasedFixture(dependency),
+          `${name} takes ${dependency.name} ${dependency.req} from a registry`,
+        );
+
+  // What is passed over is that alone: the same crate from crates.io as a normal or a
+  // build dependency, by a path, from another registry, under its own name or at a range
+  // is not.
+  const fixture = {
+    name: "zae-tunnel-agent",
+    kind: "dev",
+    path: undefined,
+    source: CRATES_IO,
+    rename: "zae-tunnel-agent-0-1",
+    req: "=0.1.1",
+  };
+  assert.ok(releasedFixture(fixture));
+  for (const other of [
+    { kind: null },
+    { kind: "build" },
+    { path: "/crates/zae-tunnel-agent" },
+    { source: "registry+https://example.com/index" },
+    { rename: null },
+    { req: "^0.1.1" },
+  ])
+    assert.ok(
+      !releasedFixture({ ...fixture, ...other }),
+      JSON.stringify(other),
+    );
+});
+
 test("every crate takes its version, licence and author from the workspace", () => {
   const { packages } = JSON.parse(
     run("cargo", "metadata", "--no-deps", "--locked", "--format-version", "1"),
@@ -91,13 +142,15 @@ test("the twelve crates of crates/ go to crates.io and nothing else of the works
     }
   }
   // What a published crate is built on, its normal and build dependencies; Cargo drops
-  // from the archive a dev-dependency that names no version, as the examples' do.
+  // from the archive a dev-dependency that names no version, as the examples' do. An
+  // earlier release that a test runs comes from crates.io, not the workspace.
   const members = new Set(packages.map(({ name }) => name));
   for (const { name, dependencies } of packages.filter((crate) =>
     published.has(crate.name),
   )) {
-    for (const dependency of dependencies.filter(({ name }) =>
-      members.has(name),
+    for (const dependency of dependencies.filter(
+      (dependency) =>
+        members.has(dependency.name) && !releasedFixture(dependency),
     )) {
       if (dependency.kind === "dev" && dependency.req === "*") continue;
       assert.ok(
@@ -105,53 +158,6 @@ test("the twelve crates of crates/ go to crates.io and nothing else of the works
         `${name} is built on ${dependency.name}, which is not published`,
       );
     }
-  }
-});
-
-// `cargo package` lays the workspace's crates over crates.io at the declared version, so
-// the workspace's lock cannot hold a release of them from crates.io in the same range:
-// the release's check of its crates (scripts/ci/release-crates.sh) then stops on the
-// checksum, or finds no version. The tests of released crates are a workspace apart.
-test("no crate of the workspace takes one of the workspace's crates from a registry, and the released crates' tests are a workspace of their own, unpublished, with a lock of its own (spec #360, decision 60)", () => {
-  const { packages, workspace_members } = JSON.parse(
-    run("cargo", "metadata", "--no-deps", "--locked", "--format-version", "1"),
-  );
-  const members = new Set(packages.map(({ name }) => name));
-  for (const { name, dependencies } of packages)
-    for (const dependency of dependencies)
-      if (members.has(dependency.name))
-        assert.ok(
-          dependency.path,
-          `${name} takes ${dependency.name} ${dependency.req} from a registry`,
-        );
-
-  const released = JSON.parse(
-    run(
-      "cargo",
-      "metadata",
-      "--no-deps",
-      "--locked",
-      "--format-version",
-      "1",
-      "--manifest-path",
-      "tests/released/Cargo.toml",
-    ),
-  );
-  assert.equal(released.workspace_root, join(root, "tests/released"));
-  assert.ok(existsSync(join(root, "tests/released/Cargo.lock")));
-  const [tests] = released.packages;
-  assert.equal(released.packages.length, 1);
-  assert.deepEqual(tests.publish, []);
-  assert.ok(!workspace_members.includes(tests.id));
-  // Each release it takes from crates.io is asked for at that release, by a name of its
-  // own; and this release's crates by their path.
-  const fromCratesIo = tests.dependencies.filter(
-    (dependency) => members.has(dependency.name) && !dependency.path,
-  );
-  assert.ok(fromCratesIo.length > 0);
-  for (const dependency of fromCratesIo) {
-    assert.match(dependency.req, /^=\d+\.\d+\.\d+$/, dependency.name);
-    assert.ok(dependency.rename, dependency.name);
   }
 });
 
@@ -163,9 +169,11 @@ test("a published crate asks for the workspace's others at exactly the declared 
   for (const { name, dependencies } of packages.filter((crate) =>
     PUBLISHED_CRATES.includes(crate.name),
   )) {
+    // An earlier release that a test runs is asked for at that release.
     for (const dependency of dependencies.filter(
       (dependency) =>
         members.has(dependency.name) &&
+        !releasedFixture(dependency) &&
         !(dependency.kind === "dev" && dependency.req === "*"),
     )) {
       assert.equal(
@@ -186,9 +194,17 @@ test("a published crate asks for the workspace's others at exactly the declared 
   );
   for (const [whole, version] of stated)
     assert.equal(version, declaredVersion, whole);
-  for (const { name, manifest_path } of packages) {
+  for (const { name, manifest_path, dependencies } of packages) {
+    // An earlier release that a test runs is asked for at that release, by a name of
+    // its own.
+    const released = new Set(
+      dependencies.filter(releasedFixture).map(({ rename }) => rename),
+    );
+    const lines = readFileSync(manifest_path, "utf8")
+      .split("\n")
+      .filter((line) => !released.has(line.split(" = ")[0]));
     assert.doesNotMatch(
-      readFileSync(manifest_path, "utf8"),
+      lines.join("\n"),
       /^zae-tunnel[\w-]* = .*\bversion\b/m,
       name,
     );
@@ -2350,15 +2366,6 @@ test("every pull request runs the workspace's tests on Windows and macOS, as rus
     );
     assert.equal(install?.env?.ZAE_TUNNEL_TEST_INSTALL, 1, name);
   }
-  // The released crates' tests, a workspace of their own, run on each system after the
-  // build of the workspace, whose program they run.
-  const released =
-    "cargo test --locked --manifest-path tests/released/Cargo.toml --target-dir target/released";
-  for (const job of [jobs.rust, jobs["rust-windows-and-macos"]]) {
-    const commands = job.steps.map(({ run }) => run);
-    const built = commands.indexOf("cargo build --workspace --locked");
-    assert.ok(built >= 0 && commands.indexOf(released) > built, job.name);
-  }
   // The workers run the archive that Linux's build makes, and wait for nothing else.
   const producer = jobs[jobs["rust-tests"].needs];
   assert.ok(producer, "the workers need no single job");
@@ -3332,7 +3339,8 @@ test("a job of the release itself publishes the twelve crates to crates.io in th
   assert.deepEqual(order, CRATES_IN_ORDER);
 
   // Every crate after what it is built on in the workspace, which crates.io asks to
-  // find there already; Cargo drops a dev-dependency that names no version.
+  // find there already; Cargo drops a dev-dependency that names no version, and an
+  // earlier release that a test runs is one crates.io already has.
   const { packages } = JSON.parse(
     run("cargo", "metadata", "--no-deps", "--locked", "--format-version", "1"),
   );
@@ -3340,7 +3348,11 @@ test("a job of the release itself publishes the twelve crates to crates.io in th
     order.includes(name),
   ))
     for (const dependency of dependencies)
-      if (order.includes(dependency.name) && dependency.req !== "*")
+      if (
+        order.includes(dependency.name) &&
+        dependency.req !== "*" &&
+        !releasedFixture(dependency)
+      )
         assert.ok(
           order.indexOf(dependency.name) < order.indexOf(name),
           `${name} comes before ${dependency.name}, which it is built on`,
