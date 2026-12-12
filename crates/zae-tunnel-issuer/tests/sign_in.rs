@@ -148,9 +148,12 @@ async fn a_callback_without_its_cookie_or_with_a_state_used_before_signs_nobody_
         person: ALICE,
     };
     let request = authorization(CLIENT, Some(BROKER));
-    let other = format!("{}=another-browser-s", "zae_tunnel_sign_in");
-    for cookie in [None, Some(other.as_str())] {
+    for another_browser_s in [false, true] {
         let github = browser.to_github(&request).await.ok().unwrap();
+        // Another browser's cookie, of the name this sign-in's has.
+        let (name, _) = github.cookie.split_once('=').unwrap();
+        let other = format!("{name}=another-browser-s");
+        let cookie = another_browser_s.then_some(other.as_str());
         let left = browser.back(&github.back, cookie).await;
         println!("with {cookie:?}: {left:?}");
         assert!(
@@ -333,4 +336,35 @@ async fn a_sign_in_takes_only_an_s256_challenge_and_a_code_only_with_its_verifie
     assert_eq!(status, StatusCode::BAD_REQUEST);
     assert_eq!(body["error"], "invalid_grant");
     assert!(body.get("access_token").is_none());
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn two_sign_ins_begun_in_one_browser_each_come_back_with_a_code() {
+    let issuer = Running::with_github().await;
+    let browser = Browser {
+        issuer: &issuer,
+        person: ALICE,
+    };
+    let request = authorization(CLIENT, Some(BROKER));
+    let first = browser.to_github(&request).await.expect("at GitHub");
+    let second = browser.to_github(&request).await.expect("at GitHub");
+    // What a browser keeps: a cookie of the same name replaces the one before it.
+    let mut jar = std::collections::BTreeMap::new();
+    for cookie in [&first.cookie, &second.cookie] {
+        let (name, value) = cookie.split_once('=').unwrap();
+        jar.insert(name.to_owned(), value.to_owned());
+    }
+    let jar: Vec<_> = jar
+        .iter()
+        .map(|(name, value)| format!("{name}={value}"))
+        .collect();
+    let jar = jar.join("; ");
+    for (which, sign_in) in [("the first", &first), ("the second", &second)] {
+        let back = browser.back(&sign_in.back, Some(&jar)).await;
+        println!("{which}: {back:?}");
+        let Left::At(back) = back else {
+            panic!("{which}: {back:?}");
+        };
+        assert!(parameter(&back, "code").is_some(), "{which}: {back}");
+    }
 }

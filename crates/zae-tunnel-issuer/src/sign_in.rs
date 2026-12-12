@@ -144,8 +144,11 @@ impl Issuer {
         }
         let github = self.github.as_ref().expect("a GitHub App");
         let mut answer = redirect(&github.sign_in(&self.callback_address(), &state));
+        // A cookie of its own for each sign-in, named by its state: a browser keeps one
+        // cookie of a name, so two sign-ins begun at once would otherwise end each other
+        // (tests/sign_in.rs).
         let cookie = format!(
-            "{COOKIE}={cookie}; Max-Age={}; Path={CALLBACK}; Secure; HttpOnly; SameSite=Lax",
+            "{COOKIE}_{state}={cookie}; Max-Age={}; Path={CALLBACK}; Secure; HttpOnly; SameSite=Lax",
             PATIENCE.as_secs()
         );
         let cookie = HeaderValue::from_str(&cookie).expect("a cookie of base64");
@@ -206,7 +209,7 @@ impl Issuer {
         // another browser's cannot be tried again with the right one.
         let cookie = cookies.split(';').find_map(|cookie| {
             let (name, value) = cookie.trim().split_once('=')?;
-            (name == COOKIE).then_some(value)
+            (name.strip_prefix(COOKIE)?.strip_prefix('_')? == state).then_some(value)
         });
         if cookie.map(digest) != Some(waiting.cookie) {
             tracing::warn!("a sign-in came back to a browser that did not begin it");
