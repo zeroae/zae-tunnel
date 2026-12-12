@@ -22,6 +22,7 @@ use rmcp::transport::auth::{
     VendorExtraTokenFields,
 };
 use serde::Deserialize;
+use serde_json::Map;
 use url::{Url, form_urlencoded};
 use zae_tunnel_native::{RESOURCE, confirmed};
 
@@ -383,6 +384,16 @@ impl Server {
             client_id: self.client_id.clone(),
             refresh_token,
             addresses: self.addresses.clone(),
+            later: Map::new(),
+        }
+    }
+
+    /// The sign-in that a renewal keeps in place of `kept`, with a refresh token that may
+    /// be a new one, and with the members of `kept` that this client does not know.
+    pub(super) fn renewed(&self, kept: &Kept, refresh_token: String) -> Kept {
+        Kept {
+            later: kept.later.clone(),
+            ..self.kept(refresh_token)
         }
     }
 

@@ -2032,6 +2032,42 @@ async fn a_new_refresh_token_takes_the_place_of_the_old_one() {
     }
 }
 
+/// Writes a member that this client does not know into the one file, as a later release's
+/// client would, and returns the file as it is then.
+fn with_a_later_member(machine: &Machine) -> Value {
+    let (file, text) = files(machine.folder.path()).pop().unwrap();
+    let mut kept: Value = serde_json::from_str(&text).unwrap();
+    kept["a_member_of_a_later_release"] = json!({"made_by": ["a later client"]});
+    std::fs::write(file, kept.to_string()).unwrap();
+    kept
+}
+
+/// A renewal that rewrites the file carries over the members this client does not know,
+/// which only a later release adds; a new sign-in replaces the whole file (spec #360,
+/// decision 51).
+#[tokio::test]
+async fn a_renewal_carries_over_what_it_does_not_know_and_a_new_sign_in_does_not() {
+    let (deployment, machine) = signed_in().await;
+    deployment.state().rotates = true;
+    let before = with_a_later_member(&machine);
+
+    machine
+        .another_run(&deployment)
+        .access_token()
+        .await
+        .unwrap();
+
+    let renewed: Value = serde_json::from_str(&machine.kept()).unwrap();
+    assert_ne!(renewed["refresh_token"], before["refresh_token"]);
+    let later = json!({"made_by": ["a later client"]});
+    assert_eq!(renewed["a_member_of_a_later_release"], later, "{renewed}");
+
+    machine.sign_in().await.unwrap();
+    let signed_in: Value = serde_json::from_str(&machine.kept()).unwrap();
+    assert_ne!(signed_in["refresh_token"], renewed["refresh_token"]);
+    assert_eq!(signed_in.get("a_member_of_a_later_release"), None);
+}
+
 #[tokio::test]
 async fn a_renewal_that_another_run_overtook_uses_what_that_run_kept() {
     let (deployment, machine) = signed_in().await;

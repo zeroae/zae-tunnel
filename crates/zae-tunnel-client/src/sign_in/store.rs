@@ -7,6 +7,7 @@ use std::{
 };
 
 use serde::{Deserialize, Serialize};
+use serde_json::{Map, Value};
 use zae_tunnel_native::files::Draft;
 
 use crate::{Error, broker::Broker};
@@ -22,6 +23,11 @@ pub(super) struct Kept {
     /// A sign-in of an earlier release has none.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub(super) addresses: Vec<String>,
+    /// The members this client does not know, which only a later release adds and never
+    /// with another meaning: a renewal carries them over, and a new sign-in has none (spec
+    /// #360, decision 51).
+    #[serde(flatten)]
+    pub(super) later: Map<String, Value>,
 }
 
 /// The one file of one broker.

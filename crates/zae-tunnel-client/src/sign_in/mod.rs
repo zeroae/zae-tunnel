@@ -484,7 +484,8 @@ impl Inner {
             match renewed {
                 Ok(tokens) => {
                     let token = tokens.refresh.clone();
-                    let new = server.kept(token.unwrap_or_else(|| kept.refresh_token.clone()));
+                    let token = token.unwrap_or_else(|| kept.refresh_token.clone());
+                    let new = server.renewed(&kept, token);
                     // Kept before the check, which can fail when the old one no longer
                     // holds.
                     let replaced = self.replace(&kept, &new);
