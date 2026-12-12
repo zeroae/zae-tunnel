@@ -27,6 +27,15 @@ function ask(broker) {
       { timeout: 60_000 },
       (error, stdout, stderr) => {
         if (error === null) return resolve(stdout.trim());
+        // It did not run, or ran too long: no answer of the command line's to pass on,
+        // and the package names it `sign-in needed`, so the reason says what happened.
+        if (typeof error.code !== "number" || error.killed) {
+          return reject(
+            new Error(
+              `zae-tunnel auth token could not be run: ${error.message}`,
+            ),
+          );
+        }
         // What it says begins with the name of its error, as the package's do.
         const said = stderr.trim() || error.message;
         const name = ERROR_NAMES.find((name) => said.startsWith(`${name}: `));

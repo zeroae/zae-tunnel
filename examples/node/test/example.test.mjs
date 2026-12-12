@@ -104,7 +104,7 @@ function signedIn(t, broker, endpoint) {
 }
 
 /** Runs the example, with the command line's stand-in first on the PATH. */
-function example(folder, commandLine, args, main = MAIN) {
+function example(folder, commandLine, args, main = MAIN, path = undefined) {
   return new Promise((resolve) => {
     execFile(
       process.execPath,
@@ -113,7 +113,7 @@ function example(folder, commandLine, args, main = MAIN) {
         env: {
           ...process.env,
           ZAE_TUNNEL_CONFIG_DIR: folder,
-          PATH: [commandLine.folder, process.env.PATH].join(delimiter),
+          PATH: path ?? [commandLine.folder, process.env.PATH].join(delimiter),
         },
         timeout: 60_000,
       },
@@ -211,6 +211,29 @@ test("the example says by its name that the command line could not renew the sig
   assert.equal(code, 1);
   assert.equal(stdout, "");
   assert.equal(stderr, says);
+  assert.deepEqual(stand.calls, []);
+});
+
+// The package names an error a token function throws `sign-in needed` unless it is a
+// TunnelError, so the reason is where the person learns that it was no sign-in's fault.
+test("the example says that the command line could not be run, where it is not there", async (t) => {
+  const stand = await deployment(t);
+  const folder = signedIn(t, stand.url, undefined);
+  // A PATH with no zae-tunnel on it.
+  const nowhere = mkdtempSync(join(tmpdir(), "zae-tunnel-no-command-line-"));
+  t.after(() => rmSync(nowhere, { recursive: true, force: true }));
+
+  const { code, stdout, stderr } = await example(
+    folder,
+    { folder: nowhere },
+    [stand.url, "home", "echo", "1000"],
+    MAIN,
+    nowhere,
+  );
+
+  assert.equal(code, 1);
+  assert.equal(stdout, "");
+  assert.match(stderr, /: zae-tunnel auth token could not be run: .*ENOENT\n$/);
   assert.deepEqual(stand.calls, []);
 });
 
