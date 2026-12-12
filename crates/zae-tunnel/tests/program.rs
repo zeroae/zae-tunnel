@@ -3764,7 +3764,7 @@ async fn the_help_says_what_the_commands_do() {
         "  service ",
         "  agent ",
         "  auth ",
-        "login, logout, whoami, switch",
+        "login, logout, whoami, switch, token",
         "run, install, uninstall, status, set",
         "ZAE_TUNNEL_CONFIG_DIR",
         "ZAE_TUNNEL_BROWSER",
