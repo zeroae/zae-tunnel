@@ -81,7 +81,11 @@ pub const BROWSER_PATIENCE: Duration = Duration::from_secs(120);
 /// # What is kept
 ///
 /// Only the refresh token is, with where it came from and the broker's
-/// [addresses](SignIn::addresses), in one file for each broker.
+/// [addresses](SignIn::addresses), in one file for each broker: two brokers on one issuer
+/// are two sign-ins. The file also holds the issuer's token endpoint, which a client of
+/// release 0.1.x reads and this one does not, and a renewal keeps the members of the file
+/// that only a later release writes. No access token is kept: one lives in the process for
+/// as long as the token endpoint's `expires_in` says, or else its own `exp`.
 /// On Unix the file and its folder are their user's alone from their creation; on
 /// Windows they have the permissions of the folder they are in, so give one in the
 /// local profile folder. A renewal and a sign-out send the refresh token only where
