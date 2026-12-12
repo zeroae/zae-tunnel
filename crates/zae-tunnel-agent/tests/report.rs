@@ -316,10 +316,28 @@ async fn an_agent_that_is_too_old_says_so_once_and_runs_on() {
     );
 }
 
+/// The construct's default lowest agent version at an issuer outside the deployment,
+/// `OUTSIDE_ISSUER_AGENT_VERSION` in `packages/zae-tunnel-cdk/src/broker.ts`: the first
+/// release whose agent reads the standard path, which the release's check holds it to
+/// (`scripts/ci/release-agent-floor.mjs`, #389).
+fn outside_issuer_floor() -> &'static str {
+    let construct = include_str!("../../../packages/zae-tunnel-cdk/src/broker.ts");
+    construct
+        .lines()
+        .find_map(|line| {
+            line.strip_prefix("const OUTSIDE_ISSUER_AGENT_VERSION = \"")?
+                .strip_suffix("\";")
+        })
+        .expect("the construct declares OUTSIDE_ISSUER_AGENT_VERSION")
+}
+
 #[tokio::test]
 async fn an_agent_that_is_new_enough_says_nothing_of_it() {
-    // The last two are no versions, and an agent is not older than those.
-    for lowest in [env!("CARGO_PKG_VERSION"), "0.0.1", "99", "a newer one"] {
+    // This release's agent at its own version and at the construct's floor at an outside
+    // issuer, which no release after the first that reads the standard path raises. The
+    // last two are no versions, and an agent is not older than those.
+    let own = env!("CARGO_PKG_VERSION");
+    for lowest in [own, outside_issuer_floor(), "0.0.1", "99", "a newer one"] {
         let aws = Aws::replay(&["register", "online", "report"]).await;
         aws.accept_from(lowest);
         let mut a_device = Device::new();

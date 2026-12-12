@@ -23,8 +23,13 @@ pub(crate) const VERSION: &str = env!("CARGO_PKG_VERSION");
 /// The version that is needed, where a broker accepts none below `lowest` and this one
 /// is. What is no version asks for nothing.
 pub(crate) fn needed(lowest: &str) -> Option<String> {
+    needed_by(VERSION, lowest)
+}
+
+/// The same for an agent of the version `own`.
+fn needed_by(own: &str, lowest: &str) -> Option<String> {
     let lowest = Version::parse(lowest).ok()?;
-    let own = Version::parse(VERSION).expect("a package has a version");
+    let own = Version::parse(own).expect("a package has a version");
     (own < lowest).then(|| lowest.to_string())
 }
 
@@ -43,4 +48,54 @@ const fn is_version(text: &[u8]) -> bool {
         at += 1;
     }
     dots == 3 && digits > 0
+}
+
+#[cfg(test)]
+mod tests {
+    use semver::Version;
+
+    use super::needed_by;
+
+    /// The construct's default lowest agent version at an issuer outside the deployment,
+    /// `OUTSIDE_ISSUER_AGENT_VERSION` in `packages/zae-tunnel-cdk/src/broker.ts`.
+    fn outside_issuer_floor() -> &'static str {
+        let construct = include_str!("../../../packages/zae-tunnel-cdk/src/broker.ts");
+        construct
+            .lines()
+            .find_map(|line| {
+                line.strip_prefix("const OUTSIDE_ISSUER_AGENT_VERSION = \"")?
+                    .strip_suffix("\";")
+            })
+            .expect("the construct declares OUTSIDE_ISSUER_AGENT_VERSION")
+    }
+
+    // Every release after the first that reads the standard path keeps the construct's
+    // floor at an outside issuer (#389), so the agent of each is told nothing there.
+    #[test]
+    fn a_release_after_the_floor_of_an_outside_issuer_is_told_nothing() {
+        let floor = outside_issuer_floor();
+        let first = Version::parse(floor).unwrap();
+        let (major, minor, patch) = (first.major, first.minor, first.patch);
+        for later in [
+            format!("{major}.{minor}.{}", patch + 1),
+            format!("{major}.{}.0", minor + 1),
+            format!("{}.0.0", major + 1),
+        ] {
+            assert_eq!(needed_by(&later, floor), None, "{later}");
+        }
+        assert_eq!(needed_by(floor, floor), None);
+    }
+
+    // The released agent before it, 0.1.1, the newest release whose agent does not read
+    // the standard path (`zae-tunnel-agent-0-1` in `crates/zae-tunnel/Cargo.toml`), and a
+    // pre-release of it, which Semantic Versioning puts below the release, and which the
+    // release's check refuses to publish (`scripts/ci/release-agent-floor.mjs`): each is
+    // told the floor.
+    #[test]
+    fn an_agent_before_the_floor_of_an_outside_issuer_is_told_it() {
+        let floor = outside_issuer_floor();
+        for older in ["0.1.1".to_owned(), format!("{floor}-rc.1")] {
+            assert_eq!(needed_by(&older, floor), Some(floor.to_owned()), "{older}");
+        }
+    }
 }

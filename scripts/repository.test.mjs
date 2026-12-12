@@ -1901,6 +1901,26 @@ test("a v* tag of the declared version starts the release, and another tag stops
   }
 });
 
+// scripts/release-agent-floor.test.mjs tests the check itself.
+test("a release stops before anything is built when the construct's lowest agent version at an outside issuer is not the first release whose agent reads the standard path (#389)", () => {
+  const { jobs } = release();
+  const steps = jobs.version.steps;
+  const at = steps.findIndex(
+    ({ run }) => run === "node scripts/ci/release-agent-floor.mjs",
+  );
+  assert.ok(at >= 0, "the version job runs no check of the agent's floor");
+  // On a Node that runs it, set up before it: the runner's own may be older.
+  const node = steps.findIndex(({ uses }) =>
+    uses?.startsWith("actions/setup-node@"),
+  );
+  assert.ok(node >= 0 && node < at, "no Node is set up before the check");
+  assert.equal(steps[node].with?.["node-version"], 26);
+  // The job that every other waits for, as the test of the tag above holds.
+  for (const name of Object.keys(jobs).filter((name) => name !== "version")) {
+    assert.ok(before(jobs, name).has("version"), name);
+  }
+});
+
 test("a pre-release named other than -alpha.N, -beta.N or -rc.N stops the release before anything is built (#257, decision 10)", (t) => {
   // A copy of the check in a repository whose Cargo.toml declares each version, since
   // the tree declares one that is not a pre-release.

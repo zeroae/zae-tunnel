@@ -223,7 +223,7 @@ How long a grant lives. A client gets a fresh one in time while it has a stream 
 
 The lowest version of the agent that the deployment accepts. An older agent says that a newer one is needed, and runs on; it does not update itself.
 
-- **Default:** the one this release of zae-tunnel needs, `0.1.0`. At an issuer outside the deployment, `0.2.0`: an agent of 0.1.x does not read the broker's addresses at the standard path, so it says that a newer one is needed, and runs on at the address its device registered through.
+- **Default:** the one this release of zae-tunnel needs, `0.1.0`. At an issuer outside the deployment, `0.2.0`, the first release whose agent reads the broker's addresses at the standard path, which later releases keep: an agent of 0.1.x does not read them there, so it says that a newer one is needed, and runs on at the address its device registered through.
 - **Limits:** a version of zae-tunnel, three whole numbers, such as `0.1.0`.
 
 ### `lowestClientVersion`

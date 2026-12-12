@@ -25,6 +25,16 @@ jobs:
       - run: scripts/check-toolset.sh sed
       - id: version
         run: scripts/ci/release-version.sh "$GITHUB_REF_NAME"
+      # At an issuer outside the deployment, the construct's lowest agent version is the
+      # first release whose agent reads the standard path, and every later release keeps
+      # it: a floor above that tells an agent that is new enough to update, and one below
+      # lets one that cannot confirm the broker's addresses run with no word (#389; spec
+      # #360, decision 44). It reads crates.io's index of the agent, and stops the release
+      # when that cannot be read.
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 26
+      - run: node scripts/ci/release-agent-floor.mjs
 
   # Every check a pull request runs, on the tag, which may be on any commit. A called
   # workflow's jobs get no more than its caller grants, and the checks delete their own
