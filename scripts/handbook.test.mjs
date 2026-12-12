@@ -1957,3 +1957,63 @@ test("the GitHub page's figures that the code sets are the code's: the seconds a
     ),
   );
 });
+
+/** A setting's part of the construct reference: what is under `### \`<name>\`` in `part`. */
+const settingOf = (part, name) => {
+  const found = section("docs/reference/construct.md", part)
+    .split(/^### /m)
+    .find((each) => each.startsWith(`\`${name}\`\n`));
+  assert.ok(found, `${part} of the construct reference has no ${name}`);
+  return found.replace(/\s+/g, " ");
+};
+
+test("the construct reference's grantLife gives a removed person's two deadlines apart, a start of a session until the access token they hold runs out and traffic for at most one grant's life after that, by the sign-in page's sum (#382)", () => {
+  const grantLife = settingOf("Settings", "grantLife");
+  // A grant's life alone is neither deadline: the sign-in page adds an access token's.
+  assert.doesNotMatch(grantLife, /for longer than this/);
+  assert.match(
+    grantLife,
+    /starts? sessions? until the access token they hold runs out/,
+  );
+  assert.match(
+    grantLife,
+    /moves nothing[^.]* (later|longer) than one grant's life after that/,
+  );
+  assert.match(
+    section("docs/sign-in.md", "How long a removed person keeps access"),
+    /an access token's life, set at the issuer, plus a grant's life/,
+  );
+  assert.ok(
+    grantLife.includes(
+      "(../sign-in.md#how-long-a-removed-person-keeps-access)",
+    ),
+    grantLife,
+  );
+});
+
+test("the construct reference's teams says that a deleted team ends admission through that team alone: a member of another team the policy lists is still admitted, as the issuer goes on to the next team, and another team that takes the deleted team's name brings no admission back (#383)", () => {
+  const admission = read("crates/zae-tunnel-issuer/src/admission.rs").replace(
+    /\s+/g,
+    " ",
+  );
+  // A team that is gone gives a reason and no refusal: the loop goes on to the next
+  // team, and refuses with every reason only once no team admitted.
+  assert.match(
+    admission,
+    /false => \{ missing\(&format!\("the team \{named\} \(team \{id\}\), which is gone"\)\); why\.push\(format!\("\{named\} \(team \{id\}\) is gone"\)\); \} \} \} Ok\(Err\(why\.join\("; "\)\)\)/,
+  );
+  assert.match(
+    admission,
+    /a deleted team's name, taken by another team, admits/,
+  );
+  const admissions = settingOf("Issuer settings", "admissions");
+  const teams = /\*\*`teams`\*\* (.*?) \*\*`teamIds`\*\*/.exec(admissions)?.[1];
+  assert.ok(teams, "admissions names no teams before teamIds");
+  assert.doesNotMatch(teams, /refuses everyone/);
+  assert.match(teams, /a team that is deleted admits nobody/);
+  assert.match(
+    teams,
+    /members? of the policy's other teams (is|are) admitted as before/,
+  );
+  assert.match(teams, /another team that takes its old name admits nobody new/);
+});
