@@ -313,7 +313,13 @@ jobs:
       # The npm package's tests in a page run in headless Chromium, Playwright's build,
       # with what it needs of the system.
       - run: pnpm --filter @zeroae/zae-tunnel exec playwright-core install --with-deps chromium-headless-shell
+      # When the release calls these checks on its tag, the command line's client document
+      # must be served at its public address as the tag holds it: no answer, a 404 or
+      # anything but the file stops the release (spec #360, decision 56). Elsewhere a site
+      # that is not reached, or a document not published yet, skips that comparison.
       - run: pnpm test
+        env:
+          CLIENT_DOCUMENT_CHECK: ${{ startsWith(github.ref, 'refs/tags/') && 'strict' || '' }}
 
   # A dry run of the release build (release-build.yml), for every platform the release
   # builds. Not when the release calls these checks on its tag, since the release builds

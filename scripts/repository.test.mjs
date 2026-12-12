@@ -4271,6 +4271,44 @@ test("a release's checks build no dry run beside the release's own build", () =>
   );
 });
 
+// Spec #360, decision 56: the command line's client document is published and verified
+// before a command line that depends on it is released (#377).
+test("a release's checks hold the published client document strictly, a pull request's and main's do not, and nothing is published before they pass", () => {
+  const checks = parse(read(".github/workflows/checks.yml"));
+  const step = checks.jobs["lint-and-packages"].steps.find(
+    ({ run }) => run === "pnpm test",
+  );
+  assert.deepEqual(Object.keys(step.env ?? {}), ["CLIENT_DOCUMENT_CHECK"]);
+  // The name the test reads its mode from.
+  assert.match(
+    read("scripts/client-document.test.mjs"),
+    /process\.env\.CLIENT_DOCUMENT_CHECK === "strict"/,
+  );
+  const mode = (github) => evaluate(step.env.CLIENT_DOCUMENT_CHECK, { github });
+  // The release calls the checks on its tag, and a called workflow has its caller's ref.
+  assert.equal(mode({ ref: "refs/tags/v0.2.0", event_name: "push" }), "strict");
+  assert.equal(
+    mode({ ref: "refs/pull/377/merge", event_name: "pull_request" }),
+    "",
+  );
+  assert.equal(mode({ ref: "refs/heads/main", event_name: "push" }), "");
+
+  const { jobs } = release();
+  assert.equal(jobs.checks.uses, "./.github/workflows/checks.yml");
+  const needs = (name, seen = new Set()) => {
+    for (const needed of [jobs[name].needs ?? []].flat()) {
+      if (!seen.has(needed)) needs(needed, seen.add(needed));
+    }
+    return seen;
+  };
+  for (const publishing of ["github-release", "npm", "crates-io", "pypi"]) {
+    assert.ok(
+      needs(publishing).has("checks"),
+      `${publishing} does not wait for the checks`,
+    );
+  }
+});
+
 test("on every pull request and before a release, the native crate's tests of its files run on Windows, its tests of Windows among them", () => {
   const { jobs } = parse(read(".github/workflows/checks.yml"));
   const job = jobs["native-on-windows"];
