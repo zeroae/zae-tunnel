@@ -56,7 +56,7 @@
 use std::{env, num::NonZeroU64, path::PathBuf, pin::Pin, process::ExitCode, time::Duration};
 
 use tokio::io::{AsyncBufReadExt, BufReader, stdin};
-use zae_tunnel_client::{AccessToken, COMMAND_LINE_CLIENT_DOCUMENT, Error, SignIn};
+use zae_tunnel_client::{AccessToken, Error, SignIn};
 use zae_tunnel_rust_example::{
     Listening, Started, expired, held, hold, lost, show, streams, transfer, unknown,
 };
@@ -365,8 +365,7 @@ async fn listen(broker: &str, tunnel: &str, services: &[String]) -> Result<(), E
     Ok(())
 }
 
-/// The sign-in that the command-line client keeps, renewed as the command line's own
-/// client document, as the command line renews it.
+/// The sign-in that the command-line client keeps.
 fn sign_in(broker: &str) -> Result<SignIn, Error> {
     let folder = match env::var_os("ZAE_TUNNEL_CONFIG_DIR").filter(|folder| !folder.is_empty()) {
         Some(folder) => PathBuf::from(folder),
@@ -374,5 +373,5 @@ fn sign_in(broker: &str) -> Result<SignIn, Error> {
             .unwrap_or_default()
             .join("zae-tunnel"),
     };
-    SignIn::with_client_document(broker, folder.join("sign-in"), COMMAND_LINE_CLIENT_DOCUMENT)
+    SignIn::new(broker, folder.join("sign-in"))
 }
