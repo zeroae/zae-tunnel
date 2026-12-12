@@ -52,6 +52,8 @@ fn program(home: &Path, arguments: &[&str]) -> Command {
 #[derive(Debug)]
 struct Run {
     succeeded: bool,
+    /// The code it exited with, where it exited and was not stopped by a signal.
+    code: Option<i32>,
     stdout: String,
     stderr: String,
 }
@@ -62,6 +64,7 @@ async fn run(home: &Path, arguments: &[&str]) -> Run {
     let output = output.expect("the program does not end").unwrap();
     Run {
         succeeded: output.status.success(),
+        code: output.status.code(),
         stdout: String::from_utf8(output.stdout).unwrap(),
         stderr: String::from_utf8(output.stderr).unwrap(),
     }
@@ -113,6 +116,7 @@ async fn with_browser(mut program: Command, browser: impl AsyncFnOnce(String) ->
         let output = program.wait_with_output().await.unwrap();
         Run {
             succeeded: output.status.success(),
+            code: output.status.code(),
             stdout: String::from_utf8(output.stdout).unwrap(),
             stderr,
         }
@@ -659,6 +663,9 @@ async fn auth_token_with_no_sign_in_prints_nothing_and_says_sign_in_needed() {
         let home = tempfile::tempdir().unwrap();
 
         let nobody = run(home.path(), &[&["auth", "token"], json].concat()).await;
+        // Another `auth` command that fails the same way, for the code it exits with.
+        let whoami = run(home.path(), &["auth", "whoami"]).await;
+        assert!(!whoami.succeeded, "{whoami:?}");
         let not_this_one = run(home.path(), &[&["auth", "token", &url], json].concat()).await;
         let login = sign_in(home.path(), &url).await;
         assert!(login.succeeded, "{login:?}");
@@ -691,6 +698,7 @@ async fn auth_token_with_no_sign_in_prints_nothing_and_says_sign_in_needed() {
             ),
         ] {
             assert!(!run.succeeded, "{json:?} {run:?}");
+            assert_eq!(run.code, whoami.code, "{json:?} {run:?}");
             assert_eq!(run.stdout, "", "{json:?} {run:?}");
             assert_eq!(run.stderr, said, "{json:?}");
         }
