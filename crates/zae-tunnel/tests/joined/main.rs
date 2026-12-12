@@ -5,6 +5,11 @@
 mod asked;
 mod encryption;
 mod ends;
+// The issuer that ships, on AWS's emulator, which runs on Linux alone.
+#[cfg(target_os = "linux")]
+mod issuer;
+#[cfg(target_os = "linux")]
+mod issuer_world;
 mod plain;
 mod recovery;
 mod released;
