@@ -764,6 +764,17 @@
   
 </li>
         
+          <li class="md-nav__item">
+  <a href="#zae-tunnel-auth-token" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        zae-tunnel auth token
+      
+    </span>
+  </a>
+  
+</li>
+        
       </ul>
     </nav>
   
@@ -1294,6 +1305,17 @@
   
 </li>
         
+          <li class="md-nav__item">
+  <a href="#zae-tunnel-auth-token" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        zae-tunnel auth token
+      
+    </span>
+  </a>
+  
+</li>
+        
       </ul>
     </nav>
   
@@ -1586,7 +1608,7 @@
 <li><code>&lt;TARGET&gt;</code>: Where it leads: a port of this machine, or a host and a port, as in 8080, localhost:3000, 192.168.1.10:22 or [::1]:8080</li>
 </ul>
 <h3 id="zae-tunnel-auth"><code>zae-tunnel auth</code><a class="headerlink" href="#zae-tunnel-auth" title="Permanent link">&para;</a></h3>
-<p>Sign in to brokers and out of them, and choose the default</p>
+<p>Sign in to brokers and out of them, choose the default, and give a program a token</p>
 <div class="highlight"><pre><span></span><code>Usage: zae-tunnel auth &lt;COMMAND&gt;
 </code></pre></div>
 <h4 id="zae-tunnel-auth-login"><code>zae-tunnel auth login</code><a class="headerlink" href="#zae-tunnel-auth-login" title="Permanent link">&para;</a></h4>
@@ -1600,7 +1622,7 @@
 </ul>
 <h4 id="zae-tunnel-auth-logout"><code>zae-tunnel auth logout</code><a class="headerlink" href="#zae-tunnel-auth-logout" title="Permanent link">&para;</a></h4>
 <p>Sign out of a broker on this machine, and revoke the sign-in</p>
-<p>It also opens the sign-out page in your browser, so that the next sign-in there asks for your password again. Sign-ins on other machines and in other browsers hold.</p>
+<p>It revokes the sign-in where the issuer has an endpoint for that. Where the broker lists addresses for a sign-out to come back to, it also opens the issuer's sign-out page in your browser, so that the next sign-in there asks for your password again. What it leaves as it is, it says once. Sign-ins on other machines and in other browsers hold.</p>
 <div class="highlight"><pre><span></span><code>Usage: zae-tunnel auth logout [OPTIONS] [BROKER]
 </code></pre></div>
 <p>Arguments:</p>
@@ -1627,6 +1649,19 @@
 <p>Arguments:</p>
 <ul>
 <li><code>&lt;BROKER&gt;</code>: The broker's host or URL</li>
+</ul>
+<h4 id="zae-tunnel-auth-token"><code>zae-tunnel auth token</code><a class="headerlink" href="#zae-tunnel-auth-token" title="Permanent link">&para;</a></h4>
+<p>Print an access token to a broker, for a program to send it</p>
+<p>It renews the sign-in at each call, and prints the token and a newline and nothing else, or with --json one JSON document that also says the seconds the token has left. A program holds the token in memory, and asks again before it expires.</p>
+<div class="highlight"><pre><span></span><code>Usage: zae-tunnel auth token [OPTIONS] [BROKER]
+</code></pre></div>
+<p>Arguments:</p>
+<ul>
+<li><code>[BROKER]</code>: The broker's host or URL. Without it: the default broker</li>
+</ul>
+<p>Options:</p>
+<ul>
+<li><code>--json</code>: Print one JSON document: the token as access_token, and the seconds it has left as expires_in</li>
 </ul>
 <h3 id="zae-tunnel-agent"><code>zae-tunnel agent</code><a class="headerlink" href="#zae-tunnel-agent" title="Permanent link">&para;</a></h3>
 <p>The agent of this machine, which runs its tunnels and saved listeners</p>
