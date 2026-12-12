@@ -114,6 +114,7 @@ const PUBLISHED_CRATES = [
   "zae-tunnel-core",
   "zae-tunnel-grant",
   "zae-tunnel-http",
+  "zae-tunnel-issuer",
   "zae-tunnel-native",
   "zae-tunnel-pairing",
   "zae-tunnel-python",
@@ -121,7 +122,7 @@ const PUBLISHED_CRATES = [
   "zae-tunnel-wasm",
 ];
 
-test("the twelve crates of crates/ go to crates.io and nothing else of the workspace does, and what a published crate is built on in the workspace is published too (#257)", () => {
+test("the thirteen crates of crates/ go to crates.io and nothing else of the workspace does, and what a published crate is built on in the workspace is published too (#257)", () => {
   const { packages } = JSON.parse(
     run("cargo", "metadata", "--no-deps", "--locked", "--format-version", "1"),
   );
@@ -184,10 +185,15 @@ test("a published crate asks for the workspace's others at exactly the declared 
     }
   }
 
-  // Each version the root manifest states is the declared one, and no member states one
-  // of a crate of the workspace: each takes it from the root's.
+  // Each version the root manifest states of the workspace or of a crate of it is the
+  // declared one, and no member states one of a crate of the workspace: each takes it
+  // from the root's. The root's pin of another's crate, as the issuer's of oauth-as, is
+  // held by a test of its own.
   const manifest = read("Cargo.toml");
-  const stated = [...manifest.matchAll(/(?<![\w-])version = "=?([^"]+)"/g)];
+  const stated = manifest
+    .split("\n")
+    .filter((line) => /^(version|zae-tunnel[\w-]*) = /.test(line))
+    .flatMap((line) => [...line.matchAll(/(?<![\w-])version = "=?([^"]+)"/g)]);
   assert.ok(
     stated.length > 1,
     "the root manifest states no version of a crate",
@@ -368,6 +374,46 @@ test("every crate that asks for snow asks for exactly 0.10.3, and the lock holds
   assert.notEqual(asks.length, 0);
   for (const { name, req } of asks) {
     assert.equal(req, "=0.10.3", `${name} asks for snow ${req}`);
+  }
+});
+
+// oauth-as 1.2.0 is the version whose behaviours the issuer's tests hold, each that the
+// issuer relies on (crates/zae-tunnel-issuer/tests). It is pinned once, in the root
+// manifest's [workspace.dependencies], so that a bump is a reviewed change of a security
+// control (scripts/ci/security-paths.sh) and fails those tests before it changes what the
+// issuer does (#358; spec #360, decision 14).
+test("the issuer takes oauth-as at exactly 1.2.0 from the root manifest alone, and the lock holds that version and no other (#358)", () => {
+  const locked = [
+    ...read("Cargo.lock").matchAll(
+      /^\[\[package\]\]\nname = "oauth-as"\nversion = "([^"]+)"$/gm,
+    ),
+  ].map(([, version]) => version);
+  assert.deepEqual(locked, ["1.2.0"], "the versions of oauth-as in Cargo.lock");
+
+  const pinned = read("Cargo.toml").match(
+    /^oauth-as = \{ version = "([^"]+)"/m,
+  );
+  assert.equal(pinned?.[1], "=1.2.0", "the root manifest's pin of oauth-as");
+
+  const { packages } = JSON.parse(
+    run("cargo", "metadata", "--no-deps", "--locked", "--format-version", "1"),
+  );
+  const asks = packages.flatMap(({ name, manifest_path, dependencies }) =>
+    dependencies
+      .filter((dependency) => dependency.name === "oauth-as")
+      .map(({ req }) => ({ name, manifest_path, req })),
+  );
+  assert.deepEqual(
+    [...new Set(asks.map(({ name }) => name))],
+    ["zae-tunnel-issuer"],
+  );
+  for (const { name, manifest_path, req } of asks) {
+    assert.equal(req, "=1.2.0", `${name} asks for oauth-as ${req}`);
+    assert.match(
+      readFileSync(manifest_path, "utf8"),
+      /^oauth-as = \{ workspace = true/m,
+      `${name} states its own version of oauth-as`,
+    );
   }
 });
 
@@ -3295,10 +3341,11 @@ const CRATES_IN_ORDER = [
   ["zae-tunnel-types", "zae-tunnel-core", "zae-tunnel-http"],
   ["zae-tunnel-native", "zae-tunnel-broker", "zae-tunnel-wasm"],
   ["zae-tunnel-agent", "zae-tunnel-client", "zae-tunnel-pairing"],
+  ["zae-tunnel-issuer"],
   ["zae-tunnel", "zae-tunnel-python"],
 ].flat();
 
-test("a job of the release itself publishes the twelve crates to crates.io in the order of what each is built on, on GitHub's runner, in the environment crates.io, with the identity token and no secret (#257)", () => {
+test("a job of the release itself publishes the thirteen crates to crates.io in the order of what each is built on, on GitHub's runner, in the environment crates.io, with the identity token and no secret (#257)", () => {
   const { jobs } = release();
   const job = jobs["crates-io"];
   assert.ok(job, "no job of the release publishes the crates");

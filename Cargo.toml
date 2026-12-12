@@ -33,6 +33,12 @@ zae-tunnel-http = { path = "crates/zae-tunnel-http", version = "=0.2.0" }
 zae-tunnel-native = { path = "crates/zae-tunnel-native", version = "=0.2.0" }
 zae-tunnel-types = { path = "crates/zae-tunnel-types", version = "=0.2.0" }
 
+# OAuth's server side, for the issuer (crates/zae-tunnel-issuer). Exactly this version: the
+# issuer's tests hold each behaviour of it the issuer relies on, so a bump is a reviewed
+# change and not a surprise (#358; scripts/repository.test.mjs). `cimd` is the validator of a
+# client document, which the issuer fetches itself.
+oauth-as = { version = "=1.2.0", features = ["cimd", "http", "jwt"] }
+
 # The session's cipher, built unoptimized, moves about a megabyte a second on one core, so a
 # test that carries tens of megabytes outlasts its patience on a pull request's runners.
 [profile.dev.package]
