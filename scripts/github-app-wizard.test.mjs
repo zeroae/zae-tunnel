@@ -242,7 +242,7 @@ function downloaded(folder, pem) {
  * A first run of setup, every screen answered: by default for a deployment with no broker
  * yet, as at the issuer's first deploy.
  */
-const setupAnswers = (pem, { page = PAGE, brokers = ["n"] } = {}) => [
+const setupAnswers = (pem, { page = PAGE, brokerAnswers = ["n"] } = {}) => [
   "", // ready
   "y", // the account and region are the issuer's
   ISSUER,
@@ -254,7 +254,7 @@ const setupAnswers = (pem, { page = PAGE, brokers = ["n"] } = {}) => [
   SECRET,
   pem,
   page,
-  ...brokers, // whether a broker is deployed, and its team
+  ...brokerAnswers, // whether a broker is deployed, and its team
 ];
 
 /** The example's context, the last line the wizard printed for it. */
@@ -440,6 +440,10 @@ test("at a first setup, with no broker yet, the deploy it prints is the issuer a
   assert.equal(printedContext(said), appContext(printedKeyArn(said)));
   const summary = said.slice(said.lastIndexOf("gitHubApp"));
   assert.match(summary, /That is the issuer-only deploy: it makes no broker\./);
+  assert.match(
+    summary,
+    /Then deploy the issuer again with this context, by npx zae-tunnel-cdk-update\./,
+  );
   assert.ok(
     summary.includes(
       `with this context and -c organization=${ORGANIZATION} -c team=<the team it admits>.`,
@@ -462,17 +466,24 @@ test("setup, run again once a broker is deployed, prints the App's values with t
   assert.equal(first.status, 0, first.said);
   const keyArn = printedKeyArn(first.said);
 
-  // Start, the account, a broker is deployed, and the team it admits.
-  const again = await runWizard(t, account, "setup", ["", "y", "y", TEAM], {
+  // Start, the account, Enter at the broker's question, which is no answer to it, then
+  // a broker is deployed, and the team it admits.
+  const again = await runWizard(t, account, "setup", ["", "y", "", "y", TEAM], {
     folder,
   });
 
   assert.equal(again.status, 0, again.said);
   assert.equal(again.unused, 0, again.said);
+  assert.match(again.said, /Answer y or n:/);
   const whole = `${appContext(keyArn)} -c organization=${ORGANIZATION} -c team=${TEAM}`;
   assert.equal(printedContext(again.said), whole);
   const summary = again.said.slice(again.said.lastIndexOf("gitHubApp"));
   assert.doesNotMatch(summary, /That is the issuer-only deploy/);
+  assert.match(
+    summary,
+    /Then deploy the whole deployment with this context, by npx zae-tunnel-cdk-update\./,
+  );
+  assert.doesNotMatch(summary, /Then deploy the issuer again/);
   assert.match(
     summary,
     /The example makes no broker without -c organization, so a\s+deploy with the App's values alone removes the broker\./,
@@ -720,7 +731,9 @@ test("rotate-key, at a deployment with a broker, prints the new key's deploy wit
     t,
     account,
     "setup",
-    setupAnswers(downloaded(folder, aGitHubKey()), { brokers: ["y", TEAM] }),
+    setupAnswers(downloaded(folder, aGitHubKey()), {
+      brokerAnswers: ["y", TEAM],
+    }),
     { folder },
   );
   assert.equal(setup.status, 0, setup.said);

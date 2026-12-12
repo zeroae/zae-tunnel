@@ -530,7 +530,7 @@ stack_values
 }
 
 # deployment_brokers: whether a broker of this deployment is deployed already, into
-# BROKERS (yes or no), asked at every run, since a deployment gains its brokers between
+# BROKER_DEPLOYED (yes or no), asked at every run, since a deployment gains its brokers between
 # runs; and, when one is, the team the example's broker admits, kept as TEAM. A deploy of
 # the example without its broker's context removes the broker (#400), so what the wizard
 # prints for the next deploy depends on it.
@@ -538,14 +538,31 @@ deployment_brokers() {
   say "The next deploy gives the issuer its App, or the App's new key. With no broker yet, as"
   say "at a first setup, it is the issuer alone. Once a broker is deployed it is an update of"
   say "the whole deployment, and is given the broker's context too, or it removes the broker."
-  if confirm "Is a broker of this deployment deployed already?"; then
-    BROKERS=yes
+  # Asked until answered: Enter is no answer, since taken as no it would print the deploy
+  # that removes a broker.
+  if yes_or_no "Is a broker of this deployment deployed already?"; then
+    BROKER_DEPLOYED=yes
     say "The example's broker admits one team of $ORGANIZATION, its -c team, written as in"
     note "    https://github.com/orgs/$ORGANIZATION/teams/<name>"
     ask_id TEAM "The team it admits:" '^[A-Za-z0-9._-]+$'
   else
-    BROKERS=no
+    BROKER_DEPLOYED=no
   fi
+}
+
+# yes_or_no QUESTION: asks until the answer is y or n, and succeeds on y. Unlike confirm, it
+# takes no answer as neither, and stops at the end of input as a step that failed.
+yes_or_no() {
+  local reply
+  printf '  %s? %s [y/n]%s ' "$YELLOW" "$1" "$RESET"
+  while :; do
+    read -r reply || exit 2
+    case "$reply" in
+      [Yy] | [Yy][Ee][Ss]) return 0 ;;
+      [Nn] | [Nn][Oo]) return 1 ;;
+    esac
+    printf '  Answer y or n: '
+  done
 }
 
 # stack_values: what the issuer's stack is given, as the Issuer's gitHubApp setting and as
@@ -582,7 +599,12 @@ stack_values() {
   say "exact address in clientDocuments once, and, if it runs in a browser, its origin in"
   say "both settings pageOrigins."
   printf '\n'
-  say "Then deploy the issuer again. It reads the secret from the parameter as it starts."
+  if [[ "$BROKER_DEPLOYED" == yes ]]; then
+    say "Then deploy the whole deployment with this context, by npx zae-tunnel-cdk-update."
+  else
+    say "Then deploy the issuer again with this context, by npx zae-tunnel-cdk-update."
+  fi
+  say "That keeps the issuer's URL, and the issuer reads the secret from the parameter as it starts."
 }
 
 # example_context KEY-ARN: the context of examples/cdk/github-issuer.ts for the next deploy,
@@ -591,7 +613,7 @@ stack_values() {
 # broker without -c organization, and a deploy of the App's values alone removes it.
 example_context() {
   local app="-c appId=$APP_ID -c appClientId=$APP_CLIENT_ID -c installationId=$INSTALLATION_ID -c appKeyArn=$1 -c clientSecretParameter=$CLIENT_SECRET_PARAMETER"
-  if [[ "$BROKERS" == yes ]]; then
+  if [[ "$BROKER_DEPLOYED" == yes ]]; then
     say "or, to examples/cdk/github-issuer.ts, as its whole context, the broker's with the App's:"
     printf '\n'
     note "  $app -c organization=$ORGANIZATION -c team=$TEAM"
