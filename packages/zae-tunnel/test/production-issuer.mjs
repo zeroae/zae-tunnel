@@ -115,11 +115,11 @@ export class ProductionIssuer {
   }
 
   async stop() {
-    if (this.#program.exitCode !== null) return;
-    const exited = new Promise((resolve) =>
-      this.#program.once("exit", resolve),
-    );
-    this.#program.stdin.end();
+    // A program killed by a signal has no exit code, and its exit has been heard.
+    const program = this.#program;
+    if (program.exitCode !== null || program.signalCode !== null) return;
+    const exited = new Promise((resolve) => program.once("exit", resolve));
+    program.stdin.end();
     await exited;
   }
 }

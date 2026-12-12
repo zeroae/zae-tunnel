@@ -39,7 +39,7 @@ pub const SUBJECT: &str = "5f0c3a9e-8d41-4b7a-a2e6-91c4d07b3f58";
 pub const CLIENT_ID: &str = "zae-tunnel";
 
 /// How long an access token lasts, in seconds.
-const LIFE: u64 = 300;
+const ACCESS_TOKEN_LIFE: u64 = 300;
 
 /// The key it signs with, and the modulus of its public half, as
 /// `openssl rsa -noout -modulus` prints it, in base64url.
@@ -290,7 +290,7 @@ impl State {
             &json!({
                 "access_token": access_token,
                 "token_type": "Bearer",
-                "expires_in": LIFE,
+                "expires_in": ACCESS_TOKEN_LIFE,
                 "refresh_token": refresh_token,
                 "scope": "tunnels",
             }),
@@ -309,7 +309,7 @@ impl State {
             "client_id": CLIENT_ID,
             "scope": "tunnels",
             "iat": now,
-            "exp": now + LIFE,
+            "exp": now + ACCESS_TOKEN_LIFE,
             "jti": self.made("token"),
         });
         let mut header = Header::new(Algorithm::RS256);

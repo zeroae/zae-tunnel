@@ -10,7 +10,12 @@
 //
 // What it establishes is the shared contract: the same clients and the same broker work
 // at an issuer that meets the access-token contract, by configuration alone, with no
-// bundled issuer, no GitHub credentials, no team setting and no call to GitHub. It does
+// bundled issuer, no GitHub credentials, no team setting and no call to GitHub. A call
+// off the machine is caught where a client makes it: the command line's through the
+// world's proxy, the page's by its tab's route. The broker in the world's process is not
+// behind the proxy: its only clients are AWS's SDK's (`crates/zae-tunnel-broker/src`),
+// pointed here at the emulator (`crates/zae-tunnel-broker/tests/emulator/mod.rs`), and
+// the deployment's template holds no GitHub setting, which the last test checks. It does
 // not establish that any named provider works: that needs that provider's own recorded
 // run, which spec #360's decision 66 lists.
 //
@@ -60,7 +65,10 @@ async function startWorld(t) {
   t.after(() => {
     program.stdin.end();
     return new Promise((resolve) =>
-      program.exitCode === null ? program.on("exit", resolve) : resolve(),
+      // A program killed by a signal has no exit code, and its exit has been heard.
+      program.exitCode === null && program.signalCode === null
+        ? program.on("exit", resolve)
+        : resolve(),
     );
   });
   const first = await lines.next();
@@ -68,7 +76,8 @@ async function startWorld(t) {
   const started = JSON.parse(first.value);
   const ask = async (command) => {
     program.stdin.write(`${command}\n`);
-    const { value } = await lines.next();
+    const { done, value } = await lines.next();
+    assert.ok(!done, `${command}: the program ended`);
     assert.ok(!value.startsWith("error"), `${command}: ${value}`);
     return value === "ok" ? undefined : JSON.parse(value);
   };

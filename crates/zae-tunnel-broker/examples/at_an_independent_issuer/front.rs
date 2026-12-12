@@ -98,9 +98,9 @@ impl Front {
         };
         if let Some(origin) = allowed {
             let origin = HeaderValue::from_str(origin).unwrap();
-            answer
-                .headers_mut()
-                .insert(header::ACCESS_CONTROL_ALLOW_ORIGIN, origin);
+            let answered = answer.headers_mut();
+            answered.insert(header::ACCESS_CONTROL_ALLOW_ORIGIN, origin);
+            answered.insert(header::VARY, HeaderValue::from_static("origin"));
         }
         answer
     }
@@ -199,7 +199,9 @@ impl Front {
             "timeEpoch": 1_796_169_600_000_u64,
         });
         if let Some(claims) = claims {
-            let scopes: Vec<&str> = claims["scope"].as_str().unwrap().split(' ').collect();
+            let scopes = claims["scope"].as_str();
+            let scopes = scopes.expect("the authorizer takes only a token with a scope");
+            let scopes: Vec<&str> = scopes.split(' ').collect();
             // API Gateway hands on each claim as a string, whatever the token holds.
             let claims: Map<String, Value> = claims
                 .iter()

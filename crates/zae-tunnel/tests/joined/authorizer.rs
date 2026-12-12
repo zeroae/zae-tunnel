@@ -18,6 +18,10 @@ pub async fn checked(
     scope: &str,
     token: &str,
 ) -> Result<Value, String> {
+    // A broker's calls always need a scope: with none to require, every token would pass.
+    if scope.is_empty() {
+        return Err("no scope to require".to_owned());
+    }
     let get = async |url: &str| -> Result<Value, String> {
         let answer = http.get(url).send().await.map_err(|e| e.to_string())?;
         let text = answer.text().await.map_err(|e| e.to_string())?;
@@ -42,9 +46,26 @@ pub async fn checked(
     validation.set_required_spec_claims(&["exp", "iss", "aud"]);
     let claims = jsonwebtoken::decode::<Value>(token, &key, &validation);
     let claims = claims.map_err(|e| e.to_string())?.claims;
-    let scopes = claims["scope"].as_str().unwrap_or_default();
+    let scopes = claims["scope"].as_str().ok_or("the token holds no scope")?;
     if !scopes.split(' ').any(|given| given == scope) {
         return Err(format!("the scope is {scopes:?}, not {scope}"));
     }
     Ok(claims)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::checked;
+
+    /// A broker's calls always need a scope: an authorizer given none refuses every
+    /// token, before it asks the issuer anything, and never waves one through.
+    #[tokio::test]
+    async fn an_authorizer_given_no_scope_refuses_every_token() {
+        let _ = rustls::crypto::ring::default_provider().install_default();
+        let http = reqwest::Client::new();
+        let addresses = ["https://broker.example".to_owned()];
+        let refused = checked(&http, "http://127.0.0.1:9", &addresses, "", "a.b.c").await;
+        let refused = refused.unwrap_err();
+        assert!(refused.contains("no scope"), "{refused}");
+    }
 }

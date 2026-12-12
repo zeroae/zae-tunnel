@@ -303,7 +303,8 @@ async fn answer(
     }
     if method == Method::OPTIONS {
         if listed.is_some() {
-            let methods = "GET,POST,DELETE".to_owned();
+            // The construct's `METHODS` (`packages/zae-tunnel-cdk/src/broker.ts`).
+            let methods = "GET,POST,PUT,DELETE".to_owned();
             let asked = "authorization,content-type,mcp-protocol-version".to_owned();
             cors.push((header::ACCESS_CONTROL_ALLOW_METHODS, methods));
             cors.push((header::ACCESS_CONTROL_ALLOW_HEADERS, asked));

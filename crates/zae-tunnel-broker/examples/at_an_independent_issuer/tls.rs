@@ -77,7 +77,17 @@ impl Tls {
         let acceptor = TlsAcceptor::from(Arc::new(config));
         let (accept, accepted) = mpsc::unbounded_channel();
         tokio::spawn(async move {
-            while let Ok((stream, from)) = listener.accept().await {
+            loop {
+                // An error of one accept, as a full table of files, ends no listener:
+                // it is said, and the next is taken a moment later, as axum's own does.
+                let (stream, from) = match listener.accept().await {
+                    Ok(accepted) => accepted,
+                    Err(error) => {
+                        eprintln!("at_an_independent_issuer: accept: {error}");
+                        tokio::time::sleep(std::time::Duration::from_millis(10)).await;
+                        continue;
+                    }
+                };
                 let (acceptor, accept) = (acceptor.clone(), accept.clone());
                 tokio::spawn(async move {
                     if let Ok(stream) = acceptor.accept(stream).await {

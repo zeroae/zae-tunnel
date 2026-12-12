@@ -208,9 +208,9 @@ test("in a page, a renewal while GitHub does not answer keeps the sign-in and is
     "broker unreachable",
     JSON.stringify(waiting),
   );
-  assert.match(
+  assert.ok(
+    waiting.error[1].startsWith(`${world.issuer} could not be asked`),
     waiting.error[1],
-    new RegExp(`^${world.issuer} could not be asked`),
   );
   assert.deepEqual(
     { signedIn: waiting.signedIn, kept: waiting.kept, at: waiting.at },

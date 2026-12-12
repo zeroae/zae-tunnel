@@ -46,7 +46,10 @@ async function world(t) {
   t.after(() => {
     program.stdin.end();
     return new Promise((resolve) =>
-      program.exitCode === null ? program.on("exit", resolve) : resolve(),
+      // A program killed by a signal has no exit code, and its exit has been heard.
+      program.exitCode === null && program.signalCode === null
+        ? program.on("exit", resolve)
+        : resolve(),
     );
   });
   const first = await lines.next();
@@ -54,7 +57,8 @@ async function world(t) {
   const started = JSON.parse(first.value);
   const ask = async (command) => {
     program.stdin.write(`${command}\n`);
-    const { value } = await lines.next();
+    const { done, value } = await lines.next();
+    assert.ok(!done, `${command}: the program ended`);
     assert.ok(!value.startsWith("error"), `${command}: ${value}`);
     return value === "ok" ? undefined : JSON.parse(value);
   };

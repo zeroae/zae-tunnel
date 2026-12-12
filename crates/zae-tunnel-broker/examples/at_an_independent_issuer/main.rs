@@ -128,13 +128,20 @@ async fn main() {
                         let words = text(name).unwrap_or_default().split_whitespace();
                         words.map(str::to_owned).collect::<Vec<_>>()
                     };
-                    match (text("ZAE_TUNNEL_ISSUER_AT"), text("ZAE_TUNNEL_ISSUER")) {
-                        (Some(at), None) => {
+                    let scope = text("ZAE_TUNNEL_SCOPE").filter(|scope| !scope.is_empty());
+                    match (
+                        text("ZAE_TUNNEL_ISSUER_AT"),
+                        text("ZAE_TUNNEL_ISSUER"),
+                        scope,
+                    ) {
+                        // The broker's Lambda refuses to start with no scope, and so does this.
+                        (_, _, None) => "error: setting ZAE_TUNNEL_SCOPE".to_owned(),
+                        (Some(at), None, Some(scope)) => {
                             let outside = OutsideIssuer {
                                 issuer: at.to_owned(),
                                 // API Gateway's address, which is the stand-in's here.
                                 addresses: vec![broker.clone()],
-                                scope: text("ZAE_TUNNEL_SCOPE").unwrap_or_default().to_owned(),
+                                scope: scope.to_owned(),
                                 other_scopes: words("ZAE_TUNNEL_OTHER_SCOPES"),
                                 client_id: text("ZAE_TUNNEL_CLIENT_ID").map(str::to_owned),
                                 subject_claim: text("ZAE_TUNNEL_SUBJECT_CLAIM").map(str::to_owned),
