@@ -498,13 +498,42 @@ async fn signing_out_ends_the_sign_in_in_the_browser_too() {
     assert_eq!(deployment.state().logouts.len(), 1);
 }
 
+/// The command line signs in from the broker's host alone at an issuer outside the
+/// deployment, as its own client document, and its sign-out says once what it leaves as it
+/// is (spec #360, decisions 10, 49 and 56).
+#[tokio::test]
+async fn the_command_line_signs_in_as_its_own_client_document_and_says_what_a_sign_out_leaves() {
+    let deployment = Deployment::outside().await;
+    let document = "https://zeroae.github.io/zae-tunnel/oauth/cli.json";
+    deployment.state().client_id = document.to_owned();
+    merge(
+        &mut deployment.state().metadata,
+        &json!({"revocation_endpoint": null}),
+    );
+    let home = tempfile::tempdir().unwrap();
+
+    let login = sign_in(home.path(), &deployment.url).await;
+    assert!(login.succeeded, "{login:?}");
+    let asked = deployment.state().token_requests.clone();
+    assert_eq!(asked[0]["client_id"], document);
+    let logout = run(home.path(), &["auth", "logout", &deployment.url]).await;
+
+    assert!(logout.succeeded, "{logout:?}");
+    assert!(
+        logout.stderr.contains("lists no revocation_endpoint"),
+        "{logout:?}"
+    );
+    assert!(logout.stderr.contains("left as it is"), "{logout:?}");
+    assert_eq!(files(home.path()), []);
+}
+
 #[tokio::test]
 async fn a_sign_out_that_could_not_end_the_browsers_sign_in_says_so_and_removes_what_is_kept() {
     let (deployment, home) = signed_in().await;
-    // A broker from before it named its sign-out page.
+    // An issuer with no sign-out page, where the broker lists addresses to come back to.
     merge(
-        &mut deployment.state().document["authorization_server"],
-        &json!({"logout_endpoint": null}),
+        &mut deployment.state().metadata,
+        &json!({"end_session_endpoint": null}),
     );
 
     let run = run(home.path(), &["auth", "logout", &deployment.url]).await;
