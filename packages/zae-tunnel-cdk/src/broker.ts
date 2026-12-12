@@ -364,6 +364,10 @@ const LOWEST_AGENT_VERSION = "0.1.0";
  * The same at an issuer outside the deployment: the first release whose agent reads a
  * broker's addresses at the standard path, which release 0.1.x's does not (spec #360,
  * decision 44). An older one says that a newer one is needed, and runs on.
+ *
+ * Provisional: 0.2.0 is the expected number of that release, which is not yet numbered.
+ * Its release sets this to its own number and checks it, and later releases keep it
+ * (#389). It is the agent's floor alone; `lowestClientVersion` is a setting apart.
  */
 const OUTSIDE_ISSUER_AGENT_VERSION = "0.2.0";
 

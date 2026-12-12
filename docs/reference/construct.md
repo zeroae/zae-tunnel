@@ -228,7 +228,7 @@ The lowest version of the agent that the deployment accepts. An older agent says
 
 ### `lowestClientVersion`
 
-The lowest version of zae-tunnel whose clients the deployment takes. The discovery document says it to a client, as `lowest_client_version` in `zae_tunnel`.
+The lowest version of zae-tunnel whose clients the deployment takes. The discovery document says it to a client, as `lowest_client_version` in `zae_tunnel`. It is a setting apart from [`lowestAgentVersion`](#lowestagentversion): neither sets the other, and an issuer outside the deployment raises only the agent's.
 
 - **Default:** none, and the document has no `lowest_client_version`.
 - **Limits:** a version of zae-tunnel, as `lowestAgentVersion` is.
