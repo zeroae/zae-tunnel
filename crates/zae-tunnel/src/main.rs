@@ -166,10 +166,13 @@
 //!   standard output, with `--json` as without, says so on its standard error, as
 //!   `sign-in needed`, and fails.
 //! - `zae-tunnel auth logout [BROKER]` removes a sign-in from this machine, and revokes
-//!   its refresh token. Then it opens the user pool's sign-out page in the browser, so
-//!   that the next sign-in there asks for the password again, and waits up to two
-//!   minutes for the browser to come back. When any of that fails, as with no network,
-//!   it says so and the sign-in is removed all the same. Sign-ins on other machines
+//!   its refresh token where the issuer's metadata lists a revocation endpoint. Where the
+//!   broker lists addresses for a sign-out to come back to, it then opens the issuer's
+//!   sign-out page in the browser, so that the next sign-in there asks for the password
+//!   again, and waits up to two minutes for the browser to come back. What it leaves as
+//!   it is, a refresh token no endpoint revokes or the browser's sign-in, it says once,
+//!   and the sign-out is complete (spec #360, decision 10). When any of that fails, as
+//!   with no network, it says so and the sign-in is removed all the same. Sign-ins on other machines
 //!   and in other browsers hold. With no broker it signs out of the default broker, and
 //!   with `--all` out of every one. Signing out of the default broker leaves no default:
 //!   while somebody is signed in to another, `auth login` and `auth logout` with no

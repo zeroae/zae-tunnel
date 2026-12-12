@@ -251,7 +251,7 @@ Arguments:
 
 Sign out of a broker on this machine, and revoke the sign-in
 
-It also opens the sign-out page in your browser, so that the next sign-in there asks for your password again. Sign-ins on other machines and in other browsers hold.
+It revokes the sign-in where the issuer has an endpoint for that. Where the broker lists addresses for a sign-out to come back to, it also opens the issuer's sign-out page in your browser, so that the next sign-in there asks for your password again. What it leaves as it is, it says once. Sign-ins on other machines and in other browsers hold.
 
 ```text
 Usage: zae-tunnel auth logout [OPTIONS] [BROKER]
