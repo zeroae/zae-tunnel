@@ -36,6 +36,15 @@ impl Key {
         Ok(signature.into_inner())
     }
 
+    /// A JWT of `claims`, signed RS256: how the issuer proves it is the GitHub App.
+    pub async fn jwt(&self, claims: &serde_json::Value) -> Result<String, String> {
+        let part = |json: &serde_json::Value| URL_SAFE_NO_PAD.encode(json.to_string());
+        let header = serde_json::json!({"alg": "RS256", "typ": "JWT"});
+        let input = format!("{}.{}", part(&header), part(claims));
+        let signature = self.sign(input.as_bytes()).await?;
+        Ok(format!("{input}.{}", URL_SAFE_NO_PAD.encode(signature)))
+    }
+
     /// The public half, as a JWK whose `kid` is the key's id.
     async fn public(&self) -> Result<Jwk, String> {
         let public = self.kms.get_public_key().key_id(&self.id).send().await;

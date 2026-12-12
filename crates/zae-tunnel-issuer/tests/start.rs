@@ -13,6 +13,7 @@ async fn started(emulator: &Emulator, token_keys: Vec<String>) -> Result<(), Str
         address: "https://issuer.example.test".to_owned(),
         table: "issuer".to_owned(),
         token_keys,
+        ..Settings::default()
     };
     Issuer::new(&emulator.config, settings).await.map(drop)
 }
