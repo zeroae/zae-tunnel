@@ -162,12 +162,14 @@ impl GitHub {
         }
     }
 
-    /// The installation's token, asked for again well before it expires.
-    async fn token(&self) -> Result<String, Failed> {
+    /// The installation's token, asked for again well before it expires, or at once when
+    /// it is the token GitHub has `ended`.
+    async fn token(&self, ended: Option<&str>) -> Result<String, Failed> {
         let mut held = self.installation.lock().await;
         let now = SystemTime::now();
         if let Some((token, renew)) = &*held
             && now < *renew
+            && ended != Some(token.as_str())
         {
             return Ok(token.clone());
         }
@@ -193,12 +195,24 @@ impl GitHub {
         Ok(token.to_owned())
     }
 
+    /// GitHub's answer to the installation at `path`. GitHub can end an installation's
+    /// token before its hour is up (an App suspended and restored, its permissions
+    /// changed): a `401` is asked once more with a new token.
+    async fn installation_get(&self, path: &str) -> Result<(StatusCode, Value), Failed> {
+        let token = self.token(None).await?;
+        let answer = self.send(self.api(Method::GET, path, &token)).await?;
+        if answer.0 != StatusCode::UNAUTHORIZED {
+            return Ok(answer);
+        }
+        let token = self.token(Some(&token)).await?;
+        self.send(self.api(Method::GET, path, &token)).await
+    }
+
     /// A person's login now, by their id, as the installation asks: a login may change and
     /// the id never does. `None` where GitHub has no such account.
     pub async fn login(&self, id: u64) -> Result<Option<String>, Failed> {
-        let token = self.token().await?;
         let path = format!("user/{id}");
-        let (status, answer) = self.send(self.api(Method::GET, &path, &token)).await?;
+        let (status, answer) = self.installation_get(&path).await?;
         match (status, answer["login"].as_str()) {
             (StatusCode::OK, Some(login)) => Ok(Some(login.to_owned())),
             (StatusCode::NOT_FOUND, _) => Ok(None),
@@ -214,8 +228,7 @@ impl GitHub {
 
     /// What the installation reads at `path`: `None` where GitHub has nothing there.
     async fn read(&self, path: &str) -> Result<Option<Value>, Failed> {
-        let token = self.token().await?;
-        let (status, answer) = self.send(self.api(Method::GET, path, &token)).await?;
+        let (status, answer) = self.installation_get(path).await?;
         match status {
             StatusCode::OK => Ok(Some(answer)),
             StatusCode::NOT_FOUND => Ok(None),

@@ -315,3 +315,24 @@ async fn a_token_request_that_names_a_parameter_twice_is_refused_and_a_removed_p
     println!("once: {status} {refused}");
     assert_eq!(refused["error"], "invalid_grant");
 }
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_renewal_after_github_ends_the_installation_s_token_early_asks_for_a_new_one() {
+    let issuer = Running::with_github().await;
+    let first = signed_in(&issuer, ALICE, BROKER).await;
+    issuer.github().end_installation_tokens();
+    let (status, body) = renew(&issuer, first["refresh_token"].as_str().unwrap()).await;
+    println!("the installation's token ended: {status} {body}");
+    assert_eq!(status, StatusCode::OK, "{body}");
+    let browser = Browser {
+        issuer: &issuer,
+        person: ALICE,
+    };
+    issuer.github().end_installation_tokens();
+    let back = browser
+        .sign_in(&authorization(CLIENT, Some(BROKER)))
+        .await
+        .at();
+    println!("a sign-in after: {back}");
+    assert!(parameter(&back, "code").is_some(), "{back}");
+}

@@ -189,6 +189,12 @@ impl GitHub {
         team.unwrap().slug = slug.to_owned();
     }
 
+    /// Ends every installation token given so far before its hour is up, as GitHub does
+    /// when an App is suspended and restored or its permissions change.
+    pub fn end_installation_tokens(&self) {
+        self.world().installation_tokens.clear();
+    }
+
     /// Deletes the team `id`, as its organisation's owner can.
     pub fn delete_team(&self, id: u64) {
         self.world().teams.retain(|team| team.id != id);
