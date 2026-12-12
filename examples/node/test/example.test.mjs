@@ -1,11 +1,18 @@
 // The example as a program, against the package's stand-in for a deployment, with a
-// sign-in kept as `zae-tunnel auth login` keeps one.
+// stand-in for the command line that gives it a token as `zae-tunnel auth token` does.
 import assert from "node:assert/strict";
 import { execFile, execFileSync } from "node:child_process";
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import {
+  chmodSync,
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  rmSync,
+  writeFileSync,
+} from "node:fs";
 import { createServer } from "node:http";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { delimiter, join } from "node:path";
 import { test } from "node:test";
 import { fileURLToPath } from "node:url";
 import {
@@ -16,25 +23,54 @@ import {
 const MAIN = fileURLToPath(new URL("../main.mjs", import.meta.url));
 const BUNDLE = fileURLToPath(new URL("../bundle.mjs", import.meta.url));
 
+/**
+ * A folder with a stand-in for `zae-tunnel` in it, to put first on the PATH. Each run
+ * adds its arguments to `calls`, and prints the token and a newline, or, given what to
+ * say, fails and says it on its standard error, as `zae-tunnel auth token` does.
+ */
+function commandLine(t, { says } = {}) {
+  const folder = mkdtempSync(join(tmpdir(), "zae-tunnel-command-line-"));
+  t.after(() => rmSync(folder, { recursive: true, force: true }));
+  const calls = join(folder, "calls");
+  writeFileSync(calls, "");
+  const program = join(folder, "zae-tunnel");
+  writeFileSync(
+    program,
+    `#!${process.execPath}
+const { appendFileSync } = require("node:fs");
+appendFileSync(${JSON.stringify(calls)}, JSON.stringify(process.argv.slice(2)) + "\\n");
+const says = ${JSON.stringify(says ?? null)};
+if (says === null) {
+  process.stdout.write(${JSON.stringify(TOKEN)} + "\\n");
+} else {
+  process.stderr.write(says);
+  process.exitCode = 1;
+}
+`,
+  );
+  chmodSync(program, 0o755);
+  const called = () =>
+    readFileSync(calls, "utf8")
+      .split("\n")
+      .filter(Boolean)
+      .map((line) => JSON.parse(line));
+  return { folder, called };
+}
+
 /** A user pool's token endpoint, which renews one refresh token. */
 async function tokenEndpoint(t) {
   const asked = [];
   const server = createServer(async (request, response) => {
     let body = "";
     for await (const chunk of request) body += chunk;
-    const form = Object.fromEntries(new URLSearchParams(body));
-    asked.push(form);
-    const ok =
-      form.grant_type === "refresh_token" &&
-      form.refresh_token === "the-refresh-token" &&
-      form.client_id === "the-client";
-    response.writeHead(ok ? 200 : 400, { "content-type": "application/json" });
+    asked.push(Object.fromEntries(new URLSearchParams(body)));
+    response.writeHead(200, { "content-type": "application/json" });
     response.end(
-      JSON.stringify(
-        ok
-          ? { access_token: TOKEN, token_type: "Bearer", expires_in: 3600 }
-          : { error: "invalid_grant" },
-      ),
+      JSON.stringify({
+        access_token: TOKEN,
+        token_type: "Bearer",
+        expires_in: 3600,
+      }),
     );
   });
   await new Promise((resolve) => server.listen(0, "127.0.0.1", resolve));
@@ -45,7 +81,10 @@ async function tokenEndpoint(t) {
   };
 }
 
-/** A folder of the command line's, with a sign-in to a broker kept in it. */
+/**
+ * A folder of the command line's, with a sign-in to a broker kept in it, as release 0.1.x
+ * kept one, where an endpoint is given.
+ */
 function signedIn(t, broker, endpoint) {
   const folder = mkdtempSync(join(tmpdir(), "zae-tunnel-node-example-"));
   t.after(() => rmSync(folder, { recursive: true, force: true }));
@@ -64,13 +103,18 @@ function signedIn(t, broker, endpoint) {
   return folder;
 }
 
-function example(folder, args, main = MAIN) {
+/** Runs the example, with the command line's stand-in first on the PATH. */
+function example(folder, commandLine, args, main = MAIN) {
   return new Promise((resolve) => {
     execFile(
       process.execPath,
       [main, ...args],
       {
-        env: { ...process.env, ZAE_TUNNEL_CONFIG_DIR: folder },
+        env: {
+          ...process.env,
+          ZAE_TUNNEL_CONFIG_DIR: folder,
+          PATH: [commandLine.folder, process.env.PATH].join(delimiter),
+        },
         timeout: 60_000,
       },
       (error, stdout, stderr) =>
@@ -95,10 +139,10 @@ async function deployment(t) {
 
 test("the example echoes through a port and through a stream, in one session", async (t) => {
   const stand = await deployment(t);
-  const endpoint = await tokenEndpoint(t);
-  const folder = signedIn(t, stand.url, endpoint.url);
+  const folder = signedIn(t, stand.url, undefined);
+  const zaeTunnel = commandLine(t);
 
-  const { code, stdout, stderr } = await example(folder, [
+  const { code, stdout, stderr } = await example(folder, zaeTunnel, [
     stand.url,
     "home",
     "echo",
@@ -121,15 +165,23 @@ test("the example echoes through a port and through a stream, in one session", a
   // The port and the stream share the session to the tunnel.
   assert.equal(stand.asked["/sessions"].length, 1);
   assert.deepEqual(stand.asked["/terminate"], [{ session: "session-1" }]);
-  // The access token was the kept sign-in's, renewed once.
-  assert.equal(endpoint.asked.length, 1);
+  // Each access token was the command line's, for this broker.
+  const called = zaeTunnel.called();
+  assert.ok(called.length > 0);
+  for (const call of called) {
+    assert.deepEqual(call, ["auth", "token", stand.url]);
+  }
 });
 
-test("the example says by its name that nobody is signed in", async (t) => {
+test("the example says what the command line says when it gives no token, and reads no kept sign-in", async (t) => {
   const stand = await deployment(t);
-  const folder = signedIn(t, stand.url, undefined);
+  // A sign-in as release 0.1.x kept one, which the example renewed until #375.
+  const endpoint = await tokenEndpoint(t);
+  const folder = signedIn(t, stand.url, endpoint.url);
+  const says = `sign-in needed: not signed in to ${stand.url}\nTo sign in: zae-tunnel auth login ${stand.url}\n`;
+  const zaeTunnel = commandLine(t, { says });
 
-  const { code, stdout, stderr } = await example(folder, [
+  const { code, stdout, stderr } = await example(folder, zaeTunnel, [
     stand.url,
     "home",
     "echo",
@@ -138,19 +190,35 @@ test("the example says by its name that nobody is signed in", async (t) => {
 
   assert.equal(code, 1);
   assert.equal(stdout, "");
-  assert.match(
-    stderr,
-    /^sign-in needed: not signed in to http:\/\/127\.0\.0\.1:\d+\n$/,
-  );
+  assert.equal(stderr, says);
+  assert.deepEqual(stand.calls, []);
+  assert.deepEqual(endpoint.asked, []);
+});
+
+test("the example says by its name that the command line could not renew the sign-in", async (t) => {
+  const stand = await deployment(t);
+  const folder = signedIn(t, stand.url, undefined);
+  const says = `broker unreachable: the issuer https://issuer.example could not renew the sign-in, which is kept: issuer.example answered 503\n`;
+  const zaeTunnel = commandLine(t, { says });
+
+  const { code, stdout, stderr } = await example(folder, zaeTunnel, [
+    stand.url,
+    "home",
+    "echo",
+    "1000",
+  ]);
+
+  assert.equal(code, 1);
+  assert.equal(stdout, "");
+  assert.equal(stderr, says);
   assert.deepEqual(stand.calls, []);
 });
 
 test("the example says by its name that the device refuses a service it does not know", async (t) => {
   const stand = await deployment(t);
-  const endpoint = await tokenEndpoint(t);
-  const folder = signedIn(t, stand.url, endpoint.url);
+  const folder = signedIn(t, stand.url, undefined);
 
-  const { code, stderr } = await example(folder, [
+  const { code, stderr } = await example(folder, commandLine(t), [
     stand.url,
     "home",
     "ghost",
@@ -163,14 +231,14 @@ test("the example says by its name that the device refuses a service it does not
 
 test("the example bundled for the examples' run needs nothing beside it", async (t) => {
   const stand = await deployment(t);
-  const endpoint = await tokenEndpoint(t);
-  const folder = signedIn(t, stand.url, endpoint.url);
+  const folder = signedIn(t, stand.url, undefined);
   const programs = mkdtempSync(join(tmpdir(), "zae-tunnel-programs-"));
   t.after(() => rmSync(programs, { recursive: true, force: true }));
 
   execFileSync(process.execPath, [BUNDLE, programs]);
   const { code, stdout, stderr } = await example(
     folder,
+    commandLine(t),
     [stand.url, "home", "echo", "1000"],
     join(programs, "node-example", "main.mjs"),
   );

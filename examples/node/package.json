@@ -8,7 +8,7 @@
   "type": "module",
   "files": [
     "main.mjs",
-    "sign-in.mjs"
+    "token.mjs"
   ],
   "scripts": {
     "test": "node --test test/*.test.mjs"

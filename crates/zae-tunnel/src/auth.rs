@@ -57,6 +57,14 @@ pub enum Commands {
         /// The broker's host or URL
         broker: String,
     },
+    /// Print an access token to a broker, for a program to send it
+    ///
+    /// It renews the sign-in at each call, and prints the token and a newline and nothing
+    /// else. A program holds the token in memory, and asks again before it expires.
+    Token {
+        /// The broker's host or URL. Without it: the default broker
+        broker: Option<String>,
+    },
 }
 
 /// The file that lists the brokers, in the configuration folder.
@@ -79,6 +87,7 @@ pub async fn run(command: Commands, folder: &Path) -> Result<String, String> {
         Commands::Logout { all: true, .. } => logout_all(folder).await,
         Commands::Logout { broker, .. } => logout(broker, folder).await,
         Commands::Whoami { json } => whoami(folder, json).await,
+        Commands::Token { broker } => token(broker, folder).await,
         Commands::Switch { broker } => {
             let url = url(&broker);
             let mut brokers = Brokers::read(folder)?;
@@ -267,6 +276,29 @@ async fn whoami(folder: &Path, json: bool) -> Result<String, String> {
         true => Err(lines.join("\n")),
         false => Ok(lines.join("\n")),
     }
+}
+
+/// A current access token to a broker, renewed at its issuer, alone.
+async fn token(broker: Option<String>, folder: &Path) -> Result<String, String> {
+    let url = match broker {
+        Some(broker) => url(&broker),
+        None => match Brokers::read(folder)? {
+            Brokers {
+                default: Some(url), ..
+            } => url,
+            brokers if brokers.signed_in.is_empty() => {
+                return Err(
+                    "sign-in needed: you are signed in to no broker\nTo sign in: \
+                            zae-tunnel auth login BROKER"
+                        .into(),
+                );
+            }
+            brokers => return Err(brokers.no_default()),
+        },
+    };
+    let token = sign_in(&url, folder)?.access_token().await;
+    let token = token.map_err(|error| crate::advice(&error, &url))?;
+    Ok(token.secret().to_owned())
 }
 
 impl Brokers {

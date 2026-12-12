@@ -227,7 +227,7 @@ Arguments:
 
 ### `zae-tunnel auth`
 
-Sign in to brokers and out of them, and choose the default
+Sign in to brokers and out of them, choose the default, and give a program a token
 
 ```text
 Usage: zae-tunnel auth <COMMAND>
@@ -290,6 +290,20 @@ Usage: zae-tunnel auth switch <BROKER>
 Arguments:
 
 - `<BROKER>`: The broker's host or URL
+
+#### `zae-tunnel auth token`
+
+Print an access token to a broker, for a program to send it
+
+It renews the sign-in at each call, and prints the token and a newline and nothing else. A program holds the token in memory, and asks again before it expires.
+
+```text
+Usage: zae-tunnel auth token [BROKER]
+```
+
+Arguments:
+
+- `[BROKER]`: The broker's host or URL. Without it: the default broker
 
 ### `zae-tunnel agent`
 
