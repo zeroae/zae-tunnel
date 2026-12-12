@@ -300,6 +300,36 @@ test("the first update of a release 0.1.x deployment, whose broker's API has no 
   assert.match(ran.stderr, /Nothing was applied/);
 });
 
+// A construct given another place in the app gives its API another logical id, so the
+// update removes the old one. In a release 0.1.x deployment the old one has no mark, and the
+// new template marks only the new id: the API it removes is known by its type and name.
+test("the first update of a release 0.1.x deployment is stopped where it would remove the broker's API for one under another id", (t) => {
+  const release = JSON.parse(
+    readFileSync(
+      join(import.meta.dirname, "release-0.1.template.json"),
+      "utf8",
+    ),
+  );
+  const moved = deployed();
+  const old = brokerApi(moved);
+  moved.Resources.movedApi1234ABCD = moved.Resources[old];
+  delete moved.Resources[old];
+
+  const ran = update(t, {
+    template: release,
+    synthesized: moved,
+    changes: [
+      change(release, old, "Remove"),
+      change(moved, "movedApi1234ABCD", "Add"),
+    ],
+  });
+
+  assert.equal(ran.status, 1, ran.stderr);
+  assert.deepEqual(ran.calls.filter(executes), []);
+  assert.match(ran.stderr, new RegExp(`would remove ${old}`));
+  assert.match(ran.stderr, /`aud` of every token/);
+});
+
 // Ticket #370: the same procedure passes a change that keeps the API, a replacement of
 // what owns no such URL among it, and applies the change set it read.
 test("an update that keeps the issuer's API applies the change set it read", (t) => {

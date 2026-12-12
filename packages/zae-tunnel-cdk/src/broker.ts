@@ -377,11 +377,10 @@ const OUTSIDE_ISSUER_AGENT_VERSION = "0.2.0";
 /**
  * What depends on AWS's own address of a broker, which the update procedure says where it
  * stops an update that would end the broker's API (bin/update.mjs). The address is kept
- * as an issuer's URL is (ticket #396): it is every token's `aud` (spec #360, decision 4),
- * and the address a 0.1.x agent keeps and runs on (decision 60).
+ * as an issuer's URL is, for the reasons `docs/operate.md`, "A broker's address", gives.
  */
 const BROKER_ADDRESS =
-  "It owns AWS's own address of the broker, which is in the `aud` of every token for it, the address that each device registered through it keeps and reports to, and the first of the broker's addresses in its discovery document. A new API has a new address: every token for the old one is refused, so each person signs in again at the new one, and an issuer that admits the broker is deployed with its new addresses; each device registered through it calls an address that no longer answers, so its tunnel is registered again; and whoever was given the old address is given the new one. A domain name of the broker's keeps its tokens and the devices registered through it, since it is mapped to the new API.";
+  "It owns AWS's own address of the broker, which is the `aud` of every token for that address, the address that each device registered through it keeps and reports to, and the first of the broker's addresses in its discovery document. A new API has a new address: every token for the old one is refused, so each person signs in again at the new one, and an issuer that admits the broker is deployed with its new addresses; each device registered through it calls an address that no longer answers, so its tunnel is registered again; and whoever was given the old address is given the new one. A domain name of the broker's keeps its tokens and the devices registered through it, since it is mapped to the new API.";
 
 /** The path of an agent's report. */
 const REPORT = "/report";

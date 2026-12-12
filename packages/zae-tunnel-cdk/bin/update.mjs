@@ -10,9 +10,10 @@
 // What owns such a URL is marked by the construct (`zae-tunnel:durable` in src/shared.ts),
 // with what depends on the URL: an issuer's API and a broker's. The mark is read in the
 // deployed template, where a resource the change removes is, and in the one the change set
-// was made from, where a resource first marked by this update is, as a release 0.1.x
-// broker's API is (ticket #396). A change set is
-// read by AWS's reference for DescribeChangeSet: a change of a resource that is `Remove`,
+// was made from, where a resource first marked by this update is: a release 0.1.x broker's
+// API has no mark (test/release-0.1.template.json). Such a resource that the update removes
+// is known by a marked one of its type and name in the new template. A change set is read
+// by AWS's reference for DescribeChangeSet: a change of a resource that is `Remove`,
 // or `Modify` with `Replacement` `True` or `Conditional`, would end the resource that is.
 import { spawnSync } from "node:child_process";
 import { mkdtempSync, readFileSync, rmSync } from "node:fs";
@@ -169,7 +170,17 @@ const [deployed, synthesized] =
 /** What depends on a resource's URL, as the deployed template or the new one says. */
 const durable = (resource) =>
   deployed[resource]?.Metadata?.[DURABLE] ??
-  synthesized[resource]?.Metadata?.[DURABLE];
+  synthesized[resource]?.Metadata?.[DURABLE] ??
+  sameName(deployed[resource])?.Metadata?.[DURABLE];
+/** The resource of the new template with a deployed one's type and name, if it has one. */
+function sameName(resource) {
+  const named = resource?.Properties?.Name;
+  if (typeof named !== "string") return undefined;
+  return Object.values(synthesized).find(
+    ({ Type, Properties }) =>
+      Type === resource.Type && Properties?.Name === named,
+  );
+}
 const stopped = ending.filter(({ LogicalResourceId }) =>
   durable(LogicalResourceId),
 );
