@@ -197,13 +197,15 @@ async fn join(aws: &Aws, device: &Device, service: &str) -> (Link, JoinHandle<()
     let mut socket =
         WebSocket::client(opened.expect("the replay joins a client").0.into_inner()).await;
     driver.handle(Input::Connected { token: "a-token" });
-    let happened = driver.next(Some(&mut socket)).await;
+    let happened = timeout(Duration::from_secs(20), driver.next(Some(&mut socket))).await;
+    let happened = happened.expect("the session opens");
     let open = matches!(happened, Happened::Event(tunnel::Event::Open { .. }));
     assert!(open, "{happened:?}: {:?}", device.told.lock().unwrap());
+    // Until the session is over, so that a test whose session ends fails at its timeout.
     let driven = tokio::spawn(async move {
-        loop {
-            driver.next(Some(&mut socket)).await;
-        }
+        while let Happened::Event(_) | Happened::Opened { .. } =
+            driver.next(Some(&mut socket)).await
+        {}
     });
     (link, driven)
 }

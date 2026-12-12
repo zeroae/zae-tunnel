@@ -659,11 +659,11 @@ impl Shared {
                 }
             }
             tokio::select! {
-                // What the client sends crosses to the agent as it was sent, but for the text
-                // that opens its channel, which is for the stand-in: the session's own
-                // messages are binary.
+                // What the client sends crosses to the agent as it was sent, once the agent
+                // has opened its channel, but for the text that opens the client's, which is
+                // for the stand-in: the session's own messages are binary.
                 received = async { client.as_mut().expect("it is there").recv().await },
-                    if client.is_some() =>
+                    if client.is_some() && opened =>
                 {
                     match received {
                         Some(Ok(Message::Binary(bytes))) => {
