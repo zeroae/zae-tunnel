@@ -55,6 +55,8 @@ pub(super) struct Server {
     signed_out: Vec<Url>,
     /// Every URL of the broker, each an origin as a client writes it.
     addresses: Vec<String>,
+    /// The lowest version of a client that the broker takes, where it names one.
+    lowest_client_version: Option<String>,
     sdk: AuthorizationManager,
     /// What the SDK renews with: the refresh token is put here before each renewal.
     credentials: InMemoryCredentialStore,
@@ -191,6 +193,7 @@ impl Server {
             end_session_endpoint,
             signed_out: says.signed_out,
             addresses: says.addresses,
+            lowest_client_version: says.lowest_client_version,
             sdk,
             credentials,
             wire,
@@ -213,8 +216,13 @@ impl Server {
     /// The address to send the person to, and the state the answer has to carry: by the
     /// SDK, which asks for every scope of the broker's, for the broker's address, with an
     /// S256 challenge, and keeps the verifier. An issuer that lists the challenges it takes
-    /// without S256 is refused here, before a browser opens.
+    /// without S256 is refused here, before a browser opens, and so is this client where the
+    /// broker takes none below a version above its own.
     pub(super) async fn authorize(&mut self, redirect: &Url) -> Result<(Url, String), Error> {
+        // Before a browser opens (spec #360, decision 44).
+        if let Some(needed) = discovery::needed(self.lowest_client_version.as_deref()) {
+            return Err(needed);
+        }
         let wrong =
             |why: String| Error::BrokerUnreachable(format!("{}'s metadata: {why}", self.issuer));
         let config = OAuthClientConfig::new(self.client_id.clone(), redirect.as_str());

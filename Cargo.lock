@@ -4080,6 +4080,7 @@ dependencies = [
  "jsonwebtoken",
  "oauth2",
  "rmcp",
+ "semver",
  "serde",
  "serde_json",
  "sha2 0.11.3",

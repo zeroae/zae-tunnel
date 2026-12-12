@@ -2620,6 +2620,35 @@ async fn a_token_for_another_audience_or_of_another_issuer_is_refused_at_an_outs
     }
 }
 
+/// A client below the broker's `lowest_client_version` stops before a browser opens, and
+/// names the version needed. One at the floor or above it signs in, and a floor that is no
+/// version asks for nothing, as an agent's does (spec #360, decisions 3 and 44).
+#[tokio::test]
+async fn a_client_below_the_brokers_lowest_version_stops_before_a_browser_opens() {
+    let own = env!("CARGO_PKG_VERSION");
+    let deployment = Deployment::outside().await;
+    let machine = Machine::outside(&deployment);
+    let floor = |lowest: &str| {
+        let mut state = deployment.state();
+        let ours = &mut state.standard.as_mut().unwrap()["zae_tunnel"];
+        ours["lowest_client_version"] = json!(lowest);
+    };
+
+    floor("99.0.0");
+    let error = machine.no_sign_in().await;
+
+    let said = format!(
+        "broker unreachable: a newer zae-tunnel is needed: this one is {own}, and its broker \
+         accepts 99.0.0 or newer"
+    );
+    assert_eq!(error.to_string(), said);
+    assert!(deployment.state().token_requests.is_empty());
+    for lowest in [own, "0.0.1", "a newer one"] {
+        floor(lowest);
+        machine.sign_in().await.unwrap();
+    }
+}
+
 /// At a renewal the client works its client id out again, and an issuer or a client id
 /// that is not the kept one is "the broker's sign-in is another one now", with nothing sent
 /// anywhere (spec #360, decision 51).
