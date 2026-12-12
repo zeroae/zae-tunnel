@@ -674,7 +674,9 @@ test("rotate-key imports a new key into a new KMS key, switches the stack to it,
   assert.equal(state(fresh).KeyState, "Enabled");
   assert.ok(signsAs(account, fresh, second));
   assert.ok(!existsSync(path), "the new key's file is still there");
-  assert.ok(switched.said.includes(`-c appKeyArn=${fresh}`));
+  // With no broker, the deploy it prints is the issuer alone, and it says so.
+  assert.equal(printedContext(switched.said), appContext(fresh));
+  assert.match(switched.said, /That is the issuer-only deploy/);
   // The old key signs on through the overlap.
   assert.equal(state(old).KeyState, "Enabled");
   assert.ok(signsAs(account, old, first));
