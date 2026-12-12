@@ -40,6 +40,13 @@ pub fn configuration_folder() -> Option<PathBuf> {
     }
 }
 
+/// The address of the command line's own client ID metadata document, its client id at an
+/// issuer that takes such documents (spec #360, decision 56), published by #377. The
+/// command line signs in and renews as it, through [`SignIn::with_client_document`].
+/// [`SignIn::new`] names no client document: an application with sign-ins of its own
+/// publishes its own document.
+pub const COMMAND_LINE_CLIENT_DOCUMENT: &str = "https://zeroae.github.io/zae-tunnel/oauth/cli.json";
+
 /// How long before it expires an access token is renewed.
 const EARLY: Duration = Duration::from_secs(60);
 

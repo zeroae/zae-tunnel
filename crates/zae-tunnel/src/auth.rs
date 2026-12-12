@@ -18,7 +18,7 @@ use base64::{Engine, prelude::BASE64_URL_SAFE_NO_PAD};
 use clap::Subcommand;
 use serde::{Deserialize, Serialize};
 use url::Url;
-use zae_tunnel_client::{AccessToken, SignIn};
+use zae_tunnel_client::{AccessToken, COMMAND_LINE_CLIENT_DOCUMENT, SignIn};
 use zae_tunnel_native::files::Draft;
 
 use crate::{BROWSER, plain, variable};
@@ -395,13 +395,11 @@ pub fn shown(url: &str) -> &str {
     url.strip_prefix("https://").unwrap_or(url)
 }
 
-/// The command line's own client ID metadata document, whose address is its client id at
-/// an issuer that takes such documents (spec #360, decision 56). It is published by #377.
-pub const CLIENT_DOCUMENT: &str = "https://zeroae.github.io/zae-tunnel/oauth/cli.json";
-
-/// The sign-in to a broker, kept in the folder `sign-in` of the configuration folder.
+/// The sign-in to a broker, kept in the folder `sign-in` of the configuration folder, as
+/// the command line's own client document.
 pub fn sign_in(url: &str, folder: &Path) -> Result<SignIn, String> {
-    let sign_in = SignIn::with_client_document(url, sign_ins(folder), CLIENT_DOCUMENT);
+    let document = COMMAND_LINE_CLIENT_DOCUMENT;
+    let sign_in = SignIn::with_client_document(url, sign_ins(folder), document);
     sign_in.map_err(|error| error.to_string())
 }
 
