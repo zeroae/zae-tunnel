@@ -164,6 +164,7 @@ cargo yank zae-tunnel-client@X.Y.Z
 cargo yank zae-tunnel-agent@X.Y.Z
 cargo yank zae-tunnel-wasm@X.Y.Z
 cargo yank zae-tunnel-broker@X.Y.Z
+cargo yank zae-tunnel-issuer@X.Y.Z
 cargo yank zae-tunnel-native@X.Y.Z
 cargo yank zae-tunnel-http@X.Y.Z
 cargo yank zae-tunnel-core@X.Y.Z

@@ -340,7 +340,7 @@ test("a crate's page says the client or the program asks for it only when it doe
               : undefined;
       return [name, said?.[1].toLowerCase(), expected];
     });
-  assert.equal(rows.length, 10);
+  assert.equal(rows.length, 11);
   for (const [name, said, expected] of rows)
     assert.equal(
       said,

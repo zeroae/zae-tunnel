@@ -22,11 +22,7 @@ The issuer asks GitHub at sign-in and before every renewal, and it asks by GitHu
 
 ### Pointing a policy at another team of the same name
 
-A kept id is not changed by the issuer. If you deleted or renamed a team, and you mean the team that now has its old name, write that team's id beside the name in the policy and deploy the issuer again:
-
-```rust
-Team { name: "tunnel-people".into(), id: Some(4711) }
-```
+A kept id is not changed by the issuer. If you deleted or renamed a team, and you mean the team that now has its old name, write that team's id beside the name in the policy, as in `Team { name: "tunnel-people".into(), id: Some(4711) }`, and deploy the issuer again.
 
 The id written in the policy wins over the one kept, for that policy alone. From the next sign-in or renewal, members of the team the name meant before get no token. `gh api orgs/<organisation>/teams/<name> --jq .id` gives the id of the team that has the name now.
 
