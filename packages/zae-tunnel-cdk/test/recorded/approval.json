@@ -1,0 +1,45 @@
+{
+  "recorded": "2026-12-13T00:24:12.628Z",
+  "cdk": "2.1149.0",
+  "cases": [
+    {
+      "command": "cdk deploy --method=prepare-change-set --require-approval never, then cdk deploy --method=execute-change-set",
+      "terminal": false,
+      "status": 1,
+      "asked": [],
+      "refused": "Stack includes security-sensitive updates, but terminal (TTY) is not attached so we are unable to get a confirmation from the user",
+      "roles": [],
+      "changeSet": true
+    },
+    {
+      "command": "zae-tunnel-cdk-update --require-approval never",
+      "terminal": false,
+      "status": 0,
+      "asked": [],
+      "refused": null,
+      "roles": ["role1"],
+      "changeSet": false
+    },
+    {
+      "command": "zae-tunnel-cdk-update",
+      "terminal": false,
+      "status": 1,
+      "asked": [],
+      "refused": "Stack includes security-sensitive updates, but terminal (TTY) is not attached so we are unable to get a confirmation from the user",
+      "roles": ["role1"],
+      "changeSet": false
+    },
+    {
+      "command": "zae-tunnel-cdk-update",
+      "terminal": true,
+      "status": 0,
+      "asked": [
+        "Stack includes security-sensitive updates and \"--require-approval\" is set to 'broadening'.\nDo you wish to deploy these changes? (y/n)",
+        "Stack includes security-sensitive updates and \"--require-approval\" is set to 'broadening'.\nDo you wish to deploy these changes? (y/n)"
+      ],
+      "refused": null,
+      "roles": ["role1", "role2"],
+      "changeSet": false
+    }
+  ]
+}

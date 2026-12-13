@@ -415,6 +415,61 @@ test("an update that keeps the issuer's API applies the change set it read", (t)
   }
 });
 
+/** The approval policy a call of CDK's command line was given, each time it was given one. */
+const policies = (call) =>
+  call.flatMap((arg, at) => {
+    if (arg === "--require-approval") return [call[at + 1]];
+    return arg.startsWith("--require-approval=")
+      ? [arg.slice("--require-approval=".length)]
+      : [];
+  });
+
+// Ticket #406: CDK's command line asks to approve a change to IAM at each of the two steps,
+// so the policy the operator gave holds for both.
+test("the approval policy the operator gave is the execute step's too, in either form of the option", (t) => {
+  for (const [args, policy] of [
+    [["--require-approval", "never"], "never"],
+    [["--require-approval=any-change"], "any-change"],
+  ]) {
+    const ran = update(t, {
+      changeSet: recorded("keeps"),
+      args: ["-c", "team=tunnel-people", ...args, "--profile", "operator"],
+    });
+
+    assert.equal(ran.status, 0, ran.stderr);
+    const [prepared, ...rest] = ran.calls.filter(([c]) => c === "cdk");
+    assert.deepEqual(policies(prepared), [policy]);
+    assert.equal(rest.length, 1);
+    assert.ok(executes(rest[0]), JSON.stringify(rest));
+    assert.deepEqual(policies(rest[0]), [policy]);
+  }
+});
+
+// The policy is for CDK's question alone: what this command stops, it stops under any.
+test("an update that would replace the issuer's API is stopped though the operator gave the policy never", (t) => {
+  const ran = update(t, {
+    changeSet: recorded("replaces"),
+    args: ["--require-approval", "never"],
+  });
+
+  assert.equal(ran.status, 1, ran.stderr);
+  assert.deepEqual(ran.calls.filter(executes), []);
+  assert.match(ran.stderr, /Nothing was applied/);
+});
+
+// Ticket #406: with no policy of the operator's, CDK's own holds at both steps.
+test("the execute step is given no approval policy where the operator gave none", (t) => {
+  const ran = update(t, {
+    changeSet: recorded("keeps"),
+    args: ["-c", "team=tunnel-people", "--profile", "operator"],
+  });
+
+  assert.equal(ran.status, 0, ran.stderr);
+  const deploys = ran.calls.filter(([c]) => c === "cdk");
+  assert.equal(deploys.filter(executes).length, 1);
+  assert.deepEqual(deploys.map(policies), [[], []]);
+});
+
 // A construct whose API is given another id removes the one there and adds another, and
 // CloudFormation says `Conditional` where it cannot tell before it applies the change.
 // No recording holds `Conditional`: AWS's reference for ResourceChange gives it for a
