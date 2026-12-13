@@ -1,7 +1,8 @@
 // The recorder of CDK's approvals, test/recorded/record-approval.mjs, and the update command
 // it runs, with stand-ins for CDK's command line and AWS's: it writes a recording only when
-// each case went as it expects, and deletes its stack either way (#406). The recorder's
-// terminal is util-linux's `script`, so this runs on Linux.
+// each case went as it expects, and deletes its stack either way (#406). CDK's stand-in
+// says what CDK said on the live run, recorded in test/recorded/approval.json. The
+// recorder's terminal is util-linux's `script`, so this runs on Linux.
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
 import {
@@ -16,6 +17,12 @@ import { join } from "node:path";
 import { test } from "node:test";
 
 const RECORD = join(import.meta.dirname, "recorded", "record-approval.mjs");
+const RECORDED = JSON.parse(
+  readFileSync(join(import.meta.dirname, "recorded", "approval.json"), "utf8"),
+);
+// CDK's words where it asks, and where it has no terminal to ask on.
+const QUESTION = RECORDED.cases.flatMap(({ asked }) => asked)[0];
+const REFUSAL = RECORDED.cases.find(({ refused }) => refused).refused;
 
 // CDK's command line and AWS's, on one stack kept in a file. `cdk` asks for approval of a
 // change set at each of the two steps, unless the policy is `never`, and refuses where it
@@ -51,14 +58,13 @@ if (command === "cdk") {
     }));
   }
   if (state.asks.includes(step) && option("--require-approval") !== "never") {
-    const asks = "Stack includes security-sensitive updates";
     if (!process.stdout.isTTY) {
-      console.error(asks + ", but terminal (TTY) is not attached so we are unable to get a confirmation from the user");
+      console.error(state.refusal);
       if (step === "prepare-change-set") state.changeSet = null;
       save();
       process.exit(1);
     }
-    process.stdout.write(asks + ".\\nDo you wish to deploy these changes? (y/n) ");
+    process.stdout.write(state.question + " ");
     const answer = Buffer.alloc(16);
     readSync(0, answer);
     if (!answer.toString().startsWith("y")) process.exit(1);
@@ -100,7 +106,15 @@ function record(
   const state = join(folder, "state.json");
   writeFileSync(
     state,
-    JSON.stringify({ asks, fails, roles: 0, changeSet: null, calls: [] }),
+    JSON.stringify({
+      asks,
+      fails,
+      question: QUESTION,
+      refusal: REFUSAL,
+      roles: 0,
+      changeSet: null,
+      calls: [],
+    }),
   );
   const out = join(folder, "approval.json");
   const ran = spawnSync(
@@ -140,21 +154,8 @@ test(
     assert.ok(deleted(ran));
     const { cdk, cases } = JSON.parse(readFileSync(ran.out, "utf8"));
     assert.equal(cdk, "0.0.0");
-    assert.deepEqual(
-      cases.map(({ terminal, status, asked, refused, roles }) => [
-        terminal,
-        status,
-        asked.length,
-        refused !== null,
-        roles,
-      ]),
-      [
-        [false, 1, 0, true, []],
-        [false, 0, 0, false, ["role1"]],
-        [false, 1, 0, true, ["role1"]],
-        [true, 0, 2, false, ["role1", "role2"]],
-      ],
-    );
+    // Given CDK's answers of the live run, the update command goes as it went there.
+    assert.deepEqual(cases, RECORDED.cases);
     // The profile names an account, so the recording does not hold it.
     assert.doesNotMatch(readFileSync(ran.out, "utf8"), /recorder/);
   },

@@ -209,6 +209,8 @@ CDK's command line may ask you to approve a change to IAM. The command runs it t
 - **With no terminal,** as in CI, and no policy given, CDK cannot ask, so it stops at the first step, with nothing applied.
 - **With no terminal and `--require-approval never`,** it asks nothing and the change is applied. Read what the update changes in IAM first, with `npx cdk diff`.
 
+A stop at the second step applies nothing either, but there CDK leaves the change set, `zae-tunnel-update`, on the stack. The next update replaces it.
+
 `--require-approval never` turns off CDK's question alone: the command still stops an update that would replace or remove an issuer's API or a broker's.
 
 The table, the signing key and the user pool are kept, so tunnels, people and sign-ins stay, and the broker's Lambda is replaced with the one in the package. An issuer keeps its API, its table and its keys, so its URL, its owners and their tunnels stay, and its Lambda is replaced with the one in the package.

@@ -16,7 +16,7 @@ None of them shows what executing a change set does. [Approvals](#approvals) is 
 
 ## Recording again
 
-It writes to AWS, so it is the owner's step, in an account where nothing else is called `zae-tunnel-record-change-sets`. Build the package, sign in, and run it from the package's folder; it writes `change-sets.json` over the old one, and deletes its stack whether it succeeds or fails:
+It writes to AWS, so it is the owner's step, in an account where nothing else is called `zae-tunnel-record-change-sets`. Build the package, sign in, and run it from the package's folder; it writes `change-sets.json` over the old one, and deletes its stack whether it succeeds or fails, unless it is interrupted:
 
 ```bash
 pnpm --filter @zeroae/zae-tunnel-cdk build
@@ -30,7 +30,7 @@ It stops with nothing written where a change set did not come back as its case e
 
 When CDK's command line asks to approve a change that broadens IAM, at the two steps that `zae-tunnel-cdk-update` runs it for: `cdk deploy --method=prepare-change-set`, which makes the change set, and `cdk deploy --method=execute-change-set`, which applies it.
 
-`approval.json` is of a live run on 2026-12-13, from 00:21Z to 00:24Z, with CDK's command line 2.1149.0, in `us-east-1`, on a stack of its own, `zae-tunnel-record-approval`, made for the run and deleted after it (#406). The stack (`approval-app.mjs`) held a handle that does nothing, and each change added an IAM role with no policy. It used no asset and nothing of CDK's bootstrap stack. Each case holds the exit status, each question asked, the line CDK stopped with, and what stood after it, the stack's roles and whether the change set was there still:
+`approval.json` is of a live run on 2026-12-13, from 00:21Z to 00:24Z, with CDK's command line 2.1149.0, in `us-east-1`, on a stack of its own, `zae-tunnel-record-approval`, made for the run and deleted after it (#406). The stack (`approval-app.mjs`) held a handle that does nothing, and each change added an IAM role with no policy. It used no asset and nothing of CDK's bootstrap stack. Each case holds the exit status, each question asked, the line CDK stopped with, and what stood after it, the stack's roles and whether the change set was there still. `test/record-approval.test.mjs` replays CDK's words to the update command, and expects what the run recorded:
 
 | What ran, in order                                                                             | Terminal | What CDK did                                                                   |
 | ---------------------------------------------------------------------------------------------- | -------- | ------------------------------------------------------------------------------ |
@@ -49,4 +49,4 @@ cd packages/zae-tunnel-cdk
 PATH="$PWD/../../infra/node_modules/.bin:$PATH" node test/recorded/record-approval.mjs --profile <profile>
 ```
 
-It stops with nothing written where a case did not go as it expects, and deletes its stack whether it succeeds or fails. Then run `pnpm format`, change the date and the version here, and run `pnpm --filter @zeroae/zae-tunnel-cdk test`.
+It stops with nothing written where a case did not go as it expects, and deletes its stack, with its roles, whether it succeeds or fails. Where it is interrupted it deletes nothing, so delete the stack yourself: `aws cloudformation delete-stack --stack-name zae-tunnel-record-approval --region us-east-1 --profile <profile>`. Then run `pnpm format`, change the date and the version here, and run `pnpm --filter @zeroae/zae-tunnel-cdk test`.

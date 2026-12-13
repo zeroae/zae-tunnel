@@ -7,7 +7,7 @@
 // the stack, with its roles, again. Run it from the package's folder, built, on Linux, with
 // CDK's command line, `cdk`, on the PATH:
 //
-//   node test/recorded/record-approval.mjs --profile <profile> [--stack <name>] [--out <file>]
+//   node test/recorded/record-approval.mjs --profile <profile> [--out <file>]
 //
 // A case that did not go as it expects stops it, with nothing written. A terminal is
 // util-linux's `script`, and each question on it is answered `y`.
@@ -24,7 +24,6 @@ import {
 const { values } = parseArgs({
   options: {
     profile: { type: "string" },
-    stack: { type: "string", default: "zae-tunnel-record-approval" },
     out: {
       type: "string",
       default: join(import.meta.dirname, "approval.json"),
@@ -33,11 +32,12 @@ const { values } = parseArgs({
 });
 if (!values.profile) {
   console.error(
-    "usage: record-approval.mjs --profile <profile> [--stack <name>] [--out <file>]",
+    "usage: record-approval.mjs --profile <profile> [--out <file>]",
   );
   process.exit(2);
 }
-const { profile, stack, out } = values;
+const { profile, out } = values;
+const stack = "zae-tunnel-record-approval";
 const region = "us-east-1";
 const UPDATE = join(import.meta.dirname, "..", "..", "bin", "update.mjs");
 const APP = join(import.meta.dirname, "approval-app.mjs");
@@ -48,13 +48,9 @@ function aws(...args) {
   const ran = spawnSync(
     "aws",
     [
-      "cloudformation",
-      ...args,
-      "--stack-name",
-      stack,
-      "--region",
-      region,
-    ].concat("--profile", profile, "--output", "json"),
+      ...["cloudformation", ...args, "--stack-name", stack],
+      ...["--region", region, "--profile", profile, "--output", "json"],
+    ],
     { encoding: "utf8", stdio: ["ignore", "pipe", "inherit"] },
   );
   if (ran.status !== 0) throw new Error(`aws cloudformation ${args[0]} failed`);
@@ -99,12 +95,19 @@ function run(terminal, command, ...args) {
 }
 
 /** The options of CDK's that deploy the app with so many roles. */
-const app = (roles) => [
+const deployOptions = (roles) => [
   ...["--app", `${process.execPath} ${APP}`, "-c", `stack=${stack}`],
   ...["-c", `roles=${roles}`, "--profile", profile],
 ];
 const update = (terminal, roles, ...options) =>
-  run(terminal, process.execPath, UPDATE, stack, ...app(roles), ...options);
+  run(
+    terminal,
+    process.execPath,
+    UPDATE,
+    stack,
+    ...deployOptions(roles),
+    ...options,
+  );
 
 /** What stands after a case: the stack's roles, and whether the change set is there still. */
 const standing = () => ({
@@ -129,14 +132,20 @@ const cases = [
     command:
       "cdk deploy --method=prepare-change-set --require-approval never, then cdk deploy --method=execute-change-set",
     terminal: false,
-    run: async () => {
+    outcome: async () => {
       const deploy = ["deploy", stack, "--exclusively"];
       const named = ["--change-set-name", CHANGE_SET];
       const prepared = await run(
         false,
         "cdk",
         ...[...deploy, "--method=prepare-change-set", ...named],
-        ...[...app(1), "--require-approval", "never", "--output", assembly],
+        ...[
+          ...deployOptions(1),
+          "--require-approval",
+          "never",
+          "--output",
+          assembly,
+        ],
       );
       if (prepared.status !== 0) throw new Error("no change set was prepared");
       return run(
@@ -151,19 +160,19 @@ const cases = [
   {
     command: "zae-tunnel-cdk-update --require-approval never",
     terminal: false,
-    run: () => update(false, 1, "--require-approval", "never"),
+    outcome: () => update(false, 1, "--require-approval", "never"),
     expected: { asked: 0, refused: false, roles: ["role1"], changeSet: false },
   },
   {
     command: "zae-tunnel-cdk-update",
     terminal: false,
-    run: () => update(false, 2),
+    outcome: () => update(false, 2),
     expected: { asked: 0, refused: true, roles: ["role1"], changeSet: false },
   },
   {
     command: "zae-tunnel-cdk-update",
     terminal: true,
-    run: () => update(true, 2),
+    outcome: () => update(true, 2),
     expected: {
       asked: 2,
       refused: false,
@@ -194,10 +203,10 @@ try {
 }
 try {
   aws("wait", "stack-create-complete");
-  for (const { command, terminal, run: ran, expected } of cases) {
+  for (const { command, terminal, outcome, expected } of cases) {
     console.log(`\n== ${command}, ${terminal ? "a" : "no"} terminal`);
-    const outcome = { ...(await ran()), ...standing() };
-    const { status, asked, refused, roles, changeSet } = outcome;
+    const result = { ...(await outcome()), ...standing() };
+    const { status, asked, refused, roles, changeSet } = result;
     const went = {
       asked: asked.length,
       refused: status !== 0 && refused !== null,
@@ -206,10 +215,10 @@ try {
     };
     if ((status !== 0) !== went.refused || !isDeepStrictEqual(went, expected)) {
       throw new Error(
-        `${command} did not go as expected: ${JSON.stringify(outcome)}`,
+        `${command} did not go as expected: ${JSON.stringify(result)}`,
       );
     }
-    recorded.push({ command, terminal, ...outcome });
+    recorded.push({ command, terminal, ...result });
   }
 } catch (error) {
   failed = error;
