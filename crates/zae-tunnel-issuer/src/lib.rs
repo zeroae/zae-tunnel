@@ -379,7 +379,7 @@ impl Issuer {
                 // RFC 6749 section 3.2: no parameter more than once. The library takes the
                 // first of a repeated one, where the checks below would read none, and a
                 // renewal or a code exchange would go on without GitHub being asked
-                // (tests/renewal.rs).
+                // (tests/renewal.rs, tests/exchange.rs).
                 let form: Vec<_> = form_urlencoded::parse(request.body()).collect();
                 let mut names: Vec<_> = form.iter().map(|(name, _)| name).collect();
                 names.sort();

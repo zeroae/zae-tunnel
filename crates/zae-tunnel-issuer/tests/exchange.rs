@@ -19,8 +19,8 @@ use aws_smithy_runtime_api::{
 use aws_smithy_types::body::SdkBody;
 use reqwest::StatusCode;
 use world::{
-    ALICE, BROKER, CLIENT, Running, TEAM,
-    browser::{Browser, authorization, exchange, parameter, renew, verified},
+    ALICE, BROKER, CLIENT, REDIRECT, Running, TEAM,
+    browser::{Browser, VERIFIER, authorization, exchange, parameter, renew, verified},
     github::Answering,
 };
 
@@ -147,11 +147,13 @@ async fn a_code_exchanged_twice_revokes_the_sign_in_it_gave() {
 }
 
 /// What DynamoDB answers to a read of a code, in place of the emulator.
-#[derive(Clone, Copy, Debug)]
+#[derive(Clone, Debug)]
 enum CodeRead {
     /// Nothing there, as while another exchange holds the code.
     Nothing,
     Fails,
+    /// A record as it was before, or as it never was.
+    Stale(String),
 }
 
 #[derive(Clone, Debug)]
@@ -174,7 +176,7 @@ impl HttpClient for CodesAnswered {
     ) -> SharedHttpConnector {
         SharedHttpConnector::new(Connector {
             emulator: self.emulator.http_connector(settings, components),
-            read: self.read,
+            read: self.read.clone(),
         })
     }
 }
@@ -186,9 +188,13 @@ impl HttpConnector for Connector {
         if !(reads && String::from_utf8_lossy(body).contains("\"code#")) {
             return self.emulator.call(request);
         }
-        let (status, body) = match self.read {
-            CodeRead::Nothing => (200, "{}"),
-            CodeRead::Fails => (400, r#"{"__type":"ValidationException"}"#),
+        let (status, body) = match &self.read {
+            CodeRead::Nothing => (200, "{}".to_owned()),
+            CodeRead::Fails => (400, r#"{"__type":"ValidationException"}"#.to_owned()),
+            CodeRead::Stale(data) => {
+                let item = serde_json::json!({"Item": {"data": {"S": data}}});
+                (200, item.to_string())
+            }
         };
         let status = Answered::try_from(status).expect("a status");
         HttpConnectorFuture::ready(Ok(HttpResponse::new(status, SdkBody::from(body))))
@@ -235,4 +241,88 @@ async fn an_exchange_whose_code_cannot_be_read_gives_no_token() {
     assert_eq!(status, StatusCode::SERVICE_UNAVAILABLE);
     assert_eq!(refused["error"], "temporarily_unavailable");
     assert!(refused.get("access_token").is_none(), "{refused}");
+}
+
+/// The record of the one code in the issuer's table, as its item holds it.
+async fn code_record(issuer: &Running) -> String {
+    let items = issuer.dynamodb.scan().table_name(&issuer.table);
+    let items = items.send().await.unwrap();
+    let mut codes = items.items().iter().filter(|item| {
+        let key = item["pk"].as_s().unwrap();
+        key.starts_with("code#")
+    });
+    codes.next().expect("a code")["data"]
+        .as_s()
+        .unwrap()
+        .clone()
+}
+
+/// The check asks GitHub between its read of a code and the refusal, and another exchange
+/// of the code may be answered meanwhile. Its record is how a replay of the code is known,
+/// and the refusal leaves it.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_refusal_leaves_the_record_of_a_code_exchanged_meanwhile() {
+    let mut issuer = Running::with_github().await;
+    let code = code_for(&issuer, ALICE).await;
+    let before = code_record(&issuer).await;
+    let (status, tokens) = exchange(&issuer, &code).await;
+    assert_eq!(status, StatusCode::OK, "{tokens}");
+    on_the_team(&issuer, ALICE, false);
+    let config = issuer.emulator.config.clone();
+    reading_codes(&mut issuer, CodeRead::Stale(before)).await;
+    let (status, refused) = exchange(&issuer, &code).await;
+    println!("refused on what was read before: {status} {refused}");
+    assert_eq!(refused["error"], "invalid_grant");
+
+    issuer.emulator.config = config;
+    issuer.configure(|_| ()).await;
+    on_the_team(&issuer, ALICE, true);
+    let (status, refused) = exchange(&issuer, &code).await;
+    println!("the code again: {status} {refused}");
+    assert_eq!(refused["error"], "invalid_grant");
+    let (status, refused) = renew(&issuer, tokens["refresh_token"].as_str().unwrap()).await;
+    println!("the refresh token it gave: {status} {refused}");
+    assert_eq!(status, StatusCode::BAD_REQUEST);
+    assert_eq!(refused["error"], "invalid_grant");
+}
+
+/// The table may still hold a code that has expired, and nobody is asked about it.
+#[tokio::test(flavor = "multi_thread")]
+async fn an_expired_code_is_refused_without_github_being_asked() {
+    let mut issuer = Running::with_github().await;
+    let code = code_for(&issuer, ALICE).await;
+    let mut record: serde_json::Value = serde_json::from_str(&code_record(&issuer).await).unwrap();
+    record["expires_at"] = serde_json::json!({"secs_since_epoch": 1, "nanos_since_epoch": 0});
+    reading_codes(&mut issuer, CodeRead::Stale(record.to_string())).await;
+    issuer.github().answering(Answering::Unavailable);
+    let (status, refused) = exchange(&issuer, &code).await;
+    println!("an expired code: {status} {refused}");
+    assert_eq!(status, StatusCode::BAD_REQUEST);
+    assert_eq!(refused["error"], "invalid_grant");
+}
+
+/// Sent twice, a parameter reads as absent to the check, while the library takes the first.
+#[tokio::test(flavor = "multi_thread")]
+async fn an_exchange_that_names_a_parameter_twice_is_refused_and_a_removed_person_gets_nothing() {
+    let issuer = Running::with_github().await;
+    let code = code_for(&issuer, ALICE).await;
+    on_the_team(&issuer, ALICE, false);
+    let once = [
+        ("grant_type", "authorization_code"),
+        ("code", code.as_str()),
+        ("redirect_uri", REDIRECT),
+        ("client_id", CLIENT),
+        ("code_verifier", VERIFIER),
+    ];
+    for again in [once[0], once[1]] {
+        let mut form = once.to_vec();
+        form.push(again);
+        let answer = issuer.post("/token", &form).await;
+        let status = answer.status();
+        let body: serde_json::Value = answer.json().await.unwrap();
+        println!("{} twice: {status} {body}", again.0);
+        assert_eq!(status, StatusCode::BAD_REQUEST, "{}", again.0);
+        assert_eq!(body["error"], "invalid_request", "{}", again.0);
+        assert!(body.get("access_token").is_none(), "{}", again.0);
+    }
 }

@@ -3,9 +3,10 @@
 //! (spec #360, decision 9). A person can be taken off the team after the issuer gave the
 //! code and before the client exchanges it.
 
+use std::time::SystemTime;
+
 use http::StatusCode;
 use lambda_http::{Body, Response};
-use oauth_as::store::Storage;
 use url::form_urlencoded;
 
 use crate::{
@@ -34,10 +35,11 @@ impl Issuer {
         let code = one(&form, "code")?;
         let record = match self.store.authorization_code(&code).await {
             Ok(Some(record)) => record,
-            // Refused here, not passed on. The library (oauth-as 1.2.0) takes a code to
-            // check it and puts back one whose exchange it refuses: a code that another
-            // exchange holds at this moment can be there again when the library takes it,
-            // and would be exchanged with nobody asked (tests/exchange.rs).
+            // Refused here, not passed on. The library takes a code to check it and puts
+            // back one whose exchange it refuses (`authorization_code_token` in oauth-as
+            // 1.2.0's src/server.rs): a code that another exchange holds at this moment
+            // can be there again when the library takes it, and would be exchanged with
+            // nobody asked. The refusal is held by tests/exchange.rs.
             Ok(None) => return Some(invalid_grant()),
             Err(error) => {
                 tracing::error!(%error, "an authorization code could not be read");
@@ -49,6 +51,11 @@ impl Issuer {
         if record.state.minted().is_some() {
             return None;
         }
+        // The table may hold a code a while after it expired (store.rs): nobody is asked
+        // about one.
+        if SystemTime::now() >= record.expires_at {
+            return Some(invalid_grant());
+        }
         let resource = record.resource.join(" ");
         let subject = record.subject.as_str();
         match self.admitted_now(subject, &record.resource).await {
@@ -58,7 +65,7 @@ impl Issuer {
             }
             Ok(Err(why)) => {
                 tracing::info!(resource, subject, why, "refused at a code exchange");
-                if let Err(error) = self.store.take_authorization_code(&code).await {
+                if let Err(error) = self.store.spend_authorization_code(&code).await {
                     tracing::error!(%error, "an authorization code could not be spent");
                     return Some(unavailable("the sign-in could not be ended; try again"));
                 }

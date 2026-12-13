@@ -249,6 +249,29 @@ impl Store {
         self.get(format!("code#{}", digest(code))).await
     }
 
+    /// Spends an authorization code that has not been exchanged. The record of one that
+    /// has been stays: it is how a replay of the code is known.
+    pub(crate) async fn spend_authorization_code(&self, code: &str) -> Result<(), StorageError> {
+        let deleted = self.dynamodb.delete_item().table_name(&self.table);
+        let deleted = deleted.set_key(Some(self.key(format!("code#{}", digest(code)))));
+        let deleted = deleted.condition_expression("#state = :issued");
+        let deleted = deleted.expression_attribute_names("#state", "state");
+        let issued = text(json(&AuthorizationCodeState::Issued)?);
+        let deleted = deleted.expression_attribute_values(":issued", issued);
+        match deleted.send().await {
+            Ok(_) => Ok(()),
+            Err(SdkError::ServiceError(error))
+                if matches!(
+                    error.err(),
+                    DeleteItemError::ConditionalCheckFailedException(_)
+                ) =>
+            {
+                Ok(())
+            }
+            Err(error) => Err(failed(error)),
+        }
+    }
+
     /// The check that refuses a write a revocation covers: no barrier for its family. A
     /// family's id is never used again, so any barrier refuses it. There is no barrier for
     /// a client, since no client is ever deleted (`delete_client`).
