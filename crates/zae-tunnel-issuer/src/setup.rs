@@ -63,11 +63,15 @@ const STATE: &str = "setup-state";
 const COOKIE: &str = "zae_tunnel_setup";
 
 /// How long a browser has from its link, which is as long as GitHub gives the whole of
-/// the manifest flow.
+/// the manifest flow (ADR 0014, decision 2).
 const PATIENCE: Duration = Duration::from_hours(1);
 /// How long what became of a registration is kept, which is what stops another being
 /// offered unasked: as long as the deployment may be.
-const REMEMBERED: Duration = Duration::from_hours(3650 * 24);
+pub const REMEMBERED: Duration = Duration::from_hours(3650 * 24);
+/// How long the writes of the App's credentials may take, more than the Lambda's own
+/// limit (packages/zae-tunnel-cdk/src/issuer.ts): past it, whatever was writing has
+/// stopped.
+pub const WRITING: Duration = Duration::from_secs(30);
 /// How long GitHub has to answer.
 const ANSWER: Duration = Duration::from_secs(10);
 
@@ -126,8 +130,7 @@ enum Status {
 struct Registration {
     status: Status,
     key: String,
-    parameter: String,
-    /// The digest of the cookie of the browser the form is in.
+    /// The digest of the cookie of the browser the form is in, or came back to.
     #[serde(skip_serializing_if = "Option::is_none")]
     browser: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -137,7 +140,12 @@ struct Registration {
     #[serde(skip_serializing_if = "Option::is_none")]
     slug: Option<String>,
     secret_stored: bool,
+    /// The key is in KMS and is known to sign as the App.
     key_imported: bool,
+    /// Set while the credentials are being written: the second by which the program that
+    /// writes them has stopped.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    writing_until: Option<u64>,
     #[serde(skip_serializing_if = "Option::is_none")]
     installation_id: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -267,6 +275,11 @@ fn same_login(login: &Value, organization: &str) -> bool {
         .is_some_and(|login| login.eq_ignore_ascii_case(organization))
 }
 
+fn seconds() -> u64 {
+    let now = SystemTime::now().duration_since(UNIX_EPOCH);
+    now.unwrap_or_default().as_secs()
+}
+
 /// The App, where what GitHub says of it is what was asked for, and why not where not. No
 /// answer of GitHub's gives an App's callback URLs, so that one is not here: it is the
 /// manifest's, and GitHub's page lets the operator change nothing of it but the name.
@@ -365,7 +378,7 @@ impl Registering {
     }
 
     /// Why the App's two places cannot take a new App's credentials, if they cannot.
-    async fn taken(&self) -> Result<Option<String>, String> {
+    async fn why_not_free(&self) -> Result<Option<String>, String> {
         let read = self.ssm.get_parameter().name(&self.setup.parameter);
         match read.send().await {
             Ok(_) => {
@@ -467,8 +480,7 @@ impl Registering {
     /// The id of the App's installation on the organisation, as GitHub says it, asked as
     /// the App: `None` where there is none yet.
     async fn installation(&self, app_id: &str) -> Result<Option<String>, String> {
-        let now = SystemTime::now().duration_since(UNIX_EPOCH);
-        let seconds = now.unwrap_or_default().as_secs();
+        let seconds = seconds();
         let claims = json!({"iss": app_id, "iat": seconds - 60, "exp": seconds + 540});
         let key = Key::new(self.kms.clone(), &self.setup.key);
         let proof = key.jwt(&claims).await;
@@ -537,31 +549,50 @@ impl Issuer {
         let Some(opened) = opened else {
             return gone();
         };
-        match registration {
-            Some(registration)
-                if matches!(registration.status, Status::Incomplete | Status::Registered) =>
-            {
-                let installed = asked.iter().any(|(name, _)| name == "installed");
-                self.registered(registering, registration, installed).await
-            }
-            Some(registration) if !opened.again && registration.browser != Some(digest(cookie)) => {
-                let why = registration.problem.unwrap_or_default();
-                told(
-                    StatusCode::CONFLICT,
-                    "A GitHub App may exist already",
-                    &format!(
-                        "A registration began before, and GitHub may have made its App. {why} Run the setup wizard, which asks before another App is registered."
-                    ),
-                )
-            }
-            _ => self.form(registering, cookie).await,
+        let Some(registration) = registration else {
+            return self.form(registering, cookie, false).await;
+        };
+        if registration
+            .writing_until
+            .is_some_and(|until| until > seconds())
+        {
+            return told(
+                StatusCode::OK,
+                "The GitHub App is registered",
+                "Its credentials are being stored. Reload this page in a moment.",
+            );
+        }
+        if matches!(registration.status, Status::Incomplete | Status::Registered) {
+            let installed = asked.iter().any(|(name, _)| name == "installed");
+            return self.registered(registering, registration, installed).await;
+        }
+        let this = registration.browser == Some(digest(cookie));
+        let problem = registration.problem.unwrap_or_default();
+        match registration.status {
+            // Shown before, and GitHub may have made its App from it: said, so that
+            // another is the operator's choice.
+            Status::Opened if this => self.form(registering, cookie, true).await,
+            // This browser's own return: what became of it, whatever its link asked.
+            Status::Lost | Status::Refused if this => told(
+                StatusCode::CONFLICT,
+                "The registration did not finish",
+                &format!("{problem} Run the setup wizard again, which asks what to do."),
+            ),
+            _ if opened.again => self.form(registering, cookie, false).await,
+            _ => told(
+                StatusCode::CONFLICT,
+                "A GitHub App may exist already",
+                &format!(
+                    "A registration began before, and GitHub may have made its App. {problem} Run the setup wizard, which asks before another App is registered."
+                ),
+            ),
         }
     }
 
     /// The form that sends the manifest to GitHub.
-    async fn form(&self, registering: &Registering, cookie: &str) -> Response<Body> {
+    async fn form(&self, registering: &Registering, cookie: &str, again: bool) -> Response<Body> {
         let setup = &registering.setup;
-        match registering.taken().await {
+        match registering.why_not_free().await {
             Ok(None) => {}
             Ok(Some(why)) => return told(StatusCode::CONFLICT, "Setup cannot go on", &why),
             Err(error) => {
@@ -576,13 +607,13 @@ impl Issuer {
         let registration = Registration {
             status: Status::Opened,
             key: setup.key.clone(),
-            parameter: setup.parameter.clone(),
             browser: Some(digest(cookie)),
             app_id: None,
             client_id: None,
             slug: None,
             secret_stored: false,
             key_imported: false,
+            writing_until: None,
             installation_id: None,
             problem: None,
         };
@@ -593,7 +624,7 @@ impl Issuer {
         }
         let callback = format!("{}{}", self.address, sign_in::CALLBACK);
         let organization = &setup.organization;
-        // GitHub takes 34 characters at most.
+        // The name's limit and the webhook's address are GitHub's (ADR 0014, decision 1).
         let name: String = format!("zae-tunnel-{organization}")
             .chars()
             .take(34)
@@ -604,7 +635,7 @@ impl Issuer {
             "description": "Signs people in to a zae-tunnel issuer.",
             "redirect_url": format!("{}{CALLBACK}", self.address),
             "callback_urls": [callback],
-            // Off. GitHub asks for an address all the same, and sends nothing to it.
+            // Off, so nothing is sent to it.
             "hook_attributes": {"url": format!("{}/github/webhook", self.address), "active": false},
             "public": false,
             "default_permissions": {"members": "read"},
@@ -617,8 +648,15 @@ impl Issuer {
             .pop_if_empty()
             .extend(["organizations", organization, "settings", "apps", "new"]);
         action.query_pairs_mut().append_pair("state", &state);
+        let warned = if again {
+            paragraph(
+                "If you chose Create GitHub App before, GitHub may have made the App from this page. Do not make another: close this page and run the setup wizard, which asks about it.",
+            )
+        } else {
+            String::new()
+        };
         let body = format!(
-            "{}<ul>\n<li>Callback URL: {}, and no other</li>\n<li>Webhook: off</li>\n<li>Permissions: organisation Members, read-only, and no other</li>\n<li>Only {} can install it</li>\n</ul>\n<form method=\"post\" action=\"{}\">\n<input type=\"hidden\" name=\"manifest\" value=\"{}\">\n<button type=\"submit\">Continue to GitHub</button>\n</form>",
+            "{warned}{}<ul>\n<li>Callback URL: {}, and no other</li>\n<li>Webhook: off</li>\n<li>Permissions: organisation Members, read-only, and no other</li>\n<li>Only {} can install it</li>\n</ul>\n<form method=\"post\" action=\"{}\">\n<input type=\"hidden\" name=\"manifest\" value=\"{}\">\n<button type=\"submit\">Continue to GitHub</button>\n</form>",
             paragraph(&format!(
                 "This asks GitHub for a private App of the organisation {organization}. GitHub shows it to you first, and makes nothing until you choose Create GitHub App."
             )),
@@ -645,20 +683,15 @@ impl Issuer {
             return later();
         };
         let mut said = String::new();
-        if !registration.secret_stored {
-            said += &paragraph(
-                "Its client secret did not reach AWS. The setup wizard asks for a new one.",
-            );
-        }
-        if !registration.key_imported {
-            said += &paragraph(
-                "Its private key did not reach AWS. The setup wizard asks for a new one.",
-            );
-        }
         if installed && registration.installation_id.is_none() {
             match registering.installation(app_id).await {
                 Ok(Some(id)) => {
                     registration.installation_id = Some(id);
+                    // GitHub took a JWT the key signed, so the key is the App's.
+                    registration.key_imported = true;
+                    if registration.secret_stored {
+                        registration.status = Status::Registered;
+                    }
                     if self.remember(&registration).await.is_err() {
                         return later();
                     }
@@ -666,6 +699,16 @@ impl Issuer {
                 Ok(None) => said += &paragraph("The App is not installed yet."),
                 Err(why) => said += &paragraph(&why),
             }
+        }
+        if !registration.secret_stored {
+            said += &paragraph(
+                "At registration its client secret did not reach AWS. The setup wizard asks for a new one, if it has not already.",
+            );
+        }
+        if !registration.key_imported {
+            said += &paragraph(
+                "At registration AWS did not confirm that it holds the App's private key. Installing the App checks it, and where the key did not get there the setup wizard asks for a new one.",
+            );
         }
         if registration.installation_id.is_some() {
             said += &paragraph(
@@ -724,7 +767,7 @@ impl Issuer {
         };
         // The state is spent whatever comes of it, so that a return with no cookie or
         // another browser's cannot be tried again with the right one.
-        if cookie(cookies).map(digest) != Some(sent.cookie) {
+        if cookie(cookies).map(digest).as_ref() != Some(&sent.cookie) {
             tracing::warn!("a registration came back to a browser that did not begin it");
             return gone();
         }
@@ -749,7 +792,7 @@ impl Issuer {
             Err(()) => return later(),
         };
         let mut registration = Registration {
-            browser: None,
+            browser: Some(sent.cookie),
             ..registration
         };
         let app = match registering.exchange(code).await {
@@ -784,6 +827,7 @@ impl Issuer {
         registration.app_id = Some(made.id);
         registration.client_id = Some(made.client_id);
         registration.slug = Some(made.slug);
+        registration.writing_until = Some(seconds() + WRITING.as_secs());
         if self.remember(&registration).await.is_err() {
             return later();
         }
@@ -802,6 +846,7 @@ impl Issuer {
             Ok(()) => registration.key_imported = true,
             Err(why) => tracing::error!(why, "the App's private key was not imported"),
         }
+        registration.writing_until = None;
         if registration.secret_stored && registration.key_imported {
             registration.status = Status::Registered;
         }

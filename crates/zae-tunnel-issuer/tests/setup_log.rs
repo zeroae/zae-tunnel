@@ -11,7 +11,7 @@ use std::{
     sync::{Arc, Mutex},
 };
 
-use registering::{SECRET, World, back};
+use registering::{PARAMETER, SECRET, World, back};
 use serde_json::json;
 use tracing_subscriber::util::SubscriberInitExt;
 use zae_tunnel_issuer::setup;
@@ -29,8 +29,8 @@ impl io::Write for Logged {
     }
 }
 
-/// At whatever level, through a registration that stores both credentials, one whose
-/// writes fail and one GitHub does not hand over.
+/// At whatever level, through a registration that stores both credentials, one that
+/// stores neither and one GitHub does not hand over.
 #[tokio::test]
 async fn a_registration_logs_no_code_key_secret_or_link() {
     let logged = Logged::default();
@@ -49,6 +49,15 @@ async fn a_registration_logs_no_code_key_secret_or_link() {
         secrets.extend([token, cookie.clone(), state.clone()]);
         if failing {
             *world.hub.app.lock().unwrap() = json!({"pem": "-----BEGIN x, not a key"});
+            // A parameter that appears while the operator is at GitHub is not written over.
+            let ssm = aws_sdk_ssm::Client::new(&world.emulator.config);
+            ssm.put_parameter()
+                .name(PARAMETER)
+                .value("another-app-s-secret")
+                .r#type(aws_sdk_ssm::types::ParameterType::SecureString)
+                .send()
+                .await
+                .unwrap();
         }
         world.get(&back("the-code", &state), Some(&cookie)).await;
         secrets.push("the-code".to_owned());
@@ -73,6 +82,7 @@ async fn a_registration_logs_no_code_key_secret_or_link() {
     for said in [
         "a GitHub App was registered",
         "the App's private key was not imported",
+        "the App's client secret was not stored",
         "GitHub did not hand over the App",
     ] {
         assert!(logged.contains(said), "no line says {said}");

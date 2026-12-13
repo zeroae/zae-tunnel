@@ -5,11 +5,26 @@
 #![allow(dead_code)]
 
 use std::{
-    sync::{Arc, Mutex},
+    sync::{
+        Arc, Mutex,
+        atomic::{AtomicBool, Ordering},
+    },
     time::Duration,
 };
 
 use aws_sdk_kms::types::{KeySpec, KeyUsageType, OriginType};
+use aws_smithy_runtime_api::{
+    client::{
+        http::{
+            HttpClient, HttpConnector, HttpConnectorFuture, HttpConnectorSettings,
+            SharedHttpClient, SharedHttpConnector,
+        },
+        orchestrator::{HttpRequest, HttpResponse},
+        runtime_components::RuntimeComponents,
+    },
+    http::StatusCode as Answering,
+};
+use aws_smithy_types::body::SdkBody;
 use axum::{
     Router,
     extract::{Path, State},
@@ -93,6 +108,67 @@ async fn installed(State(hub): State<Hub>, headers: HeaderMap) -> (StatusCode, S
     }
 }
 
+/// What the issuer asks of AWS, watched on its way to the emulator: the registration's
+/// record as each credential is about to be written, and a signature KMS is made to refuse.
+#[derive(Clone, Default)]
+pub struct Watched {
+    pub at_writes: Arc<Mutex<Vec<Value>>>,
+    pub refuse_a_sign: Arc<AtomicBool>,
+}
+
+struct Watching<T> {
+    emulator: T,
+    watched: Watched,
+    store: Store,
+}
+
+impl<T> std::fmt::Debug for Watching<T> {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("Watching")
+    }
+}
+
+impl HttpClient for Watching<SharedHttpClient> {
+    fn http_connector(
+        &self,
+        settings: &HttpConnectorSettings,
+        components: &RuntimeComponents,
+    ) -> SharedHttpConnector {
+        SharedHttpConnector::new(Watching {
+            emulator: self.emulator.http_connector(settings, components),
+            watched: self.watched.clone(),
+            store: self.store.clone(),
+        })
+    }
+}
+
+impl HttpConnector for Watching<SharedHttpConnector> {
+    fn call(&self, request: HttpRequest) -> HttpConnectorFuture {
+        let target = request.headers().get("x-amz-target").unwrap_or_default();
+        if target == "TrentService.Sign" && self.watched.refuse_a_sign.swap(false, Ordering::SeqCst)
+        {
+            let status = Answering::try_from(400).expect("a status");
+            let body = SdkBody::from(r#"{"__type":"KMSInternalException"}"#);
+            return HttpConnectorFuture::ready(Ok(HttpResponse::new(status, body)));
+        }
+        let writes = ["AmazonSSM.PutParameter", "TrentService.ImportKeyMaterial"];
+        if !writes.contains(&target) {
+            return self.emulator.call(request);
+        }
+        let (emulator, watched) = (self.emulator.clone(), self.watched.clone());
+        let store = self.store.clone();
+        HttpConnectorFuture::new(async move {
+            let record = store.kept::<Value>(setup::RESULT, setup::APP).await;
+            watched
+                .at_writes
+                .lock()
+                .unwrap()
+                .push(record.unwrap().unwrap_or(Value::Null));
+            emulator.call(request).await
+        })
+    }
+}
+
 /// An issuer in setup mode, its table and its empty App key, and GitHub.
 pub struct World {
     pub emulator: Emulator,
@@ -102,6 +178,7 @@ pub struct World {
     pub key: String,
     pub private: PrivateKey,
     pub github: String,
+    pub watched: Watched,
 }
 
 /// What an issuer answered.
@@ -164,7 +241,14 @@ impl World {
             ..Settings::default()
         };
         change(&mut settings);
-        let issuer = Issuer::new(&emulator.config, settings).await.unwrap();
+        let watched = Watched::default();
+        let watching = Watching {
+            emulator: emulator.config.http_client().expect("a client"),
+            watched: watched.clone(),
+            store: Store::new(dynamodb.clone(), TABLE),
+        };
+        let config = emulator.config.to_builder().http_client(watching).build();
+        let issuer = Issuer::new(&config, settings).await.unwrap();
         World {
             store: Store::new(dynamodb, TABLE),
             emulator,
@@ -173,6 +257,7 @@ impl World {
             key,
             private,
             github,
+            watched,
         }
     }
 
@@ -266,13 +351,13 @@ impl World {
         self.hub.asked.lock().unwrap().codes.clone()
     }
 
-    /// Whether KMS signs as the App's key does.
     /// The lines of the App's private key, as its PEM holds them.
     pub fn pem_lines(&self) -> Vec<String> {
         let lines = self.hub.pem.lines().filter(|line| line.len() == 64);
         lines.map(str::to_owned).collect()
     }
 
+    /// Whether KMS signs as the App's key does.
     pub async fn signs_as_the_app(&self) -> bool {
         let kms = aws_sdk_kms::Client::new(&self.emulator.config);
         let message = b"a JWT's header and claims";
@@ -307,4 +392,11 @@ pub fn attribute(page: &str, name: &str) -> String {
 /// The callback GitHub sends a browser to.
 pub fn back(code: &str, state: &str) -> String {
     format!("{}?code={code}&state={state}", setup::CALLBACK)
+}
+
+/// As the issuer records the browser of a cookie.
+pub fn digest(secret: &str) -> String {
+    use base64::{Engine, engine::general_purpose::URL_SAFE_NO_PAD};
+    use sha2::Digest;
+    URL_SAFE_NO_PAD.encode(Sha256::digest(secret.as_bytes()))
 }

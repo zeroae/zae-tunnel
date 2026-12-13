@@ -475,14 +475,16 @@ read_setup() {
 }
 
 # setup_result: what the issuer recorded of the registration into this key, as JSON, or
-# nothing. A record of another key is of an issuer set up before.
+# nothing. A record of another key is of an issuer set up before. While the issuer may still
+# be writing the App's credentials, its status is "writing", and nothing is taken of it.
 setup_result() {
   local item
   item=$(aws dynamodb get-item --table-name "$SETUP_TABLE" --consistent-read \
     --key "{\"pk\":{\"S\":\"setup-result#$(digest app)\"}}" --output json) || return 2
   printf '%s' "$item" | jq -r --arg key "$SETUP_KEY" --argjson now "$(date +%s)" \
     '(.Item // empty) | select((.expires.N | tonumber) > $now) | .data.S | fromjson
-      | select(.key == $key) | tojson'
+      | select(.key == $key)
+      | if (.writingUntil // 0) > $now then .status = "writing" else . end | tojson'
 }
 
 # result_field FILTER: a part of RESULT, or nothing.
@@ -506,7 +508,7 @@ register_app() {
   local again=false status state
   if ! known ISSUER_FUNCTION; then
     ask ISSUER_FUNCTION "The issuer's function [Enter for $DEFAULT_ISSUER_FUNCTION]:"
-    write_env ISSUER_FUNCTION "${ISSUER_FUNCTION:-$DEFAULT_ISSUER_FUNCTION}"
+    ISSUER_FUNCTION="${ISSUER_FUNCTION:-$DEFAULT_ISSUER_FUNCTION}"
   fi
   if ! read_setup; then
     warn "The issuer does not register an App: its function has no registration's settings."
@@ -514,6 +516,8 @@ register_app() {
     say "or, for an App that exists, run this again and answer y. Nothing was changed."
     exit 1
   fi
+  # Kept once it has answered, so that a name mistyped is asked for again.
+  write_env ISSUER_FUNCTION "$ISSUER_FUNCTION"
   write_env APP_KEY_ARN "$SETUP_KEY"
   write_env CLIENT_SECRET_PARAMETER "$SETUP_PARAMETER"
 
@@ -524,6 +528,10 @@ register_app() {
       say "The issuer has registered an App already."
       take_result
       return
+      ;;
+    writing)
+      warn "The issuer is still storing the App's credentials. Run setup again in a minute."
+      exit 2
       ;;
     opened | lost | refused)
       warn "A registration began before, and GitHub may have made its App."
@@ -564,8 +572,14 @@ register_app() {
         say "Nothing was written to AWS. Run setup again: it asks before another App is registered."
         exit 2
         ;;
+      writing)
+        warn "The issuer is still storing the App's credentials."
+        continue
+        ;;
     esac
     warn "GitHub's answer has not reached the issuer yet."
+    say "If the page cannot go on, or its link no longer works, stop with Ctrl-C and run"
+    say "setup again."
   done
   take_result
 }
@@ -578,6 +592,9 @@ take_result() {
   write_env APP_SLUG "$(result_field .slug)"
   if [[ "$(result_field '.secretStored | tostring')" != true ]]; then
     write_env SECRET_MISSING yes
+  fi
+  if [[ "$(result_field '.keyImported | tostring')" != true ]]; then
+    write_env KEY_UNCHECKED yes
   fi
   installation=$(result_field .installationId)
   [[ -z "$installation" ]] || write_env INSTALLATION_ID "$installation"
@@ -606,6 +623,8 @@ install_app() {
     warn "No installation yet, by the issuer's record."
   done
   write_env INSTALLATION_ID "$id"
+  # The issuer asked GitHub as the App, so GitHub took what the key signed.
+  if known KEY_UNCHECKED; then write_env KEY_UNCHECKED ""; fi
 }
 
 ask_installation() {
@@ -704,12 +723,19 @@ fi
 
 stage "GitHub: the App's private key, into KMS"
 known APP_KEY_ARN || make_app_key APP_KEY_ARN
-if known APP_SLUG && [[ "$(key_state "$APP_KEY_ARN")" == PendingImport ]]; then
-  warn "The key GitHub made at registration did not reach KMS, and GitHub gives it once:"
-  say "generate another, then delete the first on the App's page, which nothing holds."
-  note "  $(app_settings)"
+if known APP_SLUG && known KEY_UNCHECKED && [[ "$(key_state "$APP_KEY_ARN")" == Enabled ]]; then
+  warn "The issuer put the App's key into KMS and could not check that KMS signs as the App."
+  say "Installing the App, next, checks it: GitHub answers only to the App's key."
+else
+  if known APP_SLUG && [[ "$(key_state "$APP_KEY_ARN")" == PendingImport ]]; then
+    warn "The key GitHub made at registration did not reach KMS, and GitHub gives it once:"
+    say "generate another, then delete the first on the App's page, which nothing holds."
+    note "  $(app_settings)"
+  fi
+  take_app_key APP_KEY_ARN
+  # Imported here, where the signature was checked.
+  if known KEY_UNCHECKED; then write_env KEY_UNCHECKED ""; fi
 fi
-take_app_key APP_KEY_ARN
 
 stage "GitHub: install the App on $ORGANIZATION"
 if known INSTALLATION_ID; then

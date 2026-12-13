@@ -170,12 +170,26 @@ function role(resources) {
     const { PolicyDocument, Roles } = resources[Ref].Properties;
     assert.equal(Roles, undefined);
     return PolicyDocument.Statement;
-  }).map(({ Effect, Resource, ...statement }) => {
+  }).map(({ Effect, Resource, Condition, ...statement }) => {
     assert.equal(Effect, "Allow");
     const resource = Array.isArray(Resource)
       ? Resource.map((each) => text(each, resources))
       : text(Resource, resources);
-    return { ...statement, Resource: resource };
+    const made = { ...statement, Resource: resource };
+    if (Condition) {
+      made.Condition = Object.fromEntries(
+        Object.entries(Condition).map(([operator, keys]) => [
+          operator,
+          Object.fromEntries(
+            Object.entries(keys).map(([key, value]) => [
+              key,
+              text(value, resources),
+            ]),
+          ),
+        ]),
+      );
+    }
+    return made;
   });
   return { trust, statements };
 }
@@ -669,6 +683,18 @@ test("with gitHubAppSetup and no App, the issuer registers it: the empty App key
       Resource: "{AWS::KMS::Key.Arn}",
     },
     { Action: ["ssm:GetParameter", "ssm:PutParameter"], Resource: parameter },
+    // What Systems Manager's guide says the write of a SecureString needs, held to
+    // that one parameter's, asked through Systems Manager.
+    {
+      Action: "kms:Encrypt",
+      Resource: "arn:{AWS::Partition}:kms:us-east-1:111122223333:key/*",
+      Condition: {
+        StringEquals: {
+          "kms:EncryptionContext:PARAMETER_ARN": parameter,
+          "kms:ViaService": "ssm.us-east-1.{AWS::URLSuffix}",
+        },
+      },
+    },
   ]);
   const told = variables(resources);
   assert.equal(told.ZAE_TUNNEL_ISSUER_SETUP_ORGANIZATION, "example");
@@ -709,7 +735,7 @@ test("the deploy that gives the issuer its App takes the registration away, gran
   );
   assert.doesNotMatch(
     JSON.stringify(role(configured).statements),
-    /ImportKeyMaterial|GetParametersForImport|PutParameter/,
+    /ImportKeyMaterial|GetParametersForImport|PutParameter|kms:Encrypt/,
   );
 
   const first = issuer({ props: { gitHubAppSetup: SETUP } }).resources;

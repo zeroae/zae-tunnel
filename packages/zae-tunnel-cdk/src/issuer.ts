@@ -497,7 +497,7 @@ export class Issuer extends Construct {
    * What the issuer does to register the App, for the deploy before it alone: it imports
    * the App's private key into the one key made for it and signs with it, and puts the
    * App's client secret into the one parameter, which it reads to refuse one that is
-   * there.
+   * there, and encrypts it for that parameter.
    */
   private registrationStatements(
     keyArn: string,
@@ -516,6 +516,25 @@ export class Issuer extends Construct {
       new iam.PolicyStatement({
         actions: ["ssm:GetParameter", "ssm:PutParameter"],
         resources: [this.parameterArn(parameter)],
+      }),
+      // Systems Manager's guide says the write of a standard SecureString needs
+      // kms:Encrypt, and shows no policy of its own key that would give it (ADR 0014).
+      // That key's ARN is not known here, so the grant is held by its conditions.
+      new iam.PolicyStatement({
+        actions: ["kms:Encrypt"],
+        resources: [
+          Stack.of(this).formatArn({
+            service: "kms",
+            resource: "key",
+            resourceName: "*",
+          }),
+        ],
+        conditions: {
+          StringEquals: {
+            "kms:EncryptionContext:PARAMETER_ARN": this.parameterArn(parameter),
+            "kms:ViaService": `ssm.${Stack.of(this).region}.${Stack.of(this).urlSuffix}`,
+          },
+        },
       }),
     ];
   }

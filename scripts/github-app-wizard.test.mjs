@@ -470,6 +470,7 @@ async function aGitHub(t, options = {}) {
     let page = await visit(address);
     const form = page.match(/<form method="post" action="([^"]*)"/)?.[1];
     if (form) {
+      await options.onForm?.(hub);
       if (options.abandon) return;
       const manifest = unhtml(page.match(/name="manifest" value="([^"]*)"/)[1]);
       const sent = await fetch(unhtml(form), {
@@ -504,7 +505,9 @@ function isAppJwt(jwt, pem) {
     String(iss) === APP_ID &&
     iat <= now &&
     exp > now &&
-    exp - iat <= 660 &&
+    // GitHub takes a JWT that ends at most 10 minutes ahead (its docs' "Generating a
+    // JSON web token (JWT) for a GitHub App").
+    exp - now <= 10 * 60 &&
     verify(
       "sha256",
       Buffer.from(`${header}.${claims}`),
@@ -648,6 +651,36 @@ function assertNoCredentials(run, hub, account) {
     "the wizard left its folder behind",
   );
 }
+
+/** The key of the issuer's record of a registration (crates/zae-tunnel-issuer/src/setup.rs). */
+const RESULT_KEY = {
+  pk: {
+    S: `setup-result#${createHash("sha256").update("app").digest("base64url")}`,
+  },
+};
+
+const registrationRecord = (account) =>
+  JSON.parse(
+    account.aws(
+      ...["dynamodb", "get-item", "--table-name", FUNCTION],
+      ...["--key", JSON.stringify(RESULT_KEY)],
+    ).Item.data.S,
+  );
+
+/** Writes the record as the issuer keeps one. */
+function writeRecord(account, record) {
+  const item = {
+    ...RESULT_KEY,
+    data: { S: JSON.stringify(record) },
+    expires: { N: String(Math.floor(Date.now() / 1000) + 3600) },
+  };
+  account.aws(
+    ...["dynamodb", "put-item", "--table-name", FUNCTION],
+    ...["--item", JSON.stringify(item)],
+  );
+}
+
+const envFile = (folder) => join(folder, "home", "zae-tunnel-github-app.env");
 
 const secretOf = (account, name = PARAMETER) =>
   account.aws("ssm", "get-parameter", "--name", name, "--with-decryption")
@@ -900,6 +933,124 @@ test("an App not installed yet is installed at a later run, on a page the run op
   assert.equal(second.unused, 0, second.said);
   assert.match(second.said, new RegExp(`installationId: "${INSTALLATION}"`));
   assert.equal(hub.manifests.length, 1);
+});
+
+test("while the issuer is still storing the App's credentials, the run takes nothing of the record and says so, waiting or run again", async (t) => {
+  const account = await anAccount(t);
+  const folder = aFolder(t);
+  const options = { abandon: true };
+  const hub = await aGitHub(t, options);
+  const { key } = await deployed(t, account, hub);
+  options.onForm = () =>
+    writeRecord(account, {
+      status: "incomplete",
+      key,
+      appId: APP_ID,
+      clientId: CLIENT_ID,
+      slug: SLUG,
+      secretStored: false,
+      keyImported: false,
+      writingUntil: Math.floor(Date.now() / 1000) + 600,
+    });
+
+  const first = await runWizard(
+    t,
+    account,
+    "setup",
+    [...newAnswers().slice(0, 7), ""],
+    { folder, env: hub.env },
+  );
+  assert.equal(first.status, 2, first.said);
+  assert.equal(first.unused, 0, first.said);
+  assert.match(first.said, /still storing/);
+  assert.doesNotMatch(first.said, /wrote APP_ID/);
+
+  const second = await runWizard(t, account, "setup", ["", "y", "n"], {
+    folder,
+    env: hub.env,
+  });
+  assert.equal(second.status, 2, second.said);
+  assert.equal(second.unused, 0, second.said);
+  assert.match(second.said, /still storing/);
+  assert.doesNotMatch(second.said, /wrote APP_ID/);
+});
+
+test("where GitHub's answer never comes, the run says how to start again", async (t) => {
+  const account = await anAccount(t);
+  const hub = await aGitHub(t, { abandon: true });
+  await deployed(t, account, hub);
+  const run = await runWizard(
+    t,
+    account,
+    "setup",
+    [...newAnswers().slice(0, 7), ""],
+    { env: hub.env },
+  );
+
+  assert.equal(run.status, 2, run.said);
+  assert.match(run.said, /has not reached the issuer yet/);
+  assert.match(run.said, /If the page cannot go on/);
+});
+
+test("a function name that does not answer is not kept, and is asked for again", async (t) => {
+  const account = await anAccount(t);
+  const folder = aFolder(t);
+  const hub = await aGitHub(t);
+  await deployed(t, account, hub);
+  const run = await runWizard(
+    t,
+    account,
+    "setup",
+    ["", "y", ISSUER, ORGANIZATION, "n", "zae-tunel-github-issuer"],
+    { folder, env: hub.env },
+  );
+
+  assert.equal(run.status, 2, run.said);
+  assert.equal(run.unused, 0, run.said);
+  assert.doesNotMatch(readFileSync(envFile(folder), "utf8"), /ISSUER_FUNCTION/);
+});
+
+test("a key the issuer could not check is not said to be done, and the installation checks it", async (t) => {
+  const account = await anAccount(t);
+  const folder = aFolder(t);
+  const options = { notInstalled: true };
+  const hub = await aGitHub(t, options);
+  await deployed(t, account, hub);
+  const first = await runWizard(
+    t,
+    account,
+    "setup",
+    [...newAnswers().slice(0, 7), ""],
+    { folder, env: hub.env },
+  );
+  assert.equal(first.status, 2, first.said);
+  // As the issuer leaves it where KMS took the key and then did not sign with it
+  // (crates/zae-tunnel-issuer/tests/setup.rs).
+  writeRecord(account, {
+    ...registrationRecord(account),
+    status: "incomplete",
+    keyImported: false,
+  });
+  rmSync(envFile(folder));
+
+  options.notInstalled = false;
+  const second = await runWizard(
+    t,
+    account,
+    "setup",
+    ["", "y", ISSUER, ORGANIZATION, "n", "", "", PAGE, "n"],
+    { folder, env: hub.env },
+  );
+  assert.equal(second.status, 0, second.said);
+  assert.equal(second.unused, 0, second.said);
+  assert.match(second.said, /could not check that KMS signs/);
+  assert.doesNotMatch(second.said, /holds the App's key/);
+  assert.match(second.said, new RegExp(`installationId: "${INSTALLATION}"`));
+  assert.equal(registrationRecord(account).keyImported, true);
+  assert.doesNotMatch(
+    readFileSync(envFile(folder), "utf8"),
+    /KEY_UNCHECKED='?yes/,
+  );
 });
 
 test("an issuer that is not set up to register is said to be, and nothing is made", async (t) => {
