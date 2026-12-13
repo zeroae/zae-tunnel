@@ -22,7 +22,9 @@
 // what CloudFormation answers for them. Where none is named, the update is stopped, since
 // the change of the nested stack itself says nothing of what is replaced in it: CDK's
 // command line includes nested stacks from 2.1124.0, and not with --revert-drift. A nested
-// stack that the update removes is named none either, and ends with everything in it.
+// stack that the update removes is named none either, and ends with everything in it. To
+// refuse every stack that nests another would be less to keep, and would leave a deployment
+// with a nested stack of any kind with `cdk deploy`, which checks nothing.
 import { spawnSync } from "node:child_process";
 import { mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
