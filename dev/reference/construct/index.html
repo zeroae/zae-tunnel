@@ -1056,6 +1056,17 @@
 </li>
         
           <li class="md-nav__item">
+  <a href="#githubappsetup" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        gitHubAppSetup
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
   <a href="#disposable_1" class="md-nav__link">
     <span class="md-ellipsis">
       
@@ -1645,6 +1656,17 @@
 </li>
         
           <li class="md-nav__item">
+  <a href="#githubappsetup" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        gitHubAppSetup
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
   <a href="#disposable_1" class="md-nav__link">
     <span class="md-ellipsis">
       
@@ -1920,12 +1942,13 @@
 <li>An HTTP API with no authorizer, <code>zae-tunnel-&lt;id&gt;-issuer</code>, since everyone who calls an issuer has no token yet, and the issuer's Lambda behind it, <code>zae-tunnel-&lt;id&gt;-issuer</code>, with its log group, which keeps logs for a month. The API answers no preflight itself: the issuer answers a page of an origin it lists (<a href="#issuer-settings"><code>pageOrigins</code></a>).</li>
 <li>A DynamoDB table, <code>zae-tunnel-&lt;id&gt;-issuer</code>, billed by request, with an index <code>families</code>.</li>
 <li>A KMS key that signs its tokens, RSA 2048, with the alias <code>zae-tunnel-&lt;id&gt;-issuer</code>: about $1 a month.</li>
-<li>Its role, which is the Lambda's own, with a managed policy. It may write its log, use its table, sign with the token key and read the key's public half. With a GitHub App it may also sign with the App's key and do nothing else with it, and read the one parameter that holds the App's client secret.</li>
+<li>Its role, which is the Lambda's own, with a managed policy. It may write its log, use its table, sign with the token key and read the key's public half. With a GitHub App it may also sign with the App's key and do nothing else with it, and read the one parameter that holds the App's client secret. With <a href="#githubappsetup"><code>gitHubAppSetup</code></a> and no App it may instead import a private key into the App's key, put and read the parameter, and encrypt that one parameter's value through Systems Manager.</li>
+<li>With <code>gitHubAppSetup</code> and no App, the App's KMS key: RSA 2048, whose use is to sign, made with no material. It stays when the deploy that gives the issuer its App drops it from the stack.</li>
 </ul>
-<p>It creates no GitHub App, no key for the App and no parameter. The App's private key is imported into a KMS key that only signs, and its client secret is typed into a standard <code>SecureString</code> parameter of AWS's own key for Systems Manager; the construct is given the key's ARN and the parameter's name, and no secret is in the template. Nothing of it runs all month: an idle deployment with an issuer of its own has three KMS keys, the broker's, the issuer's and the App's, about $3 a month.</p>
+<p>It creates no GitHub App and no parameter, and, without <code>gitHubAppSetup</code>, no key for the App. The App's private key is imported into a KMS key that only signs, and its client secret is put into a standard <code>SecureString</code> parameter of AWS's own key for Systems Manager; the construct is given the key's ARN and the parameter's name, and no secret is in the template. Nothing of it runs all month: an idle deployment with an issuer of its own has three KMS keys, the broker's, the issuer's and the App's, about $3 a month.</p>
 <p><strong>The order.</strong> API Gateway reads an issuer's OpenID configuration as it makes a broker's authorizer that names it, so the issuer has to answer first (<a href="https://github.com/zeroae/zae-tunnel/blob/main/docs/research/2026-12-04-aws-session-behaviour.md#12-api-gateway-reads-an-issuers-openid-configuration-as-it-makes-a-jwt-authorizer-that-names-it">measured</a>). A deployment comes up in three deploys of one app, each with more given to it:</p>
 <ol>
-<li>The issuer alone. It serves its metadata and its keys, and refuses every sign-in. Its <code>gitHubCallback</code>, a property of the construct, is the address to register the GitHub App with.</li>
+<li>The issuer alone. It serves its metadata and its keys, and refuses every sign-in. With <a href="#githubappsetup"><code>gitHubAppSetup</code></a> it also registers a new GitHub App, which the setup script starts. Its <code>gitHubCallback</code>, a property of the construct, is the App's callback.</li>
 <li>The issuer with its <a href="#issuer-settings"><code>gitHubApp</code></a>. Still no broker.</li>
 <li>The brokers, each at the issuer's address, and each admitted there.</li>
 </ol>
@@ -2046,6 +2069,23 @@
 <p>The name of the standard <code>SecureString</code> parameter that holds the App's client secret, in the issuer's account and region, encrypted with AWS's own key for Systems Manager. The issuer reads it as it starts, and its role may read that one parameter and no other (<a href="https://github.com/zeroae/zae-tunnel/blob/main/docs/research/2026-12-04-aws-session-behaviour.md#13-a-role-reads-a-securestring-of-awss-own-key-for-systems-manager-with-ssmgetparameter-alone">measured</a>). A parameter encrypted with a key of your own needs a grant of that key's, which the role does not hold.</p>
 <ul>
 <li><strong>Limits:</strong> a parameter's name as it is written, such as <code>/zae-tunnel/github-app-client-secret</code>: letters, digits, <code>_</code>, <code>.</code>, <code>-</code> and <code>/</code>, beginning with <code>/</code> where it has one.</li>
+</ul>
+<h3 id="githubappsetup"><code>gitHubAppSetup</code><a class="headerlink" href="#githubappsetup" title="Permanent link">&para;</a></h3>
+<p>Registers a new GitHub App at this issuer, for the first deploy. The issuer then serves a registration under <code>/setup/github</code>, which a person starts with the setup script (<a href="../../sign-in/github/#make-the-github-app">Admit by GitHub team</a>): it sends GitHub the App's manifest, and puts the App's client secret into its parameter and its private key into the App's KMS key, so that the operator copies neither.</p>
+<ul>
+<li><strong>Default:</strong> none. An App that exists already is set up by the setup script, with no setting here.</li>
+<li><strong>With <code>gitHubApp</code>:</strong> ignored. The deploy that gives the issuer its App takes the registration and its grants away, and the setup paths answer <code>404</code>.</li>
+</ul>
+<p><strong><code>organization</code></strong></p>
+<p>The organisation's login at GitHub, which the App is registered under.</p>
+<ul>
+<li><strong>Limits:</strong> a login: letters, digits and single hyphens between them, 39 at most.</li>
+</ul>
+<p><strong><code>clientSecretParameter</code></strong></p>
+<p>The name of the <code>SecureString</code> parameter the App's client secret goes into, in the issuer's account and region. It must not be there: a new App's secret is written over none.</p>
+<ul>
+<li><strong>Default:</strong> <code>/zae-tunnel/github-app-client-secret</code>.</li>
+<li><strong>Limits:</strong> as <code>gitHubApp</code>'s.</li>
 </ul>
 <h3 id="disposable_1"><code>disposable</code><a class="headerlink" href="#disposable_1" title="Permanent link">&para;</a></h3>
 <p>Whether the issuer is meant to be thrown away.</p>
