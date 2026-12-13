@@ -1962,7 +1962,10 @@ test("rotate-key, given the key the issuer has already for the new one, switches
     env: { FAIL_AWS: "kms get-public-key" },
   });
   assert.equal(unread.status, 2, unread.said);
-  assert.doesNotMatch(unread.said, /the same private key|schedule its deletion/);
+  assert.doesNotMatch(
+    unread.said,
+    /the same private key|schedule its deletion/,
+  );
   assert.deepEqual(keptKeys(folder), { issuers: old, old: "", fresh });
 });
 
