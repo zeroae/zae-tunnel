@@ -52,6 +52,7 @@ const issuer = new Issuer(stack, "github", {
           installationId: required("installationId"),
           keyArn: required("appKeyArn"),
           clientSecretParameter: required("clientSecretParameter"),
+          webhookSecretParameter: context("webhookSecretParameter"),
         },
 });
 new CfnOutput(stack, "IssuerUrl", { value: issuer.url });
@@ -97,9 +98,28 @@ It needs bash, the AWS CLI v2, OpenSSL 3 and `jq`, and the AWS CLI's credentials
 
 No answer of GitHub's gives an App's callback URL, so the issuer cannot read it back. It is the one the registration's page shows and sends to GitHub.
 
-It ends by printing what the issuer is given: the five values of [`gitHubApp`](../reference/construct.md#githubapp), also as the example's context, the addresses for [`clientDocuments`](../reference/construct.md#clientdocuments), and the page's origin for the issuer's and each broker's `pageOrigins`. None of those is a secret. It keeps them in `./zae-tunnel-github-app.env`, so stop it at any time and run it again: it goes on from the first step that is not done. With no broker, the context it prints is the App's five values alone, and it says that this is the issuer-only deploy. Run again once a broker is deployed, it prints the example's whole context, the broker's `-c organization` and `-c team` with the App's values, and says that a deploy of the App's values alone removes the broker.
+It ends by printing what the issuer is given: the settings for [`gitHubApp`](../reference/construct.md#githubapp), also as the example's context, the addresses for [`clientDocuments`](../reference/construct.md#clientdocuments), and the page's origin for the issuer's and each broker's `pageOrigins`. None of those is a secret. It keeps them in `./zae-tunnel-github-app.env`, so stop it at any time and run it again: it goes on from the first step that is not done. With no broker, the context it prints is the App's settings alone, and it says that this is the issuer-only deploy. Run again once a broker is deployed, it prints the example's whole context, the broker's `-c organization` and `-c team` with the App's values, and says that a deploy of the App's values alone removes the broker.
 
-A registration at the issuer passes neither secret through your machine, a chat, an issue or a log, and neither is in the template: the construct is given the key's ARN and the parameter's name.
+The wizard identifies credentials by the key ARN and parameter names. The secret values stay out of the terminal, saved settings and deployment template.
+
+### Checking a webhook ping
+
+GitHub can send a [setup ping](https://docs.github.com/en/webhooks/webhook-events-and-payloads#ping) even when the manifest requests that webhooks stay off. Keep delivery disabled. The issuer subscribes to no events and checks membership directly with GitHub.
+
+For a new App, the issuer stores GitHub's generated webhook secret in a second standard `SecureString`. Its name is the client secret parameter name followed by `-webhook`. The wizard includes `webhookSecretParameter` in the next deployment only if that write succeeded. Keep that setting in subsequent deployments, including key rotation. Omit it for an existing App without a webhook secret.
+
+If a ping fails, finish registration first. In the GitHub App's settings, open **Advanced**, find the failed `ping` and choose **Redeliver**. Check the response to `POST /github/webhook`.
+
+| Status | What to check                                                                                                                                                           |
+| ------ | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| 204    | The issuer verified the signature. No further action is needed.                                                                                                         |
+| 503    | The secret is unavailable. The first ping can arrive before GitHub returns the secret. If redelivery fails, check that the parameter exists and the issuer can read it. |
+| 401    | The signature is missing or invalid. Verify that the App and the issuer use the same webhook secret. Never substitute the OAuth client secret.                          |
+| 404    | Check the path, deployed version and webhook parameter setting. The issuer accepts only pings at this address.                                                          |
+
+If GitHub returned no secret or the issuer could not store it, sign-in can still work. To enable signed pings later, set a new webhook secret in the App settings and store the same value in a separate standard `SecureString` in the issuer's account and region. On every deployment, including a key rotation, add the parameter manually if the wizard did not save it. Pass its **name** as [`gitHubApp.webhookSecretParameter`](../reference/construct.md#githubapp). Never put the value in CDK context. A failure at `/github/callback` affects sign-in and needs a separate investigation.
+
+We tested signature verification and redelivery locally. A live signed ping after registration remains to be checked.
 
 ### If setup stops part way
 
@@ -110,10 +130,10 @@ Run `setup` again, from the same folder. The issuer records the App's ids before
 | Before GitHub handed the App over: the page was closed, the answer was lost or late | The App's empty key, and maybe an App at GitHub | It asks whether an App from that run is there, and registers another only if you answer `n`. With one there, answer `y`, and go on as for one that exists |
 | The App was not as asked                                                            | That App at GitHub, and nothing else in AWS     | As above. Delete the App at GitHub and answer `n`                                                                                                         |
 | GitHub handed the App over, and AWS is being written                                | The App, and its ids                            | It says so and takes nothing: run it again in a minute                                                                                                    |
-| The App is made, one credential or both are not written                             | The App, and its ids                            | It asks for a new client secret, or a new private key, made on the App's page, for that one alone. Delete the first of each there, which nothing holds    |
+| The App is made, a sign-in credential is missing                                    | The App, and its ids                            | It asks for a new client secret, or a new private key, made on the App's page, for that one alone. Delete the first of each there, which nothing holds    |
 | The key is in KMS, and the issuer could not check it                                | The App, its ids and the key                    | It says so, and does not count the step as done. Installing the App checks the key, since GitHub answers only to it                                       |
 | The parameter holds a secret not recorded as the App's                              | The App, and its ids                            | It writes over no parameter: delete it, once nothing uses it, and run `setup` again                                                                       |
-| The App is not installed                                                            | Both credentials, in AWS                        | It opens a new link to the registration's page, where you install it                                                                                      |
+| The App is not installed                                                            | Sign-in credentials in AWS                      | It opens a new link to the registration's page, where you install it                                                                                      |
 
 The deploy that gives the issuer its App ends the registration: its paths answer `404`, and the issuer's role loses its grants to import into the key, to write the parameter and to encrypt its value. A link opens nothing from then on.
 
@@ -126,10 +146,10 @@ Answer `y` to the question whether the App is registered already, for an App you
 3. A private key, which you generate on the App's page. The script makes a KMS key that only signs for it, or uses the one a registration left, imports the `.pem` file your browser downloads, checks that KMS signs as that key, and deletes the file.
 4. The installation's id, after you install the App on your organisation.
 
-Then deploy the issuer again, with its App. This is an update, so use the command that keeps the issuer's URL ([Updating](../operate.md#updating)), with the context the script printed:
+The commands below include `-c webhookSecretParameter`. Omit that option if the wizard omitted it. Then deploy the issuer again, with its App. This is an update, so use the command that keeps the issuer's URL ([Updating](../operate.md#updating)), with the context the script printed:
 
 ```sh
-npx zae-tunnel-cdk-update zae-tunnel-home -c appId=<id> -c appClientId=<id> -c installationId=<id> -c appKeyArn=<the key's ARN> -c clientSecretParameter=<the parameter's name>
+npx zae-tunnel-cdk-update zae-tunnel-home -c appId=<id> -c appClientId=<id> -c installationId=<id> -c appKeyArn=<the key's ARN> -c clientSecretParameter=<client parameter> -c webhookSecretParameter=<webhook parameter>
 ```
 
 The issuer reads the secret from the parameter as it starts. It can now sign a person in at GitHub, and still gives nobody a token: no broker is admitted yet.
@@ -189,7 +209,7 @@ issuer.admit({
 ```
 
 ```sh
-npx zae-tunnel-cdk-update zae-tunnel-home -c appId=<id> -c appClientId=<id> -c installationId=<id> -c appKeyArn=<the key's ARN> -c clientSecretParameter=<the parameter's name> -c organization=<login> -c team=<name>
+npx zae-tunnel-cdk-update zae-tunnel-home -c appId=<id> -c appClientId=<id> -c installationId=<id> -c appKeyArn=<the key's ARN> -c clientSecretParameter=<client parameter> -c webhookSecretParameter=<webhook parameter> -c organization=<login> -c team=<name>
 ```
 
 It prints `BrokerUrl`, the one value a person is given. `broker.addresses` has every address the broker answers at, AWS's own and each of its [domain names](../operate.md#domain-names), and the policy names them all: a token names the one address its client asked at, and an address with no policy gets no token.
@@ -285,16 +305,16 @@ scripts/github-app-wizard.sh rotate-key
 ```
 
 1. **Import the new key, and check it.** The script makes a new KMS key, has you generate a new private key on the App's page at GitHub, imports the file your browser downloads, checks that KMS signs as that key, and deletes the file. GitHub keeps the App's old key working beside the new one until you delete it there.
-2. **Switch the issuer to it.** Deploy the issuer with the new key's ARN, as `keyArn` of [`gitHubApp`](../reference/construct.md#githubapp) or the example's `-c appKeyArn`, with `npx zae-tunnel-cdk-update`. The script prints both. It asks first whether a broker of the deployment is deployed, and where one is, the example's context it prints is the whole of it, the broker's `-c organization` and `-c team` with the App's five values, as the command below the steps has it. An app of your own is given its whole context in the same way.
+2. **Switch the issuer to it.** Deploy the issuer with the new key's ARN, as `keyArn` of [`gitHubApp`](../reference/construct.md#githubapp) or the example's `-c appKeyArn`, with `npx zae-tunnel-cdk-update`. The script prints both. It asks first whether a broker of the deployment is deployed, and where one is, the example's context it prints is the whole of it, the broker's `-c organization` and `-c team` with the App's settings, as the command below the steps has it. An app of your own is given its whole context in the same way.
 3. **Check a real read as the installation.** Have a member of an admitted team sign in, with `zae-tunnel auth login` and the broker's host. The issuer reads the team as the App's installation, with a token it gets by signing with the new key, so a sign-in that works is the check. Until you tell the script that one did, it takes the issuer as still on the old key; to go back, deploy the issuer with the old key's ARN.
 4. **Retire the old key, after the overlap.** Keep the old key for as long as you may want to go back. Then the script names the old key by the fingerprint GitHub lists it under, for you to delete on the App's page, and schedules the old KMS key's deletion in 7 days, the least KMS waits. Until then `aws kms cancel-key-deletion` brings it back.
 
 Answer no at a step that is not done yet, and run the script again when it is: it goes on from there.
 
-The deploy of step 2 has the whole context of your deployment's last deploy, with the new key's ARN in it. The example makes no broker without `-c organization`, so a deploy with the App's five values alone removes the broker:
+The deploy of step 2 has the whole context of your deployment's last deploy, with the new key's ARN in it. The example makes no broker without `-c organization`, so a deploy with the App's settings alone removes the broker:
 
 ```sh
-npx zae-tunnel-cdk-update zae-tunnel-home -c appId=<id> -c appClientId=<id> -c installationId=<id> -c appKeyArn=<the new key's ARN> -c clientSecretParameter=<the parameter's name> -c organization=<login> -c team=<name>
+npx zae-tunnel-cdk-update zae-tunnel-home -c appId=<id> -c appClientId=<id> -c installationId=<id> -c appKeyArn=<the new key's ARN> -c clientSecretParameter=<client parameter> -c webhookSecretParameter=<webhook parameter> -c organization=<login> -c team=<name>
 ```
 
 **What the overlap costs.** A KMS key is about $1 a month at list price, which is about $0.03 a day. While the old key and the new one are both there, the two bill about $0.07 a day, where the one billed about $0.03 before. That is computed from AWS's price for a key over a month of 30 days, and not measured.

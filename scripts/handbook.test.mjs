@@ -1950,6 +1950,7 @@ test("the GitHub page's deploy after a new App key gives the example's whole con
     "installationId",
     "appKeyArn",
     "clientSecretParameter",
+    "webhookSecretParameter",
     "organization",
     "team",
   ])
@@ -1996,7 +1997,7 @@ test("the GitHub page says what the setup script prints for the next deploy: the
   );
   assert.match(
     replacing,
-    /where one is, the example's context it prints is the whole of it, the broker's `-c organization` and `-c team` with the App's five values/,
+    /where one is, the example's context it prints is the whole of it, the broker's `-c organization` and `-c team` with the App's settings/,
   );
 });
 
