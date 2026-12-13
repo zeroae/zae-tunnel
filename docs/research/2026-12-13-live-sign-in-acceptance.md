@@ -63,6 +63,8 @@ The issuer refused the expired grant correctly. In the same `PageSignIn` instanc
 
 We reproduced this with the existing issuer fixture. Give the access token a one-second lifetime, complete sign-in, return `invalid_grant` on renewal and inspect `signedIn` on the same object immediately after the rejection. The expected value is false. The release candidate returned true even with empty storage. The existing refusal test creates a fresh instance before the refusal, so it misses the retained token. Clearing the held token when the matching saved sign-in is discarded passed this check and all 27 tests from `packages/zae-tunnel/test/issuer.test.mjs` in an isolated experiment. The live run used the unchanged candidate.
 
+[Bug #419](https://github.com/zeroae/zae-tunnel/issues/419) tracks this result. [PR #420](https://github.com/zeroae/zae-tunnel/pull/420) adds a regression test and clears the held token inside the existing check for a matching refresh token. We verified re-entry with the proposed fix in Chromium against fixtures. The package's 127 tests passed locally.
+
 ## The six release gates
 
 The [proof's answer](https://github.com/zeroae/zae-tunnel/issues/352#issuecomment-7626715041) lists the gates. We used the scope agreed in [#384](https://github.com/zeroae/zae-tunnel/issues/384) for the live cases.
@@ -73,9 +75,13 @@ The [proof's answer](https://github.com/zeroae/zae-tunnel/issues/352#issuecommen
 | 2. Issuer first | Met. The staged deployment above served both discovery documents and public keys before either JWT authorizer existed. |
 | 3. Upgrade guidance and agent discovery | Met. The 0.1.1 executable results above match the guidance in `docs/sign-in/github.md`. The default agent floor check passed at 0.2.0. The new agent kept the second address. Its standard discovery document was available and the legacy path returned 404. |
 | 4. Security review coverage | Met. The sign-in rule in `scripts/ci/security-paths.sh` covers the entire issuer crate, including the renewal check, client document fetch, GitHub callback with its cookie and state, and rejection of requests missing a resource. |
-| 5. Live acceptance | The live cases ran. Re-entry after expiry required the reload described above. The browser defect remains open on this candidate. |
+| 5. Live acceptance | The live cases ran. Re-entry after expiry required the reload described above. [Bug #419](https://github.com/zeroae/zae-tunnel/issues/419) tracks the defect in this candidate. |
 | 6. Accurate metadata | Met. The live OAuth and OpenID discovery documents agreed. They listed code and refresh grants, the code response type, public client authentication, S256, revocation and client document support. They advertised neither a device grant, client credentials, secret-based authentication nor a registration endpoint. The key set exposed one public RSA key. |
 
 ## Limits of the evidence
 
 Fixtures alone cover a person outside the organisation, an organisation member outside the team, a changed GitHub login, a renamed team, an unreachable GitHub API and a token signing failure. We make no claim about enterprise single sign-on, membership through a child team or rotating the App's key. We used one team, one person and one region. The run did not change a deployment's sign-in provider.
+
+## Cleanup
+
+We removed the test tunnel, deleted the page contents and the SSM parameter, and verified deletion of both acceptance stacks and the site bucket. All five test KMS keys entered pending deletion. The imported App key was scheduled for 20 December 2026 and the four stack keys for 12 January 2027. GitHub confirmed the original active maintainer role after cleanup. The private GitHub App remained installed for its owner to retire separately.
