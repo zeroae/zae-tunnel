@@ -1052,6 +1052,10 @@ read_keys() {
   done
   known OLD_APP_KEY_ARN || true
   known NEW_APP_KEY_ARN || true
+  # A run stopped between two writes can leave one key recorded twice. The issuer's record
+  # stands and the other is dropped, so that no key is both the old one and the issuer's.
+  if [[ "$NEW_APP_KEY_ARN" == "$APP_KEY_ARN" ]]; then write_env NEW_APP_KEY_ARN ""; fi
+  if [[ "$OLD_APP_KEY_ARN" == "$APP_KEY_ARN" ]]; then write_env OLD_APP_KEY_ARN ""; fi
 }
 
 # switch_back: the issuer goes back to the key it signed with before the switch, while the

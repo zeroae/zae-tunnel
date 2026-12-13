@@ -1704,6 +1704,20 @@ test("rotate-key --back returns the issuer to the old key, and records it only o
     assert.deepEqual(keptKeys(folder), after, run.said);
   };
 
+  // An old KMS key whose deletion is scheduled cannot sign: the run says how to bring it
+  // back, and asks for no deploy.
+  account.aws(
+    ...["kms", "schedule-key-deletion", "--key-id", old],
+    ...["--pending-window-in-days", "7"],
+  );
+  const scheduled = await back([]);
+  unchanged(scheduled);
+  assert.match(scheduled.said, /is PendingDeletion/);
+  assert.match(scheduled.said, /aws kms enable-key --key-id arn:/);
+  assert.doesNotMatch(scheduled.said, /-c appKeyArn=/);
+  account.aws("kms", "cancel-key-deletion", "--key-id", old);
+  account.aws("kms", "enable-key", "--key-id", old);
+
   // The old key is deleted at GitHub already: there is no way back to it, and no deploy.
   const gone = await back(["n"]);
   unchanged(gone);
@@ -1761,6 +1775,63 @@ test("rotate-key --back returns the issuer to the old key, and records it only o
   });
   assert.equal(unknown.status, 2, unknown.said);
   assert.match(unknown.said, /^usage:/m);
+});
+
+// A switch, and the way back, are each recorded in more than one write: a run can stop
+// between them.
+test("rotate-key, after a run that stopped between its writes, never takes one key for both the old one and the issuer's", async (t) => {
+  const account = await anAccount(t);
+  const folder = aFolder(t);
+  const setup = await runWizard(
+    t,
+    account,
+    "setup",
+    setupAnswers(downloaded(folder, aGitHubKey())),
+    { folder },
+  );
+  assert.equal(setup.status, 0, setup.said);
+  const old = printedKeyArn(setup.said);
+  const switched = await runWizard(
+    t,
+    account,
+    "rotate-key",
+    [
+      ...["", "y", "n"],
+      downloaded(folder, aGitHubKey()),
+      deploys(t, account),
+      ...["", "n"],
+    ],
+    { folder },
+  );
+  const fresh = printedKeyArn(switched.said);
+  const keep = (name, value) =>
+    writeFileSync(
+      envFile(folder),
+      `${readFileSync(envFile(folder), "utf8")}${name}='${value}'\n`,
+    );
+  const run = (answers) =>
+    runWizard(t, account, "rotate-key", ["", "y", "n", ...answers], { folder });
+
+  // Stopped after the old key was recorded, and before the issuer's: the switch is asked
+  // about again, and no key is named for deletion.
+  keep("APP_KEY_ARN", old);
+  keep("NEW_APP_KEY_ARN", fresh);
+  issuerSignsWith(t, account, old);
+  const half = await run(["n"]);
+  assert.equal(half.status, 1, half.said);
+  assert.equal(half.unused, 0, half.said);
+  assert.doesNotMatch(half.said, /delete the key SHA256/);
+  assert.deepEqual(keptKeys(folder), { issuers: old, old: "", fresh });
+
+  // Stopped on the way back after the new key was kept, and before the issuer's was: the
+  // switch stands, and the retirement ends with no key left over.
+  keep("APP_KEY_ARN", fresh);
+  keep("OLD_APP_KEY_ARN", old);
+  issuerSignsWith(t, account, fresh);
+  const rest = await run(["y"]);
+  assert.equal(rest.status, 0, rest.said);
+  assert.equal(rest.unused, 0, rest.said);
+  assert.deepEqual(keptKeys(folder), { issuers: fresh, old: "", fresh: "" });
 });
 
 test("rotate-key, at a deployment with a broker, prints the new key's deploy with the broker's context, at the switch and at its end", async (t) => {
