@@ -483,44 +483,58 @@ test("the execute step is given no approval policy where the operator gave none"
 });
 
 // Ticket #409: CDK's `--yes` answers each of its questions, a rollback's among them, and
-// given to the command it would reach the first step alone, so the command refuses it, in
-// each spelling CDK's command line reads as it, before it calls either command line. The
-// group `-ey` is `-e` and `-y`, and `-cy` too gives yes, as CDK 2.1149.0 parsed them.
-test("the command refuses --yes and -y, in each spelling, before it runs CDK or calls AWS", (t) => {
-  for (const flag of ["--yes", "-y", "--yes=true", "--y", "-ey", "-cy"]) {
+// given to the command it would reach the first step alone. So the command refuses each
+// word CDK's command line reads as it, before it calls either command line, and passes on
+// the rest. Each row is a word, and what CDK 2.1149.0 read it as, by the table of
+// docs/research/2026-12-12-the-yes-option-of-cdk.md: the words it read as no that name the
+// option, `--yes=false` and `-y=false`, are refused all the same.
+const YES_WORDS = [
+  ["--yes", "refused"],
+  ["-y", "refused"],
+  ["--y", "refused"],
+  ["--yes=true", "refused"],
+  ["--yes=false", "refused"],
+  ["-y=false", "refused"],
+  ["-ey", "refused"],
+  ["-ye", "refused"],
+  ["-cy", "refused"],
+  ["-fey", "refused"],
+  ["-e5y", "refused"],
+  ["-y.", "refused"],
+  ["-y_", "refused"],
+  ["-e_y", "refused"],
+  ["-ey.", "refused"],
+  ["--no-yes", "passed on"],
+  ["--no-y", "passed on"],
+  ["-c=y", "passed on"],
+  ["-Y", "passed on"],
+  ["-e", "passed on"],
+];
+
+test("the command refuses each word CDK reads as --yes before it runs CDK or calls AWS, and passes on the rest", (t) => {
+  const wrong = [];
+  for (const [word, expected] of YES_WORDS) {
     const ran = update(t, {
       changeSet: recorded("keeps"),
-      args: ["-c", "team=tunnel-people", flag, "--profile", "operator"],
+      args: ["-c", "team=tunnel-people", word, "--profile", "operator"],
     });
-
-    assert.equal(ran.status, 2, `${flag}: ${ran.stderr}`);
-    assert.deepEqual(ran.calls, [], flag);
-    // Named as given, and a group as the -y in it.
-    const named =
-      flag.length > 2 && !flag.startsWith("--")
-        ? `${flag}, which CDK reads as -y,`
-        : flag;
-    assert.ok(
-      ran.stderr.startsWith(`zae-tunnel-cdk-update: ${named} is not an option`),
-      ran.stderr,
-    );
-    assert.match(ran.stderr, /--require-approval never/);
-    assert.match(ran.stderr, /IAM/);
-    assert.equal(ran.stdout, "");
+    const [prepared] = ran.calls.filter(([c]) => c === "cdk");
+    const got =
+      ran.status === 2 &&
+      ran.calls.length === 0 &&
+      ran.stdout === "" &&
+      ran.stderr.startsWith(
+        `zae-tunnel-cdk-update: ${word} is not an option of this command: CDK's command line reads it as --yes,`,
+      ) &&
+      ran.stderr.includes("--require-approval never") &&
+      ran.stderr.includes("IAM")
+        ? "refused"
+        : ran.status === 0 && prepared?.includes(word)
+          ? "passed on"
+          : `exit ${ran.status}: ${ran.stderr.trim()}`;
+    if (got !== expected) wrong.push(`${word}: ${got}, expected ${expected}`);
   }
-});
-
-// What only looks like it is no yes, and goes to CDK's command line as given.
-test("the command passes on --no-yes and a short option without y", (t) => {
-  const ran = update(t, {
-    changeSet: recorded("keeps"),
-    args: ["--no-yes", "-e", "--profile", "operator"],
-  });
-
-  assert.equal(ran.status, 0, ran.stderr);
-  const [prepared] = ran.calls.filter(([c]) => c === "cdk");
-  assert.ok(prepared.includes("--no-yes"), JSON.stringify(prepared));
-  assert.ok(prepared.includes("-e"), JSON.stringify(prepared));
+  assert.deepEqual(wrong, []);
 });
 
 // A construct whose API is given another id removes the one there and adds another, and
