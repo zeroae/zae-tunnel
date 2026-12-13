@@ -1,0 +1,806 @@
+{
+  "recorded": "2026-12-13T01:46:43.243Z",
+  "cli": "aws-cli/2.41.0",
+  "ids": {
+    "tunnel": "tunnelNestedStacktunnelNestedStackResource090009D8",
+    "issuer": "issuerNestedStackissuerNestedStackResource41BDBB12",
+    "brokerApi": "homeApiA6A4DE6A",
+    "issuerApi": "githubApi7E4A9988"
+  },
+  "resources": {
+    "root": {
+      "StackResourceSummaries": [
+        {
+          "LogicalResourceId": "tunnelNestedStacktunnelNestedStackResource090009D8",
+          "PhysicalResourceId": "arn:aws:cloudformation:us-east-1:111122223333:stack/zae-tunnel-record-nested-tunnelNestedStacktunnelNestedStackResource090009D8-NESTED000001/00000000-0000-0000-0000-000000000001",
+          "ResourceType": "AWS::CloudFormation::Stack",
+          "LastUpdatedTimestamp": "2026-12-13T01:39:25.376000+00:00",
+          "ResourceStatus": "CREATE_COMPLETE",
+          "DriftInformation": {
+            "StackResourceDriftStatus": "NOT_CHECKED"
+          }
+        }
+      ]
+    },
+    "tunnelNestedStacktunnelNestedStackResource090009D8": {
+      "StackResourceSummaries": [
+        {
+          "LogicalResourceId": "homeApiA6A4DE6A",
+          "PhysicalResourceId": "abcde00001",
+          "ResourceType": "AWS::ApiGatewayV2::Api",
+          "LastUpdatedTimestamp": "2026-12-13T01:39:08.179000+00:00",
+          "ResourceStatus": "CREATE_COMPLETE",
+          "DriftInformation": {
+            "StackResourceDriftStatus": "NOT_CHECKED"
+          }
+        },
+        {
+          "LogicalResourceId": "issuerNestedStackissuerNestedStackResource41BDBB12",
+          "PhysicalResourceId": "arn:aws:cloudformation:us-east-1:111122223333:stack/zae-tunnel-record-nested-tunnelNestedStackt-issuerNestedStackissuerNestedStackResource-NESTED000002/00000000-0000-0000-0000-000000000002",
+          "ResourceType": "AWS::CloudFormation::Stack",
+          "LastUpdatedTimestamp": "2026-12-13T01:39:17.508000+00:00",
+          "ResourceStatus": "CREATE_COMPLETE",
+          "DriftInformation": {
+            "StackResourceDriftStatus": "NOT_CHECKED"
+          }
+        }
+      ]
+    },
+    "issuerNestedStackissuerNestedStackResource41BDBB12": {
+      "StackResourceSummaries": [
+        {
+          "LogicalResourceId": "githubApi7E4A9988",
+          "PhysicalResourceId": "abcde00002",
+          "ResourceType": "AWS::ApiGatewayV2::Api",
+          "LastUpdatedTimestamp": "2026-12-13T01:39:11.579000+00:00",
+          "ResourceStatus": "CREATE_COMPLETE",
+          "DriftInformation": {
+            "StackResourceDriftStatus": "NOT_CHECKED"
+          }
+        }
+      ]
+    }
+  },
+  "gone": {
+    "broker": true,
+    "issuer": true,
+    "keeps": true,
+    "moves": true,
+    "beside": true,
+    "none": true,
+    "excluded": true
+  },
+  "left": [],
+  "answers": {
+    "broker": {
+      "root": {
+        "Changes": [
+          {
+            "Type": "Resource",
+            "ResourceChange": {
+              "Action": "Modify",
+              "LogicalResourceId": "tunnelNestedStacktunnelNestedStackResource090009D8",
+              "PhysicalResourceId": "arn:aws:cloudformation:us-east-1:111122223333:stack/zae-tunnel-record-nested-tunnelNestedStacktunnelNestedStackResource090009D8-NESTED000001/00000000-0000-0000-0000-000000000001",
+              "ResourceType": "AWS::CloudFormation::Stack",
+              "Replacement": "False",
+              "Scope": ["Properties"],
+              "Details": [
+                {
+                  "Target": {
+                    "Attribute": "Properties",
+                    "Name": "TemplateURL",
+                    "RequiresRecreation": "Never"
+                  },
+                  "Evaluation": "Static",
+                  "ChangeSource": "DirectModification"
+                }
+              ],
+              "ChangeSetId": "arn:aws:cloudformation:us-east-1:111122223333:changeSet/record-broker-tunnelNestedStacktunnelNestedStackResource090009D8-NESTED000003/00000000-0000-0000-0000-000000000003"
+            }
+          }
+        ],
+        "ChangeSetName": "record-broker",
+        "ChangeSetId": "arn:aws:cloudformation:us-east-1:111122223333:changeSet/record-broker/00000000-0000-0000-0000-000000000004",
+        "StackId": "arn:aws:cloudformation:us-east-1:111122223333:stack/zae-tunnel-record-nested/00000000-0000-0000-0000-000000000005",
+        "StackName": "zae-tunnel-record-nested",
+        "Description": null,
+        "Parameters": null,
+        "CreationTime": "2026-12-13T01:39:43.211000+00:00",
+        "ExecutionStatus": "AVAILABLE",
+        "Status": "CREATE_COMPLETE",
+        "StatusReason": null,
+        "NotificationARNs": [],
+        "RollbackConfiguration": {},
+        "Capabilities": [],
+        "Tags": null,
+        "ParentChangeSetId": null,
+        "IncludeNestedStacks": true,
+        "RootChangeSetId": null,
+        "OnStackFailure": null,
+        "ImportExistingResources": null,
+        "StackDriftStatus": null,
+        "DeploymentMode": null,
+        "DeploymentConfig": {
+          "Mode": "STANDARD",
+          "DisableRollback": false
+        }
+      },
+      "tunnelNestedStacktunnelNestedStackResource090009D8": {
+        "Changes": [
+          {
+            "Type": "Resource",
+            "ResourceChange": {
+              "PolicyAction": "ReplaceAndDelete",
+              "Action": "Modify",
+              "LogicalResourceId": "homeApiA6A4DE6A",
+              "PhysicalResourceId": "abcde00001",
+              "ResourceType": "AWS::ApiGatewayV2::Api",
+              "Replacement": "True",
+              "Scope": ["Properties"],
+              "Details": [
+                {
+                  "Target": {
+                    "Attribute": "Properties",
+                    "Name": "ProtocolType",
+                    "RequiresRecreation": "Always"
+                  },
+                  "Evaluation": "Static",
+                  "ChangeSource": "DirectModification"
+                },
+                {
+                  "Target": {
+                    "Attribute": "Properties",
+                    "Name": "RouteSelectionExpression",
+                    "RequiresRecreation": "Never"
+                  },
+                  "Evaluation": "Static",
+                  "ChangeSource": "DirectModification"
+                }
+              ]
+            }
+          }
+        ],
+        "ChangeSetName": "record-broker-tunnelNestedStacktunnelNestedStackResource090009D8-NESTED000003",
+        "ChangeSetId": "arn:aws:cloudformation:us-east-1:111122223333:changeSet/record-broker-tunnelNestedStacktunnelNestedStackResource090009D8-NESTED000003/00000000-0000-0000-0000-000000000003",
+        "StackId": "arn:aws:cloudformation:us-east-1:111122223333:stack/zae-tunnel-record-nested-tunnelNestedStacktunnelNestedStackResource090009D8-NESTED000001/00000000-0000-0000-0000-000000000001",
+        "StackName": "zae-tunnel-record-nested-tunnelNestedStacktunnelNestedStackResource090009D8-NESTED000001",
+        "Description": null,
+        "Parameters": null,
+        "CreationTime": "2026-12-13T01:39:45.791000+00:00",
+        "ExecutionStatus": "UNAVAILABLE",
+        "Status": "CREATE_COMPLETE",
+        "StatusReason": "Only executable from the root change set.",
+        "NotificationARNs": [],
+        "RollbackConfiguration": {},
+        "Capabilities": [],
+        "Tags": null,
+        "ParentChangeSetId": "arn:aws:cloudformation:us-east-1:111122223333:changeSet/record-broker/00000000-0000-0000-0000-000000000004",
+        "IncludeNestedStacks": true,
+        "RootChangeSetId": "arn:aws:cloudformation:us-east-1:111122223333:changeSet/record-broker/00000000-0000-0000-0000-000000000004",
+        "OnStackFailure": null,
+        "ImportExistingResources": null,
+        "StackDriftStatus": null,
+        "DeploymentMode": null,
+        "DeploymentConfig": {
+          "Mode": "STANDARD",
+          "DisableRollback": false
+        }
+      }
+    },
+    "issuer": {
+      "root": {
+        "Changes": [
+          {
+            "Type": "Resource",
+            "ResourceChange": {
+              "Action": "Modify",
+              "LogicalResourceId": "tunnelNestedStacktunnelNestedStackResource090009D8",
+              "PhysicalResourceId": "arn:aws:cloudformation:us-east-1:111122223333:stack/zae-tunnel-record-nested-tunnelNestedStacktunnelNestedStackResource090009D8-NESTED000001/00000000-0000-0000-0000-000000000001",
+              "ResourceType": "AWS::CloudFormation::Stack",
+              "Replacement": "False",
+              "Scope": ["Properties"],
+              "Details": [
+                {
+                  "Target": {
+                    "Attribute": "Properties",
+                    "Name": "TemplateURL",
+                    "RequiresRecreation": "Never"
+                  },
+                  "Evaluation": "Static",
+                  "ChangeSource": "DirectModification"
+                }
+              ],
+              "ChangeSetId": "arn:aws:cloudformation:us-east-1:111122223333:changeSet/record-issuer-tunnelNestedStacktunnelNestedStackResource090009D8-NESTED000004/00000000-0000-0000-0000-000000000006"
+            }
+          }
+        ],
+        "ChangeSetName": "record-issuer",
+        "ChangeSetId": "arn:aws:cloudformation:us-east-1:111122223333:changeSet/record-issuer/00000000-0000-0000-0000-000000000007",
+        "StackId": "arn:aws:cloudformation:us-east-1:111122223333:stack/zae-tunnel-record-nested/00000000-0000-0000-0000-000000000005",
+        "StackName": "zae-tunnel-record-nested",
+        "Description": null,
+        "Parameters": null,
+        "CreationTime": "2026-12-13T01:40:38.564000+00:00",
+        "ExecutionStatus": "AVAILABLE",
+        "Status": "CREATE_COMPLETE",
+        "StatusReason": null,
+        "NotificationARNs": [],
+        "RollbackConfiguration": {},
+        "Capabilities": [],
+        "Tags": null,
+        "ParentChangeSetId": null,
+        "IncludeNestedStacks": true,
+        "RootChangeSetId": null,
+        "OnStackFailure": null,
+        "ImportExistingResources": null,
+        "StackDriftStatus": null,
+        "DeploymentMode": null,
+        "DeploymentConfig": {
+          "Mode": "STANDARD",
+          "DisableRollback": false
+        }
+      },
+      "tunnelNestedStacktunnelNestedStackResource090009D8": {
+        "Changes": [
+          {
+            "Type": "Resource",
+            "ResourceChange": {
+              "Action": "Modify",
+              "LogicalResourceId": "issuerNestedStackissuerNestedStackResource41BDBB12",
+              "PhysicalResourceId": "arn:aws:cloudformation:us-east-1:111122223333:stack/zae-tunnel-record-nested-tunnelNestedStackt-issuerNestedStackissuerNestedStackResource-NESTED000002/00000000-0000-0000-0000-000000000002",
+              "ResourceType": "AWS::CloudFormation::Stack",
+              "Replacement": "False",
+              "Scope": ["Properties"],
+              "Details": [
+                {
+                  "Target": {
+                    "Attribute": "Properties",
+                    "Name": "TemplateURL",
+                    "RequiresRecreation": "Never"
+                  },
+                  "Evaluation": "Static",
+                  "ChangeSource": "DirectModification"
+                }
+              ],
+              "ChangeSetId": "arn:aws:cloudformation:us-east-1:111122223333:changeSet/record-issuer-tunnelNestedStacktunnelNested-issuerNestedStackissuerNestedStackResource-NESTED000005/00000000-0000-0000-0000-000000000008"
+            }
+          }
+        ],
+        "ChangeSetName": "record-issuer-tunnelNestedStacktunnelNestedStackResource090009D8-NESTED000004",
+        "ChangeSetId": "arn:aws:cloudformation:us-east-1:111122223333:changeSet/record-issuer-tunnelNestedStacktunnelNestedStackResource090009D8-NESTED000004/00000000-0000-0000-0000-000000000006",
+        "StackId": "arn:aws:cloudformation:us-east-1:111122223333:stack/zae-tunnel-record-nested-tunnelNestedStacktunnelNestedStackResource090009D8-NESTED000001/00000000-0000-0000-0000-000000000001",
+        "StackName": "zae-tunnel-record-nested-tunnelNestedStacktunnelNestedStackResource090009D8-NESTED000001",
+        "Description": null,
+        "Parameters": null,
+        "CreationTime": "2026-12-13T01:40:41.010000+00:00",
+        "ExecutionStatus": "UNAVAILABLE",
+        "Status": "CREATE_COMPLETE",
+        "StatusReason": "Only executable from the root change set.",
+        "NotificationARNs": [],
+        "RollbackConfiguration": {},
+        "Capabilities": [],
+        "Tags": null,
+        "ParentChangeSetId": "arn:aws:cloudformation:us-east-1:111122223333:changeSet/record-issuer/00000000-0000-0000-0000-000000000007",
+        "IncludeNestedStacks": true,
+        "RootChangeSetId": "arn:aws:cloudformation:us-east-1:111122223333:changeSet/record-issuer/00000000-0000-0000-0000-000000000007",
+        "OnStackFailure": null,
+        "ImportExistingResources": null,
+        "StackDriftStatus": null,
+        "DeploymentMode": null,
+        "DeploymentConfig": {
+          "Mode": "STANDARD",
+          "DisableRollback": false
+        }
+      },
+      "issuerNestedStackissuerNestedStackResource41BDBB12": {
+        "Changes": [
+          {
+            "Type": "Resource",
+            "ResourceChange": {
+              "PolicyAction": "ReplaceAndDelete",
+              "Action": "Modify",
+              "LogicalResourceId": "githubApi7E4A9988",
+              "PhysicalResourceId": "abcde00002",
+              "ResourceType": "AWS::ApiGatewayV2::Api",
+              "Replacement": "True",
+              "Scope": ["Properties"],
+              "Details": [
+                {
+                  "Target": {
+                    "Attribute": "Properties",
+                    "Name": "ProtocolType",
+                    "RequiresRecreation": "Always"
+                  },
+                  "Evaluation": "Static",
+                  "ChangeSource": "DirectModification"
+                },
+                {
+                  "Target": {
+                    "Attribute": "Properties",
+                    "Name": "RouteSelectionExpression",
+                    "RequiresRecreation": "Never"
+                  },
+                  "Evaluation": "Static",
+                  "ChangeSource": "DirectModification"
+                }
+              ]
+            }
+          }
+        ],
+        "ChangeSetName": "record-issuer-tunnelNestedStacktunnelNested-issuerNestedStackissuerNestedStackResource-NESTED000005",
+        "ChangeSetId": "arn:aws:cloudformation:us-east-1:111122223333:changeSet/record-issuer-tunnelNestedStacktunnelNested-issuerNestedStackissuerNestedStackResource-NESTED000005/00000000-0000-0000-0000-000000000008",
+        "StackId": "arn:aws:cloudformation:us-east-1:111122223333:stack/zae-tunnel-record-nested-tunnelNestedStackt-issuerNestedStackissuerNestedStackResource-NESTED000002/00000000-0000-0000-0000-000000000002",
+        "StackName": "zae-tunnel-record-nested-tunnelNestedStackt-issuerNestedStackissuerNestedStackResource-NESTED000002",
+        "Description": null,
+        "Parameters": null,
+        "CreationTime": "2026-12-13T01:40:43.532000+00:00",
+        "ExecutionStatus": "UNAVAILABLE",
+        "Status": "CREATE_COMPLETE",
+        "StatusReason": "Only executable from the root change set.",
+        "NotificationARNs": [],
+        "RollbackConfiguration": {},
+        "Capabilities": [],
+        "Tags": null,
+        "ParentChangeSetId": "arn:aws:cloudformation:us-east-1:111122223333:changeSet/record-issuer-tunnelNestedStacktunnelNestedStackResource090009D8-NESTED000004/00000000-0000-0000-0000-000000000006",
+        "IncludeNestedStacks": true,
+        "RootChangeSetId": "arn:aws:cloudformation:us-east-1:111122223333:changeSet/record-issuer/00000000-0000-0000-0000-000000000007",
+        "OnStackFailure": null,
+        "ImportExistingResources": null,
+        "StackDriftStatus": null,
+        "DeploymentMode": null,
+        "DeploymentConfig": {
+          "Mode": "STANDARD",
+          "DisableRollback": false
+        }
+      }
+    },
+    "keeps": {
+      "root": {
+        "Changes": [
+          {
+            "Type": "Resource",
+            "ResourceChange": {
+              "Action": "Modify",
+              "LogicalResourceId": "tunnelNestedStacktunnelNestedStackResource090009D8",
+              "PhysicalResourceId": "arn:aws:cloudformation:us-east-1:111122223333:stack/zae-tunnel-record-nested-tunnelNestedStacktunnelNestedStackResource090009D8-NESTED000001/00000000-0000-0000-0000-000000000001",
+              "ResourceType": "AWS::CloudFormation::Stack",
+              "Replacement": "False",
+              "Scope": ["Properties"],
+              "Details": [
+                {
+                  "Target": {
+                    "Attribute": "Properties",
+                    "Name": "TemplateURL",
+                    "RequiresRecreation": "Never"
+                  },
+                  "Evaluation": "Static",
+                  "ChangeSource": "DirectModification"
+                }
+              ],
+              "ChangeSetId": "arn:aws:cloudformation:us-east-1:111122223333:changeSet/record-keeps-tunnelNestedStacktunnelNestedStackResource090009D8-NESTED000006/00000000-0000-0000-0000-000000000009"
+            }
+          }
+        ],
+        "ChangeSetName": "record-keeps",
+        "ChangeSetId": "arn:aws:cloudformation:us-east-1:111122223333:changeSet/record-keeps/00000000-0000-0000-0000-000000000010",
+        "StackId": "arn:aws:cloudformation:us-east-1:111122223333:stack/zae-tunnel-record-nested/00000000-0000-0000-0000-000000000005",
+        "StackName": "zae-tunnel-record-nested",
+        "Description": null,
+        "Parameters": null,
+        "CreationTime": "2026-12-13T01:41:43.560000+00:00",
+        "ExecutionStatus": "AVAILABLE",
+        "Status": "CREATE_COMPLETE",
+        "StatusReason": null,
+        "NotificationARNs": [],
+        "RollbackConfiguration": {},
+        "Capabilities": [],
+        "Tags": null,
+        "ParentChangeSetId": null,
+        "IncludeNestedStacks": true,
+        "RootChangeSetId": null,
+        "OnStackFailure": null,
+        "ImportExistingResources": null,
+        "StackDriftStatus": null,
+        "DeploymentMode": null,
+        "DeploymentConfig": {
+          "Mode": "STANDARD",
+          "DisableRollback": false
+        }
+      },
+      "tunnelNestedStacktunnelNestedStackResource090009D8": {
+        "Changes": [
+          {
+            "Type": "Resource",
+            "ResourceChange": {
+              "Action": "Modify",
+              "LogicalResourceId": "homeApiA6A4DE6A",
+              "PhysicalResourceId": "abcde00001",
+              "ResourceType": "AWS::ApiGatewayV2::Api",
+              "Replacement": "False",
+              "Scope": ["Properties"],
+              "Details": [
+                {
+                  "Target": {
+                    "Attribute": "Properties",
+                    "Name": "Description",
+                    "RequiresRecreation": "Never"
+                  },
+                  "Evaluation": "Static",
+                  "ChangeSource": "DirectModification"
+                }
+              ]
+            }
+          },
+          {
+            "Type": "Resource",
+            "ResourceChange": {
+              "Action": "Modify",
+              "LogicalResourceId": "issuerNestedStackissuerNestedStackResource41BDBB12",
+              "PhysicalResourceId": "arn:aws:cloudformation:us-east-1:111122223333:stack/zae-tunnel-record-nested-tunnelNestedStackt-issuerNestedStackissuerNestedStackResource-NESTED000002/00000000-0000-0000-0000-000000000002",
+              "ResourceType": "AWS::CloudFormation::Stack",
+              "Replacement": "False",
+              "Scope": ["Properties"],
+              "Details": [
+                {
+                  "Target": {
+                    "Attribute": "Properties",
+                    "Name": "TemplateURL",
+                    "RequiresRecreation": "Never"
+                  },
+                  "Evaluation": "Static",
+                  "ChangeSource": "DirectModification"
+                }
+              ],
+              "ChangeSetId": "arn:aws:cloudformation:us-east-1:111122223333:changeSet/record-keeps-tunnelNestedStacktunnelNestedS-issuerNestedStackissuerNestedStackResource-NESTED000007/00000000-0000-0000-0000-000000000011"
+            }
+          }
+        ],
+        "ChangeSetName": "record-keeps-tunnelNestedStacktunnelNestedStackResource090009D8-NESTED000006",
+        "ChangeSetId": "arn:aws:cloudformation:us-east-1:111122223333:changeSet/record-keeps-tunnelNestedStacktunnelNestedStackResource090009D8-NESTED000006/00000000-0000-0000-0000-000000000009",
+        "StackId": "arn:aws:cloudformation:us-east-1:111122223333:stack/zae-tunnel-record-nested-tunnelNestedStacktunnelNestedStackResource090009D8-NESTED000001/00000000-0000-0000-0000-000000000001",
+        "StackName": "zae-tunnel-record-nested-tunnelNestedStacktunnelNestedStackResource090009D8-NESTED000001",
+        "Description": null,
+        "Parameters": null,
+        "CreationTime": "2026-12-13T01:41:46.209000+00:00",
+        "ExecutionStatus": "UNAVAILABLE",
+        "Status": "CREATE_COMPLETE",
+        "StatusReason": "Only executable from the root change set.",
+        "NotificationARNs": [],
+        "RollbackConfiguration": {},
+        "Capabilities": [],
+        "Tags": null,
+        "ParentChangeSetId": "arn:aws:cloudformation:us-east-1:111122223333:changeSet/record-keeps/00000000-0000-0000-0000-000000000010",
+        "IncludeNestedStacks": true,
+        "RootChangeSetId": "arn:aws:cloudformation:us-east-1:111122223333:changeSet/record-keeps/00000000-0000-0000-0000-000000000010",
+        "OnStackFailure": null,
+        "ImportExistingResources": null,
+        "StackDriftStatus": null,
+        "DeploymentMode": null,
+        "DeploymentConfig": {
+          "Mode": "STANDARD",
+          "DisableRollback": false
+        }
+      },
+      "issuerNestedStackissuerNestedStackResource41BDBB12": {
+        "Changes": [
+          {
+            "Type": "Resource",
+            "ResourceChange": {
+              "Action": "Modify",
+              "LogicalResourceId": "githubApi7E4A9988",
+              "PhysicalResourceId": "abcde00002",
+              "ResourceType": "AWS::ApiGatewayV2::Api",
+              "Replacement": "False",
+              "Scope": ["Properties"],
+              "Details": [
+                {
+                  "Target": {
+                    "Attribute": "Properties",
+                    "Name": "Description",
+                    "RequiresRecreation": "Never"
+                  },
+                  "Evaluation": "Static",
+                  "ChangeSource": "DirectModification"
+                }
+              ]
+            }
+          }
+        ],
+        "ChangeSetName": "record-keeps-tunnelNestedStacktunnelNestedS-issuerNestedStackissuerNestedStackResource-NESTED000007",
+        "ChangeSetId": "arn:aws:cloudformation:us-east-1:111122223333:changeSet/record-keeps-tunnelNestedStacktunnelNestedS-issuerNestedStackissuerNestedStackResource-NESTED000007/00000000-0000-0000-0000-000000000011",
+        "StackId": "arn:aws:cloudformation:us-east-1:111122223333:stack/zae-tunnel-record-nested-tunnelNestedStackt-issuerNestedStackissuerNestedStackResource-NESTED000002/00000000-0000-0000-0000-000000000002",
+        "StackName": "zae-tunnel-record-nested-tunnelNestedStackt-issuerNestedStackissuerNestedStackResource-NESTED000002",
+        "Description": null,
+        "Parameters": null,
+        "CreationTime": "2026-12-13T01:41:48.841000+00:00",
+        "ExecutionStatus": "UNAVAILABLE",
+        "Status": "CREATE_COMPLETE",
+        "StatusReason": "Only executable from the root change set.",
+        "NotificationARNs": [],
+        "RollbackConfiguration": {},
+        "Capabilities": [],
+        "Tags": null,
+        "ParentChangeSetId": "arn:aws:cloudformation:us-east-1:111122223333:changeSet/record-keeps-tunnelNestedStacktunnelNestedStackResource090009D8-NESTED000006/00000000-0000-0000-0000-000000000009",
+        "IncludeNestedStacks": true,
+        "RootChangeSetId": "arn:aws:cloudformation:us-east-1:111122223333:changeSet/record-keeps/00000000-0000-0000-0000-000000000010",
+        "OnStackFailure": null,
+        "ImportExistingResources": null,
+        "StackDriftStatus": null,
+        "DeploymentMode": null,
+        "DeploymentConfig": {
+          "Mode": "STANDARD",
+          "DisableRollback": false
+        }
+      }
+    },
+    "moves": {
+      "root": {
+        "Changes": [
+          {
+            "Type": "Resource",
+            "ResourceChange": {
+              "Action": "Add",
+              "LogicalResourceId": "movedTunnel",
+              "PhysicalResourceId": "arn:aws:cloudformation:us-east-1:111122223333:stack/zae-tunnel-record-nested-movedTunnel-NESTED000008/00000000-0000-0000-0000-000000000012",
+              "ResourceType": "AWS::CloudFormation::Stack",
+              "Scope": [],
+              "Details": [],
+              "ChangeSetId": "arn:aws:cloudformation:us-east-1:111122223333:changeSet/record-moves-movedTunnel-NESTED000009/00000000-0000-0000-0000-000000000013"
+            }
+          },
+          {
+            "Type": "Resource",
+            "ResourceChange": {
+              "PolicyAction": "Delete",
+              "Action": "Remove",
+              "LogicalResourceId": "tunnelNestedStacktunnelNestedStackResource090009D8",
+              "PhysicalResourceId": "arn:aws:cloudformation:us-east-1:111122223333:stack/zae-tunnel-record-nested-tunnelNestedStacktunnelNestedStackResource090009D8-NESTED000001/00000000-0000-0000-0000-000000000001",
+              "ResourceType": "AWS::CloudFormation::Stack",
+              "Scope": [],
+              "Details": []
+            }
+          }
+        ],
+        "ChangeSetName": "record-moves",
+        "ChangeSetId": "arn:aws:cloudformation:us-east-1:111122223333:changeSet/record-moves/00000000-0000-0000-0000-000000000014",
+        "StackId": "arn:aws:cloudformation:us-east-1:111122223333:stack/zae-tunnel-record-nested/00000000-0000-0000-0000-000000000005",
+        "StackName": "zae-tunnel-record-nested",
+        "Description": null,
+        "Parameters": null,
+        "CreationTime": "2026-12-13T01:42:42.053000+00:00",
+        "ExecutionStatus": "AVAILABLE",
+        "Status": "CREATE_COMPLETE",
+        "StatusReason": null,
+        "NotificationARNs": [],
+        "RollbackConfiguration": {},
+        "Capabilities": [],
+        "Tags": null,
+        "ParentChangeSetId": null,
+        "IncludeNestedStacks": true,
+        "RootChangeSetId": null,
+        "OnStackFailure": null,
+        "ImportExistingResources": null,
+        "StackDriftStatus": null,
+        "DeploymentMode": null,
+        "DeploymentConfig": {
+          "Mode": "STANDARD",
+          "DisableRollback": false
+        }
+      },
+      "movedTunnel": {
+        "Changes": [
+          {
+            "Type": "Resource",
+            "ResourceChange": {
+              "Action": "Add",
+              "LogicalResourceId": "homeApiA6A4DE6A",
+              "ResourceType": "AWS::ApiGatewayV2::Api",
+              "Scope": [],
+              "Details": []
+            }
+          },
+          {
+            "Type": "Resource",
+            "ResourceChange": {
+              "Action": "Add",
+              "LogicalResourceId": "issuerNestedStackissuerNestedStackResource41BDBB12",
+              "PhysicalResourceId": "arn:aws:cloudformation:us-east-1:111122223333:stack/zae-tunnel-record-nested-movedTunnel-NESTED000010-issuerNestedStackissuerNestedStackResource-NESTED000011/00000000-0000-0000-0000-000000000015",
+              "ResourceType": "AWS::CloudFormation::Stack",
+              "Scope": [],
+              "Details": [],
+              "ChangeSetId": "arn:aws:cloudformation:us-east-1:111122223333:changeSet/record-moves-movedTunnel-NESTED000009-issuerNestedStackissuerNestedStackResource41BDBB-NESTED000012/00000000-0000-0000-0000-000000000016"
+            }
+          }
+        ],
+        "ChangeSetName": "record-moves-movedTunnel-NESTED000009",
+        "ChangeSetId": "arn:aws:cloudformation:us-east-1:111122223333:changeSet/record-moves-movedTunnel-NESTED000009/00000000-0000-0000-0000-000000000013",
+        "StackId": "arn:aws:cloudformation:us-east-1:111122223333:stack/zae-tunnel-record-nested-movedTunnel-NESTED000008/00000000-0000-0000-0000-000000000012",
+        "StackName": "zae-tunnel-record-nested-movedTunnel-NESTED000008",
+        "Description": null,
+        "Parameters": null,
+        "CreationTime": "2026-12-13T01:42:44.520000+00:00",
+        "ExecutionStatus": "UNAVAILABLE",
+        "Status": "CREATE_COMPLETE",
+        "StatusReason": "Only executable from the root change set.",
+        "NotificationARNs": [],
+        "RollbackConfiguration": {},
+        "Capabilities": [],
+        "Tags": null,
+        "ParentChangeSetId": "arn:aws:cloudformation:us-east-1:111122223333:changeSet/record-moves/00000000-0000-0000-0000-000000000014",
+        "IncludeNestedStacks": true,
+        "RootChangeSetId": "arn:aws:cloudformation:us-east-1:111122223333:changeSet/record-moves/00000000-0000-0000-0000-000000000014",
+        "OnStackFailure": null,
+        "ImportExistingResources": null,
+        "StackDriftStatus": null,
+        "DeploymentMode": null,
+        "DeploymentConfig": {
+          "Mode": "STANDARD",
+          "DisableRollback": false
+        }
+      },
+      "issuerNestedStackissuerNestedStackResource41BDBB12": {
+        "Changes": [
+          {
+            "Type": "Resource",
+            "ResourceChange": {
+              "Action": "Add",
+              "LogicalResourceId": "githubApi7E4A9988",
+              "ResourceType": "AWS::ApiGatewayV2::Api",
+              "Scope": [],
+              "Details": []
+            }
+          }
+        ],
+        "ChangeSetName": "record-moves-movedTunnel-NESTED000009-issuerNestedStackissuerNestedStackResource41BDBB-NESTED000012",
+        "ChangeSetId": "arn:aws:cloudformation:us-east-1:111122223333:changeSet/record-moves-movedTunnel-NESTED000009-issuerNestedStackissuerNestedStackResource41BDBB-NESTED000012/00000000-0000-0000-0000-000000000016",
+        "StackId": "arn:aws:cloudformation:us-east-1:111122223333:stack/zae-tunnel-record-nested-movedTunnel-NESTED000010-issuerNestedStackissuerNestedStackResource-NESTED000011/00000000-0000-0000-0000-000000000015",
+        "StackName": "zae-tunnel-record-nested-movedTunnel-NESTED000010-issuerNestedStackissuerNestedStackResource-NESTED000011",
+        "Description": null,
+        "Parameters": null,
+        "CreationTime": "2026-12-13T01:42:46.795000+00:00",
+        "ExecutionStatus": "UNAVAILABLE",
+        "Status": "CREATE_COMPLETE",
+        "StatusReason": "Only executable from the root change set.",
+        "NotificationARNs": [],
+        "RollbackConfiguration": {},
+        "Capabilities": [],
+        "Tags": null,
+        "ParentChangeSetId": "arn:aws:cloudformation:us-east-1:111122223333:changeSet/record-moves-movedTunnel-NESTED000009/00000000-0000-0000-0000-000000000013",
+        "IncludeNestedStacks": true,
+        "RootChangeSetId": "arn:aws:cloudformation:us-east-1:111122223333:changeSet/record-moves/00000000-0000-0000-0000-000000000014",
+        "OnStackFailure": null,
+        "ImportExistingResources": null,
+        "StackDriftStatus": null,
+        "DeploymentMode": null,
+        "DeploymentConfig": {
+          "Mode": "STANDARD",
+          "DisableRollback": false
+        }
+      }
+    },
+    "beside": {
+      "root": {
+        "Changes": [
+          {
+            "Type": "Resource",
+            "ResourceChange": {
+              "Action": "Add",
+              "LogicalResourceId": "another",
+              "ResourceType": "AWS::CloudFormation::WaitConditionHandle",
+              "Scope": [],
+              "Details": []
+            }
+          }
+        ],
+        "ChangeSetName": "record-beside",
+        "ChangeSetId": "arn:aws:cloudformation:us-east-1:111122223333:changeSet/record-beside/00000000-0000-0000-0000-000000000017",
+        "StackId": "arn:aws:cloudformation:us-east-1:111122223333:stack/zae-tunnel-record-nested/00000000-0000-0000-0000-000000000005",
+        "StackName": "zae-tunnel-record-nested",
+        "Description": null,
+        "Parameters": null,
+        "CreationTime": "2026-12-13T01:43:43.024000+00:00",
+        "ExecutionStatus": "AVAILABLE",
+        "Status": "CREATE_COMPLETE",
+        "StatusReason": null,
+        "NotificationARNs": [],
+        "RollbackConfiguration": {},
+        "Capabilities": [],
+        "Tags": null,
+        "ParentChangeSetId": null,
+        "IncludeNestedStacks": true,
+        "RootChangeSetId": null,
+        "OnStackFailure": null,
+        "ImportExistingResources": null,
+        "StackDriftStatus": null,
+        "DeploymentMode": null,
+        "DeploymentConfig": {
+          "Mode": "STANDARD",
+          "DisableRollback": false
+        }
+      }
+    },
+    "none": {
+      "root": {
+        "Changes": [],
+        "ChangeSetName": "record-none",
+        "ChangeSetId": "arn:aws:cloudformation:us-east-1:111122223333:changeSet/record-none/00000000-0000-0000-0000-000000000018",
+        "StackId": "arn:aws:cloudformation:us-east-1:111122223333:stack/zae-tunnel-record-nested/00000000-0000-0000-0000-000000000005",
+        "StackName": "zae-tunnel-record-nested",
+        "Description": null,
+        "Parameters": null,
+        "CreationTime": "2026-12-13T01:44:22.793000+00:00",
+        "ExecutionStatus": "UNAVAILABLE",
+        "Status": "FAILED",
+        "StatusReason": "The submitted information didn't contain changes. Submit different information to create a change set.",
+        "NotificationARNs": [],
+        "RollbackConfiguration": {},
+        "Capabilities": [],
+        "Tags": null,
+        "ParentChangeSetId": null,
+        "IncludeNestedStacks": true,
+        "RootChangeSetId": null,
+        "OnStackFailure": null,
+        "ImportExistingResources": null,
+        "StackDriftStatus": null,
+        "DeploymentMode": null,
+        "DeploymentConfig": {
+          "Mode": "STANDARD",
+          "DisableRollback": false
+        }
+      }
+    },
+    "excluded": {
+      "root": {
+        "Changes": [
+          {
+            "Type": "Resource",
+            "ResourceChange": {
+              "Action": "Modify",
+              "LogicalResourceId": "tunnelNestedStacktunnelNestedStackResource090009D8",
+              "PhysicalResourceId": "arn:aws:cloudformation:us-east-1:111122223333:stack/zae-tunnel-record-nested-tunnelNestedStacktunnelNestedStackResource090009D8-NESTED000001/00000000-0000-0000-0000-000000000001",
+              "ResourceType": "AWS::CloudFormation::Stack",
+              "Replacement": "False",
+              "Scope": ["Properties"],
+              "Details": [
+                {
+                  "Target": {
+                    "Attribute": "Properties",
+                    "Name": "TemplateURL",
+                    "RequiresRecreation": "Never"
+                  },
+                  "Evaluation": "Static",
+                  "ChangeSource": "DirectModification"
+                }
+              ]
+            }
+          }
+        ],
+        "ChangeSetName": "record-excluded",
+        "ChangeSetId": "arn:aws:cloudformation:us-east-1:111122223333:changeSet/record-excluded/00000000-0000-0000-0000-000000000019",
+        "StackId": "arn:aws:cloudformation:us-east-1:111122223333:stack/zae-tunnel-record-nested/00000000-0000-0000-0000-000000000005",
+        "StackName": "zae-tunnel-record-nested",
+        "Description": null,
+        "Parameters": null,
+        "CreationTime": "2026-12-13T01:45:04.495000+00:00",
+        "ExecutionStatus": "AVAILABLE",
+        "Status": "CREATE_COMPLETE",
+        "StatusReason": null,
+        "NotificationARNs": [],
+        "RollbackConfiguration": {},
+        "Capabilities": [],
+        "Tags": null,
+        "ParentChangeSetId": null,
+        "IncludeNestedStacks": false,
+        "RootChangeSetId": null,
+        "OnStackFailure": null,
+        "ImportExistingResources": null,
+        "StackDriftStatus": null,
+        "DeploymentMode": null,
+        "DeploymentConfig": {
+          "Mode": "STANDARD",
+          "DisableRollback": false
+        }
+      }
+    }
+  }
+}
