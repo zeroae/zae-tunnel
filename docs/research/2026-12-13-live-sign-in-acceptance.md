@@ -61,7 +61,7 @@ The page reported `sign-in needed` but left **Sign in with GitHub** disabled. Th
 
 The issuer refused the expired grant correctly. In the same `PageSignIn` instance, a refused renewal cleared the stored sign-in but left the previous access token in memory. The `signedIn` getter still returned true, so the page disabled its sign-in button. After a reload, the new instance correctly reported that the user was signed out.
 
-We reproduced this with the existing issuer fixture. Give the access token a one-second lifetime, complete sign-in, return `invalid_grant` on renewal and inspect `signedIn` on the same object immediately after the rejection. The expected value is false. The release candidate returned true even with empty storage. The existing refusal test creates a fresh instance before the refusal, so it misses the retained token. Clearing the held token when the matching saved sign-in is discarded passed this check and all 27 tests from `packages/zae-tunnel/test/issuer.test.mjs` in an isolated experiment. The live run used the unchanged candidate.
+We reproduced this with the issuer fixture. We gave the access token a one-second lifetime, completed sign-in, returned `invalid_grant` on renewal and checked `signedIn` on the same object. The first build returned true even with empty storage. Its refusal test used a fresh instance, which missed the retained token. Clearing the held token when the matching saved sign-in is discarded passed this check and all 27 tests from `packages/zae-tunnel/test/issuer.test.mjs` in an isolated experiment. The live run used the unchanged candidate.
 
 [Bug #419](https://github.com/zeroae/zae-tunnel/issues/419) tracks this result. [PR #420](https://github.com/zeroae/zae-tunnel/pull/420) adds a regression test and clears the held token inside the existing check for a matching refresh token. We verified re-entry with the proposed fix in Chromium against fixtures. The package's 127 tests passed locally.
 
@@ -84,7 +84,7 @@ Fixtures alone cover a person outside the organisation, an organisation member o
 
 ## Cleanup of the first deployment
 
-We removed the test tunnel, deleted the page contents and the SSM parameter, and verified deletion of both acceptance stacks and the site bucket. All five test KMS keys entered pending deletion. The imported App key was scheduled for 20 December 2026 and the four stack keys for 12 January 2027. GitHub confirmed the original active maintainer role after cleanup. The private GitHub App remained installed for its owner to retire separately.
+We removed the test tunnel, deleted the page contents and the SSM parameter, and verified deletion of both acceptance stacks and the site bucket. All five test KMS keys entered pending deletion. The imported App key was scheduled for 20 December 2026 and the four stack keys for 12 January 2027. GitHub confirmed the original active maintainer role after cleanup. The owner later removed the test App.
 
 ## Follow-up on the merged setup and browser fixes
 
@@ -120,4 +120,4 @@ The owner tapped **Sign out** and saw **Signed out of the tunnel**. The issuer h
 
 ### Cleanup of the follow-up deployment
 
-At 19:47 we confirmed that CloudFormation had deleted the test stack and that the site bucket and secret parameter were gone. All three test KMS keys were pending deletion. The imported App key was scheduled for 20 December 2026 and the two stack keys for 12 January 2027. We left the private GitHub App installed for its owner to retire separately.
+At 19:47 we confirmed that CloudFormation had deleted the test stack and that the site bucket and secret parameter were gone. All three test KMS keys were pending deletion. The imported App key was scheduled for 20 December 2026 and the two stack keys for 12 January 2027. The owner removed all zae-tunnel Apps. We confirmed that the organisation listed no remaining zae-tunnel App installations.
