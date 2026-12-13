@@ -39,7 +39,7 @@ When CDK's command line asks to approve a change that broadens IAM, at the two s
 | `zae-tunnel-cdk-update`                                                                        | no       | Stopped at the first step, applied nothing, and deleted the change set         |
 | `zae-tunnel-cdk-update`                                                                        | yes      | Asked at each step, and applied the change once each was answered `y`          |
 
-No run shows `--yes`, the policies `any-change` and `destructive`, or what is left where a person answers `n`.
+The change set says which step stopped: CDK deletes the one it has just made where the first step is not approved, and the second leaves it. No run shows `--yes`, the policies `any-change` and `destructive`, or what is left where a person answers `n`.
 
 To record it again, which writes to AWS and so is the owner's step, in an account where nothing else is called `zae-tunnel-record-approval`: build the package, sign in, and run it on Linux from the package's folder, with CDK's command line of `infra/`:
 
