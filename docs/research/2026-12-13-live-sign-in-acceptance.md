@@ -30,18 +30,18 @@ At 06:03:14 the same access token sent to `GET /tunnels` returned HTTP 200 at A 
 
 We opened one encrypted session from the 0.2.0 CLI to the 0.2.0 device agent. We sent a fresh random challenge about once a second on one TCP stream and compared the replies byte for byte. A separate process kept the access token from the last successful renewal in memory and called A with it about every two seconds. Neither client signed in again during this measurement.
 
-| Time | Observation |
-| --- | --- |
-| 06:04:14.943 | The session opened. |
-| 06:04:25.417 | Renewal succeeded and the access token returned HTTP 200. |
+| Time         | Observation                                                                                     |
+| ------------ | ----------------------------------------------------------------------------------------------- |
+| 06:04:14.943 | The session opened.                                                                             |
+| 06:04:25.417 | Renewal succeeded and the access token returned HTTP 200.                                       |
 | 06:04:25.824 | GitHub acknowledged removal. We used this as time zero and confirmed the membership was absent. |
 | 06:04:26.722 | The next renewal failed with `sign-in needed` after 0.898 seconds. The issuer logged a refusal. |
-| 06:04:26.847 | The previously issued token still returned HTTP 200. |
-| 06:06:06.918 | The first sampled HTTP 401 arrived about 101 seconds after removal. |
-| 06:06:12.630 | The last valid echo arrived after 106.806 seconds. We verified 117 echoes in all. |
-| 06:06:18.635 | The next read timed out after five seconds. We stopped sending challenges. |
-| 06:06:27.834 | We verified that GitHub had restored the same member to the original maintainer role. |
-| 06:07:13.647 | The CLI log recorded `refused: grant expired` about 168 seconds after removal. |
+| 06:04:26.847 | The previously issued token still returned HTTP 200.                                            |
+| 06:06:06.918 | The first sampled HTTP 401 arrived about 101 seconds after removal.                             |
+| 06:06:12.630 | The last valid echo arrived after 106.806 seconds. We verified 117 echoes in all.               |
+| 06:06:18.635 | The next read timed out after five seconds. We stopped sending challenges.                      |
+| 06:06:27.834 | We verified that GitHub had restored the same member to the original maintainer role.           |
+| 06:07:13.647 | The CLI log recorded `refused: grant expired` about 168 seconds after removal.                  |
 
 With these settings the upper bound was 240 seconds. Both the last successful response and the later grant refusal fell within it. The timeout alone cannot establish the instant the session ended. We measured one removal, so the first refused renewal is an observation, not a guaranteed propagation delay.
 
@@ -69,14 +69,14 @@ We reproduced this with the issuer fixture. We gave the access token a one-secon
 
 The [proof's answer](https://github.com/zeroae/zae-tunnel/issues/352#issuecomment-7626715041) lists the gates. We used the scope agreed in [#384](https://github.com/zeroae/zae-tunnel/issues/384) for the live cases.
 
-| Gate | Result and evidence |
-| --- | --- |
-| 1. A retry cannot bypass membership | Met. The release checks a spent token that still carries a retry response. The removed-member replay test in `crates/zae-tunnel-issuer/tests/renewal.rs` passed locally, along with 25 other issuer tests across exchange, metadata, refusals and renewal. We did not replay a real credential. |
-| 2. Issuer first | Met. The staged deployment above served both discovery documents and public keys before either JWT authorizer existed. |
-| 3. Upgrade guidance and agent discovery | Met. The 0.1.1 executable results above match the guidance in `docs/sign-in/github.md`. The default agent floor check passed at 0.2.0. The new agent kept the second address. Its standard discovery document was available and the legacy path returned 404. |
-| 4. Security review coverage | Met. The sign-in rule in `scripts/ci/security-paths.sh` covers the entire issuer crate, including the renewal check, client document fetch, GitHub callback with its cookie and state, and rejection of requests missing a resource. |
-| 5. Live acceptance | Met across both runs. The first run covered the live cases. The follow-up confirmed that [#420](https://github.com/zeroae/zae-tunnel/pull/420) fixed re-entry after expiry and verified browser sign-out against the issuer's records. |
-| 6. Accurate metadata | Met. The live OAuth and OpenID discovery documents agreed. They listed code and refresh grants, the code response type, public client authentication, S256, revocation and client document support. They advertised neither a device grant, client credentials, secret-based authentication nor a registration endpoint. The key set exposed one public RSA key. |
+| Gate                                    | Result and evidence                                                                                                                                                                                                                                                                                                                                              |
+| --------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| 1. A retry cannot bypass membership     | Met. The release checks a spent token that still carries a retry response. The removed-member replay test in `crates/zae-tunnel-issuer/tests/renewal.rs` passed locally, along with 25 other issuer tests across exchange, metadata, refusals and renewal. We did not replay a real credential.                                                                  |
+| 2. Issuer first                         | Met. The staged deployment above served both discovery documents and public keys before either JWT authorizer existed.                                                                                                                                                                                                                                           |
+| 3. Upgrade guidance and agent discovery | Met. The 0.1.1 executable results above match the guidance in `docs/sign-in/github.md`. The default agent floor check passed at 0.2.0. The new agent kept the second address. Its standard discovery document was available and the legacy path returned 404.                                                                                                    |
+| 4. Security review coverage             | Met. The sign-in rule in `scripts/ci/security-paths.sh` covers the entire issuer crate, including the renewal check, client document fetch, GitHub callback with its cookie and state, and rejection of requests missing a resource.                                                                                                                             |
+| 5. Live acceptance                      | Met across both runs. The first run covered the live cases. The follow-up confirmed that [#420](https://github.com/zeroae/zae-tunnel/pull/420) fixed re-entry after expiry and verified browser sign-out against the issuer's records.                                                                                                                           |
+| 6. Accurate metadata                    | Met. The live OAuth and OpenID discovery documents agreed. They listed code and refresh grants, the code response type, public client authentication, S256, revocation and client document support. They advertised neither a device grant, client credentials, secret-based authentication nor a registration endpoint. The key set exposed one public RSA key. |
 
 ## Limits of the evidence
 

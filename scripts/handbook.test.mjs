@@ -1700,9 +1700,13 @@ test("the GitHub page bounds a removed person by this issuer's own figures, an a
       removing.includes(`(../reference/construct.md#${setting})`),
       `the bound does not link to ${setting}`,
     );
-  // What was seen of it, and what was not.
-  assert.match(removing, /seen live/);
-  assert.match(removing, /open session[^.]*(was not|not seen)/);
+  // The live measurement used shorter lifetimes than the defaults above.
+  assert.ok(
+    removing.includes(
+      "2026-12-13-live-sign-in-acceptance.md#how-long-a-removed-member-could-still-use-the-tunnel",
+    ),
+    "link to the measured session cutoff in the live acceptance record",
+  );
 
   const lasts = section(GITHUB_PAGE, "How long a sign-in lasts").replace(
     /\s+/g,
@@ -1887,6 +1891,8 @@ test("the GitHub page lists the seven site assumptions an operator checks, each 
     assert.match(row[2], /^(Pass|Fail|Unknown)\b/, row[0]);
     assert.notEqual(row[3], "", `${row[0]} says nothing for the reader's site`);
   }
+  const cli = rows.find(([id]) => id === "SA7");
+  assert.match(cli[2], /^Pass\b/, "the published CLI document worked in #384");
   const text = site.replace(/\s+/g, " ");
   assert.match(text, /Two things are claimed nowhere/);
   assert.match(text, /SAML single sign-on/);
