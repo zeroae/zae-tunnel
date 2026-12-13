@@ -18,7 +18,7 @@ use url::Url;
 
 use crate::Broker;
 
-/// How long the metadata document at an address may take to be read. The addresses are
+/// How long the discovery document at an address may take to be read. The addresses are
 /// read side by side, so an address that takes a connection and never answers holds up
 /// what waits on the check by this much, and not by the time any other request may take:
 /// a sign-in, and each renewal of one, which a command makes before it asks the broker
@@ -26,7 +26,7 @@ use crate::Broker;
 /// that differ from the last.
 pub const CONFIRMING: Duration = Duration::from_secs(3);
 
-/// Where a broker of release 0.1.x serves its metadata document, at each of its addresses.
+/// Where a broker of release 0.1.x serves its discovery document, at each of its addresses.
 /// A broker at the construct's own pool serves it still, beside [`RESOURCE`].
 pub const DOCUMENT: &str = "/.well-known/zae-tunnel";
 

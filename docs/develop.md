@@ -1,24 +1,26 @@
 # Develop and release
 
-The repository is a Cargo workspace (`crates/`, and the test app in `examples/`), a pnpm workspace for the npm packages and the examples (`packages/`, `examples/`), and a CDK app for zae-tunnel's own deployments (`infra/`). `rustup` takes the Rust toolchain's version from `rust-toolchain.toml`, and pnpm its own from the root `package.json`. Without pnpm installed, run `npx pnpm@<the packageManager version>` in its place.
+This repository contains Rust crates in `crates/`, npm packages in `packages/`, examples in `examples/` and our CDK deployments in `infra/`. Install Rust with `rustup` so it uses `rust-toolchain.toml`. Use the pnpm version in `package.json` under `packageManager`.
 
 ## Build, test and lint
 
-Run each from the checkout's root.
+Run `pnpm install --frozen-lockfile` from the repository root before building the JavaScript packages. Run the commands below from the same directory.
 
-|       | Rust crates                                                                           | npm packages                            | Python package                       |
-| ----- | ------------------------------------------------------------------------------------- | --------------------------------------- | ------------------------------------ |
-| Build | `cargo build --workspace`                                                             | `pnpm build`                            | `scripts/build-python.sh <folder>`   |
-| Test  | `cargo test --workspace`                                                              | `pnpm test` (installs and builds first) | `scripts/test-python.sh`             |
-| Lint  | `cargo fmt --all -- --check`, `cargo clippy --workspace --all-targets -- -D warnings` | `pnpm lint` (`pnpm format` fixes)       | the Rust lints cover its native part |
+|       | Rust crates                                                                           | npm packages                      | Python package                       |
+| ----- | ------------------------------------------------------------------------------------- | --------------------------------- | ------------------------------------ |
+| Build | `cargo build --workspace`                                                             | `pnpm build`                      | `scripts/build-python.sh <folder>`   |
+| Test  | `cargo test --workspace`                                                              | `pnpm test` (builds first)        | `scripts/test-python.sh`             |
+| Lint  | `cargo fmt --all -- --check`, `cargo clippy --workspace --all-targets -- -D warnings` | `pnpm lint` (`pnpm format` fixes) | the Rust lints cover its native part |
 
-`pnpm build` needs `cargo` too: the construct's package builds the broker's Lambda and the issuer's for arm64 and holds them, which takes `clang` anywhere but on arm64 Linux. `pnpm test` also runs `scripts/*.test.mjs`, which hold what is true of every crate, package and pull request workflow; one of them runs a workflow's step against a stand-in for `gh`, which needs `jq`, and the registries wizard's and the GitHub App wizard's tests run each on a terminal of util-linux's `script`, so they run on Linux; the second's run the AWS CLI and OpenSSL against AWS's emulator. One file of them runs on its own with `node --test scripts/<file>.test.mjs`.
+The CDK build packages the broker and issuer as arm64 Lambdas. You’ll need Cargo and, unless you’re on arm64 Linux, Clang.
+
+`pnpm test` builds the packages, runs their tests and checks the repository and release workflows. To run a single test file, use `node --test scripts/<file>.test.mjs`. Workflow tests need `jq`. The wizard tests run on Linux and use `script` from util-linux to simulate a terminal. The GitHub App wizard also needs the AWS CLI and OpenSSL.
 
 The Python package is built by maturin, and needs `python3` with `venv`. Its tests run under `unittest`, against a stand-in for a broker and a device (`crates/zae-tunnel/examples/stand_in.rs`), with no AWS.
 
 ### What the broker's tests need
 
-On Linux the broker's and the issuer's tests, the joined tests at the issuer that ships (`crates/zae-tunnel/tests/joined/issuer.rs`), the npm package's at it in a browser (`packages/zae-tunnel/test/production-issuer.test.mjs`, which builds and runs `crates/zae-tunnel/examples/issuer.rs`), the tests of the shipping clients at an OpenID Connect issuer that zae-tunnel does not ship (`scripts/independent-issuer.test.mjs`, which builds and runs `crates/zae-tunnel-broker/examples/at_an_independent_issuer`), the official MCP SDK's at the issuer (`scripts/mcp-sdk.test.mjs`, which builds and runs `crates/zae-tunnel-issuer/examples/on_loopback.rs`), and the tests of the GitHub App's wizard (`scripts/github-app-wizard.test.mjs`), run against AWS's emulator, on loopback, and fail until the pinned version of it is in your cache. Install it once, which takes 1.2 GB:
+On Linux, install the pinned AWS emulator before running the integration tests. It takes about 1.2 GB of disk space. The broker, issuer, CLI, browser, independent issuer, MCP SDK and GitHub App wizard tests use it on loopback.
 
 ```sh
 scripts/install-aws-emulator.sh
@@ -116,7 +118,16 @@ Two pages are for people who work on the repository, and stay beside what they a
 
 ## Release
 
-A release is a `v*` tag of the one version that the root `Cargo.toml` declares, and [`release.yml`](https://github.com/zeroae/zae-tunnel/blob/main/.github/workflows/release.yml) makes it. To cut one, merge the change of the version to `main` (in `[workspace.package]` and in each line of `[workspace.dependencies]`, where the crates ask for each other at exactly it; `pnpm test` fails until they agree), make sure the stack `zae-tunnel-github-actions`, which holds the role the release deploys with and is deployed by hand, is what `main` makes of `infra/github-actions.ts`, run the full list on your own machine with the two speed numbers enforced, as [the infrastructure's page](https://github.com/zeroae/zae-tunnel/blob/main/infra/README.md#the-run-of-the-examples) says, and push the tag. `main`'s deploy checks that stack after each merge, in its job `deploy-role`, and fails there, naming the command that deploys it, until it is deployed again ([the infrastructure's page](https://github.com/zeroae/zae-tunnel/blob/main/infra/README.md#the-role-github-actions-deploys-with)); a release checks it the same way before any job signs in as the role, and stops there when it is out of date. The tag:
+### Before tagging
+
+1. Merge the version change into `main`. Set `workspace.package.version` and the exact internal versions under `workspace.dependencies` in `Cargo.toml`. Run `pnpm test` to check they agree.
+2. Verify that `zae-tunnel-github-actions` matches `infra/github-actions.ts`. The `deploy-role` job checks this before the release assumes the deployment role. [Update the role stack](https://github.com/zeroae/zae-tunnel/blob/main/infra/README.md#the-role-github-actions-deploys-with) if it differs.
+3. Check [trusted publishing](#the-maintainers-one-time-steps-on-the-registries) for every new package, including `zae-tunnel-issuer`. Run the [full examples with both speed checks](https://github.com/zeroae/zae-tunnel/blob/main/infra/README.md#the-run-of-the-examples).
+4. **For 0.2.0**, complete the [live acceptance record](https://github.com/zeroae/zae-tunnel/issues/384) with the release code. The prototype used a different build. Check the [agent version floor](https://github.com/zeroae/zae-tunnel/issues/389) and run `CLIENT_DOCUMENT_CHECK=strict node --test scripts/client-document.test.mjs` to verify the published CLI document.
+
+### Publish the tag
+
+Replace `X.Y.Z` with the approved version. Pushing the tag starts [the release workflow](https://github.com/zeroae/zae-tunnel/blob/main/.github/workflows/release.yml).
 
 ```sh
 git tag vX.Y.Z && git push origin vX.Y.Z

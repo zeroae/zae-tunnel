@@ -1,17 +1,17 @@
 # Write a client
 
-A program or a page reaches a service of a tunnel through one of four clients: the Rust client, the npm package in Node, the Python package, and the same npm package in a page in a browser. They are one model. Each is the same core, keeps one session to each tunnel, pays for it once, keeps it through a network that drops for a while, and starts a fresh one after a session that was lost. Each has the same errors, by the same names.
+Choose the client for your application. All four share the same core, reuse a session across services on the same tunnel and report [errors by name](#errors-by-name).
 
-| Client | Its package                             | What it reaches a service with        |
-| ------ | --------------------------------------- | ------------------------------------- |
-| Rust   | the crate `zae-tunnel-client`           | connect and listen                    |
-| Node   | `@zeroae/zae-tunnel`                    | connect and listen, and the stand-ins |
-| Python | `zae-tunnel`, imported as `zae_tunnel`  | connect and listen                    |
-| A page | `@zeroae/zae-tunnel`, its browser build | the `fetch` and `WebSocket` stand-ins |
+| Environment | Package              | Connect using                            | Sign in using                  |
+| ----------- | -------------------- | ---------------------------------------- | ------------------------------ |
+| Rust        | `zae-tunnel-client`  | Byte stream or local listener            | [`SignIn`](#rust)              |
+| Node        | `@zeroae/zae-tunnel` | Stream, listener, `fetch` or `WebSocket` | [CLI token](#node)             |
+| Python      | `zae-tunnel`         | Byte stream or local listener            | [`zae_tunnel.SignIn`](#python) |
+| Browser     | `@zeroae/zae-tunnel` | `fetch` or `WebSocket`                   | [`PageSignIn`](#browser)       |
 
-A client takes two things: the broker's URL, and a function that gives a current access token for a person the broker signed in. With them it **connects** a stream to a service of a tunnel, which is a stream of bytes to the app on the device, and it **listens** on a port of this machine that leads to a service, for software that knows nothing of any tunnel. A page can do neither, so it reaches a service of the HTTP kind through stand-ins for `fetch` and `WebSocket`. Each client also lists its person's tunnels and their services.
+Use [connect](#connect) to read and write bytes in your program. Use [listen](#listen) to forward a local port for another application. Browsers can only reach HTTP services through the [browser API](#the-stand-ins-in-a-page).
 
-Every piece of Rust, JavaScript, Python and HTML on this page is from an example that is run as a test, and each names the example file it is from. [`examples/README.md`](https://github.com/zeroae/zae-tunnel/blob/main/examples/README.md) says how to run each against a deployment of your own. The rustdoc of the crate, the TSDoc in the npm package's types and the docstrings of the Python package say the rest.
+The examples below come from the [tested client programs](https://github.com/zeroae/zae-tunnel/blob/main/examples/README.md).
 
 ## Install
 
@@ -65,9 +65,13 @@ A change on `main` that no release has yet is taken from a checkout, built as [D
 
 ## Sign in
 
-A broker's people sign in at its issuer, by OAuth's authorization code grant with PKCE, and a client sends its person's access token to the broker with each call. A client is given the broker's host alone: it finds the issuer from the broker, and its client id there as [Choose who signs in](sign-in.md#how-a-client-gets-its-client-id) says. A program whose app already signs its people in at the deployment's issuer, for this broker, gives the client a token function of its own. Otherwise the Rust client, the Python package and a page each have a sign-in to use, and a program in Node, or in any other language, asks the command line for a token: `zae-tunnel auth token BROKER` prints one, renewed at each call ([Command line](command-line.md#sign-in-to-brokers)). A program that keeps a token a while asks with `--json`, which prints one JSON document of the token, as `access_token`, and the whole seconds it has left, as `expires_in`, so that the program knows when to ask again without reading the token.
+Give the client a broker URL and a function that returns a current access token for that broker. If your application already obtains one, use your own function. Otherwise choose the approach below. The clients discover the issuer and [select a client ID](sign-in.md#how-a-client-gets-its-client-id) from the broker hostname.
 
-**Rust.** `SignIn`, of the crate's feature `sign-in`, which is on by default, signs a person in through their browser and keeps the sign-in in a folder of your choosing. A `Client`'s token function calls its `access_token`. The example uses the sign-in that `zae-tunnel auth login` keeps, in the command line's folder:
+For Rust, Node and Python, run `zae-tunnel auth login` with the broker hostname first. Browser apps redirect the user to the issuer. Both flows use the OAuth authorization code grant with PKCE.
+
+### Rust
+
+The `sign-in` feature is enabled by default. This example finds the CLI’s saved sign-in and uses `SignIn::access_token` to renew it.
 
 ```rust title="examples/rust/src/main.rs"
 /// The sign-in that the command-line client keeps.
@@ -82,7 +86,7 @@ fn sign_in(broker: &str) -> Result<SignIn, Error> {
 }
 ```
 
-The command line signs in as its own client document where the broker names no client id, and an issuer renews a sign-in for the client it was made for alone. So the example names that document too, with `SignIn::with_client_document`, and can renew what the command line keeps. A program with sign-ins of its own, in a folder of its own, calls `SignIn::new` where its broker names a client id, or names a document that it publishes itself:
+A refresh token belongs to the client that signed in. Use `SignIn::with_client_document` and `COMMAND_LINE_CLIENT_DOCUMENT` to reuse the CLI’s sign-in when the broker doesn’t publish a client ID. If your program stores its own sign-ins, use `SignIn::new` for a pre-registered ID or pass the URL of your own client document.
 
 ```rust title="examples/rust/src/lib.rs"
 pub fn kept_sign_in(broker: &str, folder: &Path) -> Result<SignIn, Error> {
@@ -99,7 +103,9 @@ let token = move || {
 };
 ```
 
-**Node.** The package takes the broker's URL and a token function, and has no sign-in for Node: a program asks the command line. The example's function runs `zae-tunnel auth token BROKER` for each token, so it holds no renewal and reads no file of the command line's ([`examples/node/token.mjs`](https://github.com/zeroae/zae-tunnel/blob/main/examples/node/token.mjs)):
+### Node
+
+The [example token function](https://github.com/zeroae/zae-tunnel/blob/main/examples/node/token.mjs) asks the command line for a token with `zae-tunnel auth token BROKER`. It never reads the CLI’s private files. If you cache tokens, use [`--json`](command-line.md#sign-in-to-brokers) to get `access_token` and `expires_in`. Renew before the token expires.
 
 ```js title="examples/node/main.mjs"
 import { Client } from "@zeroae/zae-tunnel";
@@ -110,7 +116,9 @@ import { commandLineToken } from "./token.mjs";
 const client = new Client(broker, commandLineToken(broker));
 ```
 
-**Python.** `zae_tunnel.SignIn` gives a current access token of the sign-in that `zae-tunnel auth login` keeps, renewed as it needs to be, from the folder that `ZAE_TUNNEL_CONFIG_DIR` names when it is set. It renews as the command line does: as the command line's client document, `https://zeroae.github.io/zae-tunnel/oauth/cli.json`, where the broker publishes no client id of its own. A `Client` is used under `async with`, which closes it, and its session, at the end:
+### Python
+
+`zae_tunnel.SignIn` renews the CLI’s saved sign-in using the same client ID. It respects `ZAE_TUNNEL_CONFIG_DIR`. Use `async with` to close the client and its session when you finish.
 
 ```python title="examples/python/example.py"
 async def main(broker: str, tunnel: str, service: str) -> int:
@@ -125,7 +133,9 @@ async def main(broker: str, tunnel: str, service: str) -> int:
     return 0
 ```
 
-**A page.** `PageSignIn` signs the page's person in with an ordinary redirect: it sends the person to the deployment's sign-in page, which sends them back to the page, so the page never sees their password. The page sends its person away when they ask to sign in:
+### Browser
+
+`PageSignIn` uses the OAuth helpers from the official MCP TypeScript SDK, bundled with the browser package. Your page never handles the password. When the user chooses to sign in, redirect them to the issuer.
 
 ```js title="examples/browser/main.mjs"
 window.signIn = async () => {
@@ -135,16 +145,20 @@ window.signIn = async () => {
 };
 ```
 
-and completes the sign-in when they come back. `complete` takes the sign-in's answer off the page's address, and says whether the tab holds a sign-in now:
+When the browser returns, `complete()` removes the authorization response from the URL and tells you whether the tab now has a sign-in.
 
 ```js title="examples/browser/main.mjs"
 signIn = new PageSignIn(form.elements.broker.value);
 if (await signIn.complete()) say("signed in");
 ```
 
-A deployment takes a page only at the addresses its owner lists: where the sign-in sends the person back, and whose pages may call the broker. [Reference: construct](reference/construct.md#brokerissuerownpool) has the two settings, the own pool's `pageRedirects` and `pageOrigins`.
+**Choose the constructor that matches your deployment.** The examples above use a broker that publishes a client ID.
 
-At a broker whose issuer is outside the deployment, a page is a client of that issuer by a client ID metadata document of its own: a JSON file published beside the page that lists the page's address among its `redirect_uris`. The page gives `PageSignIn` the document's address, `new PageSignIn(broker, { clientDocument })`, and the issuer's operator lists that address and the page's origin. `PageSignIn` reads the issuer from the broker's host alone, and signs in through the official MCP TypeScript SDK's OAuth operations, which the package's build holds.
+- **Default Cognito pool.** Configure [`pageRedirects`](reference/construct.md#brokerissuerownpool) with the exact return URL and [`pageOrigins`](reference/construct.md#pageorigins) with the origin.
+- **External issuer with a registered ID.** Register the redirect at the issuer and allow the origin at both the issuer and broker. Use `new PageSignIn(broker)`.
+- **Client document.** Publish a JSON document beside your page. Include its own HTTPS URL as `client_id` and the exact return URL in `redirect_uris`. Ask the operator to approve the document URL and page origin. Use `new PageSignIn(broker, { clientDocument })` **both before redirecting and on return**. The GitHub setup guide [lists the settings](sign-in/github.md#say-which-clients-it-takes).
+
+`signOut()` clears this tab. If the broker lists no return address for sign-out, the tab stays on your page and the browser remains signed in to the provider. [Explain this to users on shared machines](sign-in.md#what-signing-out-ends).
 
 ## Connect
 

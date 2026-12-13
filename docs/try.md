@@ -1,10 +1,13 @@
 # Your first tunnel
 
-This page takes you from nothing to a working tunnel in your own AWS account, and then removes everything it made. You deploy a broker, sign in to it, make a tunnel named `desk` and register it on a device, give it a service that leads to a small web server on the device, and fetch a file from that server through the tunnel from the command line.
+You’ll serve a file on a device and fetch it from your computer through a tunnel named `desk`. At the end you’ll delete the temporary deployment. You can run both ends on one machine.
 
-One machine can be both ends: your own machine, where you sign in and connect, and the device, where the tunnel is registered and its agent runs. Where a step says **on the device**, run it on the machine the tunnel is to be registered on, which may be the one you are at. Keep a few terminals open on it: the agent, the web server and `connect` each run until you stop them.
+| Where         | What you’ll do                                                                                             |
+| ------------- | ---------------------------------------------------------------------------------------------------------- |
+| Your computer | Deploy a broker, sign in and create a registration code. Later, connect to the device at `127.0.0.1:8081`. |
+| Device        | Register `desk`, run the agent and serve `hello.txt` on `127.0.0.1:8080`.                                  |
 
-The deployment costs about $1 a month while it stands, for its signing key, and each session that starts costs $0.05; this walk starts one or two ([What it costs](operate.md#what-it-costs)).
+Keep separate terminals open for the agent, the web server and `connect`. The signing key costs about $1 per month while the deployment exists. This tutorial starts one or two sessions at $0.05 each. See [What it costs](operate.md#what-it-costs).
 
 ## What you need
 
@@ -18,21 +21,21 @@ The deployment costs about $1 a month while it stands, for its signing key, and 
 
 ![A person at the command line, signed in, asks the broker for a tunnel by its name. The broker checks that the person has no tunnel of that name, makes a one-use activation in AWS Systems Manager, and gives the person a registration code. The person carries the code to the device, where zae-tunnel create, with no sign-in, registers the device with Systems Manager as a managed node and keeps the tunnel's keys. The device's agent then reports the tunnel and its public key to the broker, and opens its channel with AWS's session service: the tunnel is online.](assets/diagrams/registration.svg#gh-light-mode-only)![A person at the command line, signed in, asks the broker for a tunnel by its name. The broker checks that the person has no tunnel of that name, makes a one-use activation in AWS Systems Manager, and gives the person a registration code. The person carries the code to the device, where zae-tunnel create, with no sign-in, registers the device with Systems Manager as a managed node and keeps the tunnel's keys. The device's agent then reports the tunnel and its public key to the broker, and opens its channel with AWS's session service: the tunnel is online.](assets/diagrams/registration-dark.svg#gh-dark-mode-only)
 
-The owner makes a tunnel at the broker, signed in, and gets a **registration code** for it: a one-use code that registers that tunnel on a device and signs nobody in. The code is what lets the device in, so the device needs no AWS credentials and no sign-in of its own, and the owner never gives it either. It is a secret while it holds, 10 minutes by default: carry it to the device as you would a password. Once the device is registered, its agent runs the tunnel, and a client reaches the tunnel's services through AWS's session service.
+**Treat the registration code like a password.** It lets one device register this tunnel, expires after 10 minutes by default and works only once. You don’t need to copy AWS credentials or sign in on the device. Once registered, the agent connects out to AWS Session Manager.
 
 ## Before you start: the program
 
-Install the program as [Use the command line](command-line.md#install) says, on your own machine and on the device: from crates.io with `cargo`, or the binary of the GitHub release for the machine's platform. Then check it on each:
+[Install the CLI](command-line.md#install) on your computer and the device. Check the installed version on each machine.
 
 ```sh
 zae-tunnel --version
 ```
 
-**If it fails:** where `cargo install` says that your Rust is too old, run `rustup update`; a build that stops on a missing compiler needs your system's C compiler. A shell that does not find `zae-tunnel` afterwards needs `~/.cargo/bin` on its `PATH`, or the folder you put the binary in.
+If Cargo says your Rust version is too old, run `rustup update`. If the build needs a C compiler, install one for your operating system. If your shell can’t find `zae-tunnel`, add the directory containing the binary to your `PATH`.
 
 ## 1. Deploy a broker
 
-A deployment is made by the CDK construct `Broker`, in a CDK app of your own. Make the app in a folder of its own, `~/zae-tunnel-try` here, with the two libraries the construct is built on and CDK's command line:
+On your computer, create a directory for a small CDK app. The app uses the `Broker` construct to deploy the AWS resources you need.
 
 ```sh
 mkdir ~/zae-tunnel-try
@@ -49,7 +52,7 @@ Then install the construct in it. A release publishes the construct to the publi
 npm install @zeroae/zae-tunnel-cdk
 ```
 
-A pre-release is under the tag `next`, which a plain install never takes:
+**Optional.** Only run the next command if you want to test a pre-release instead of the stable version.
 
 ```sh
 npm install @zeroae/zae-tunnel-cdk@next
@@ -79,7 +82,7 @@ Deploy it. An account and region need CDK's own stack, `CDKToolkit`, before thei
 aws cloudformation describe-stacks --region us-east-1 --stack-name CDKToolkit --query "Stacks[0].StackStatus" --output text
 ```
 
-Where it says that the stack does not exist, make it with `npx cdk bootstrap`. Where the stack is there, leave it: `cdk bootstrap` would update it to the newest version that `cdk` knows, and in an account that limits IAM the update is refused ([measured on 2026-12-07](https://github.com/zeroae/zae-tunnel/blob/main/docs/research/2026-12-07-cdk-bootstrap-in-an-account-that-limits-iam.md)). Then deploy:
+If the stack doesn’t exist, run `npx cdk bootstrap`. If it already exists, leave it alone. Bootstrapping again can trigger an upgrade that [fails in accounts with IAM restrictions](https://github.com/zeroae/zae-tunnel/blob/main/docs/research/2026-12-07-cdk-bootstrap-in-an-account-that-limits-iam.md). Then deploy the broker.
 
 ```sh
 npx cdk deploy zae-tunnel-try
@@ -92,7 +95,7 @@ Outputs:
 zae-tunnel-try.BrokerUrl = https://abcde12345.execute-api.us-east-1.amazonaws.com
 ```
 
-That URL is the one value you give the program. The steps below call it `<the broker's URL>`, and its host, `abcde12345.execute-api.us-east-1.amazonaws.com` here, begins the full name of each of its tunnels.
+Save the `BrokerUrl` output. You’ll use its hostname when you sign in. In this example the hostname is `abcde12345.execute-api.us-east-1.amazonaws.com`.
 
 **If it fails:**
 
@@ -105,20 +108,23 @@ That URL is the one value you give the program. The steps below call it `<the br
 
 ## 2. Sign in
 
-This walk's deployment signs people in with the construct's own pool, which is what a deployment with nothing set has; [Choose who signs in](sign-in.md) has the other choices. Nobody signs up to a deployment: you add each person to its user pool yourself, by their email address. Find the pool's id, and add yourself, with your region in place of `us-east-1`:
+This tutorial uses the default Cognito user pool. For a permanent deployment, [compare sign-in options](sign-in.md) before creating your broker.
+
+The default pool requires an invitation. Replace `you@example.com` with your email address. If you changed the region or deployment ID in `app.ts`, update the region and pool name below.
 
 ```sh
-aws cognito-idp list-user-pools --region us-east-1 --max-results 60 --query "UserPools[?Name=='zae-tunnel-try'].Id" --output text
-aws cognito-idp admin-create-user --region us-east-1 --user-pool-id <the pool's id> --username <your email address> --user-attributes Name=email,Value=<your email address> Name=email_verified,Value=true --desired-delivery-mediums EMAIL
+email=you@example.com
+pool=$(aws cognito-idp list-user-pools --region us-east-1 --max-results 60 --query "UserPools[?Name=='zae-tunnel-try'].Id" --output text)
+aws cognito-idp admin-create-user --region us-east-1 --user-pool-id "$pool" --username "$email" --user-attributes "Name=email,Value=$email" Name=email_verified,Value=true --desired-delivery-mediums EMAIL
 ```
 
-Cognito emails you a temporary password. Then sign in, on your own machine:
+Cognito emails you a temporary password. On your computer, replace the example hostname with yours and sign in.
 
 ```sh
-zae-tunnel auth login <the broker's URL>
+zae-tunnel auth login abcde12345.execute-api.us-east-1.amazonaws.com
 ```
 
-It opens the broker's sign-in page in your browser. Sign in with your email address and the temporary password, and choose a password of your own. The command says that you are signed in, and that this broker is your **default broker**, so a tunnel's name alone, as `desk`, is one of this broker's. `zae-tunnel auth whoami` says who is signed in to each broker of the machine.
+Enter your email address and temporary password in the browser, then choose a new password. If this is your first sign-in, the CLI makes this broker your **default broker**. Run `zae-tunnel auth whoami` to check. If another broker is already the default, run `zae-tunnel auth switch` with the new hostname before continuing.
 
 **If it fails:**
 
@@ -174,7 +180,7 @@ The agent prints a line for each thing that happens to the tunnel, after its nam
 
 ## 5. Add a service
 
-A **service** is what a tunnel leads to: a name, and a target on the device's side. On the device, start a small web server on its loopback, at port `8080`, in a terminal of its own, and leave it running:
+A **service** maps a name to a target the device can reach. On the device, open another terminal and start a web server that listens only on the loopback address.
 
 ```sh
 mkdir ~/zae-tunnel-hello
@@ -200,7 +206,7 @@ It says too whether an agent runs to take the change up, which it does within se
 
 ## 6. Connect from the command line
 
-On your own machine, open a port that leads to the service `web`, at `8081`, since the web server holds `8080` where the device is this machine. Leave it running:
+On your computer, forward local port `8081` to `web`. Leave this terminal open. Using different ports lets you run both ends on one machine.
 
 ```console
 $ zae-tunnel connect desk web:8081
@@ -224,7 +230,7 @@ Any program on your machine can use the port while `connect` runs, whoever runs 
 - `tunnel offline`: the agent on the device is not running, or does not reach AWS. Check its terminal, and step 4.
 - `no such service`: the service is named as on the device; `zae-tunnel show desk` lists them.
 - `port unavailable`: another program holds port `8081`. Name another, as `web:8082`, and fetch from that.
-- `sign-in needed`: run `zae-tunnel auth login <the broker's URL>` again.
+- `sign-in needed`: repeat [the sign-in step](#2-sign-in).
 - `curl` gets no answer, or an empty one: the web server on the device is not running, or not at port `8080` of `127.0.0.1`.
 - Any other error is named in [Reference: errors](reference/errors.md), with what to do.
 

@@ -1,6 +1,8 @@
 # zae-tunnel-client
 
-zae-tunnel's client for Rust: it reaches a local port on a device through a tunnel in your own AWS account, carried over AWS Systems Manager's sessions. It keeps one session to each tunnel, pays for it once, keeps it through a network that drops for a while, and starts a fresh one after a session that was lost. It **connects** to a service of a tunnel, which gives a stream, and it **listens** on a port of this machine that leads to a service. It holds no AWS credentials: your deployment's broker signs its people in and grants each session.
+Use this Rust client to reach a service on a remote device through AWS Systems Manager. You can connect directly to a service or forward a local port to it. The client reuses a session for each tunnel and reconnects when a session is lost.
+
+Your issuer signs users in. The broker authorises sessions. The client needs no AWS credentials.
 
 ## Install
 
@@ -8,7 +10,7 @@ zae-tunnel's client for Rust: it reaches a local port on a device through a tunn
 cargo add zae-tunnel-client
 ```
 
-The feature `sign-in`, on by default, signs a person in through their browser. A program whose app already signs its people in to the deployment's user pool turns it off, with `--no-default-features`, and gives the client a token function of its own.
+The `sign-in` feature is enabled by default and uses a browser. If your application already obtains access tokens from the deployment’s issuer, you can disable this feature with `--no-default-features` and supply your own token function.
 
 ## An example
 

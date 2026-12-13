@@ -12,8 +12,8 @@ use zae_tunnel_native::files::Draft;
 
 use crate::{Error, broker::Broker};
 
-/// A sign-in as it is kept: the refresh token, where it came from, and the broker's
-/// addresses as its metadata document said them last (spec #360, decision 51).
+/// The refresh token, its issuer and client ID, and the addresses from the
+/// broker's last discovery document (spec #360, decision 51).
 #[derive(Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub(super) struct Kept {
     pub(super) issuer: String,

@@ -1,6 +1,6 @@
 # Reference: construct
 
-`@zeroae/zae-tunnel-cdk` holds two CDK constructs. `Broker` deploys one zae-tunnel broker into your own AWS account: one deployment. [`Issuer`](#the-issuer) deploys an issuer of zae-tunnel's own beside it, which admits people to brokers by GitHub organisation and team. This page has every setting of each, with its default and its limits, and what each creates: the broker's first, the issuer's in its second part.
+Use [`Broker`](#settings) to deploy a broker and choose its sign-in provider. Add [`Issuer`](#the-issuer) only for GitHub team access. Each construct has its own settings, including separate `signInLife` and `pageOrigins` options. [Compare providers](../sign-in.md) before you create a deployment.
 
 ## Install
 
@@ -16,7 +16,7 @@ A pre-release is under the tag `next`, which a plain install never takes. Instal
 npm install @zeroae/zae-tunnel-cdk@next aws-cdk-lib constructs
 ```
 
-The broker's Lambda is in the package, ready built.
+The package includes both Lambda functions, built for arm64.
 
 ## The deployment's id
 
@@ -102,7 +102,9 @@ How long a person's sign-in lasts: the life of the refresh token the app client 
 
 #### `BrokerIssuer.at`
 
-An issuer outside the deployment, by its URL, written exactly as its tokens name it in `iss`, such as the `url` of an issuer you deploy beside the broker. The broker holds nothing else of it: no endpoint, no key and nobody's admission, and the deployment has no user pool. API Gateway takes a token of that issuer whose `aud` is one of the broker's addresses and that carries the scope, and reads the issuer's OpenID configuration as the broker is deployed, so the issuer has to answer first ([measured](https://github.com/zeroae/zae-tunnel/blob/main/docs/research/2026-12-04-aws-session-behaviour.md#12-api-gateway-reads-an-issuers-openid-configuration-as-it-makes-a-jwt-authorizer-that-names-it)). The discovery document names the issuer and the scopes, and nothing at the old path. A deployment whose people sign in at one:
+Set the URL exactly as it appears in the access token’s `iss` claim. The broker creates no Cognito pool. API Gateway [reads the issuer’s OpenID configuration at deployment](https://github.com/zeroae/zae-tunnel/blob/main/docs/research/2026-12-04-aws-session-behaviour.md#12-api-gateway-reads-an-issuers-openid-configuration-as-it-makes-a-jwt-authorizer-that-names-it), so the issuer must be reachable first. See [GitHub team access](../sign-in/github.md) or [Use an existing issuer](../sign-in/existing.md) for setup.
+
+This example requests an extra scope so an issuer that requires `offline_access` can issue a refresh token.
 
 ```ts title="examples/cdk/outside-issuer.ts"
 const broker = new Broker(stack, "home", {
@@ -123,7 +125,7 @@ The scope that a token needs to call the broker, the same at each of its address
 
 **`otherScopes`**
 
-Scopes that a client is told to ask for too, such as `offline_access` where the issuer gives a refresh token only with it. No call needs them.
+Clients request these scopes in addition to the required one. The broker doesn’t require them on API calls. The [published CLI document](https://zeroae.github.io/zae-tunnel/oauth/cli.json) declares only `tunnels`. If your issuer enforces that list and you need extra scopes, [pre-register the client](../sign-in/existing.md#register-a-public-client) with all requested scopes.
 
 - **Default:** none.
 - **Limits:** each a scope as `scope` is, and none given twice, `scope` included.
@@ -137,18 +139,18 @@ The client id of a registration made at the issuer beforehand for zae-tunnel's c
 
 **`subjectClaim`**
 
-The claim of an access token that holds the subject, the issuer's name for one person, where the issuer's `sub` is not one. The broker alone reads it: the discovery document does not say it, and no client is told it. Entra's `sub`, for one, differs for each registration a token was given to, and its `oid` does not, so a deployment at Entra names `oid`.
+Choose a different claim if the issuer assigns a different `sub` to each client registration. Only the broker reads `subjectClaim`. Changing this setting doesn’t change the name displayed by [`auth whoami`](../sign-in.md#the-name-auth-whoami-shows) or make an otherwise incompatible issuer work.
 
-A claim named here must keep the four promises of a subject, which nothing but you can check:
+Check that the claim meets all four requirements. Only the operator can verify them.
 
 1. It names one person.
 2. It is never given to another person, even after the first is deleted.
 3. A rename or a change of email does not change it.
 4. It is the same whichever client registration the token was given to.
 
-An email address or a user name keeps none of the last three: a person changes theirs, and the issuer gives a freed one to somebody else, who then owns the first person's tunnels. A claim that breaks a promise names people wrongly, and zae-tunnel cannot tell.
+Avoid usernames and email addresses. They can change, and a new user who receives a former user’s address could inherit their tunnels. The broker can’t detect reassignment.
 
-The claim's name is part of every owner's name, so naming another claim at a deployment that has owners, or going back to `sub`, leaves them behind, as a change of issuer does. From the deploy on every person signs in as a new owner with no tunnels. Their old tunnels run on at their devices, and nobody can open a session to them: each person registers each tunnel again at its device and removes the old one there. No record is touched, so naming the first claim again gives the old owners back.
+Choose the claim at setup. The issuer URL, claim name and value all contribute to the owner ID. Changing the claim on an existing deployment can leave its tunnels running on devices with no way for users to open new sessions. This release provides no migration tool.
 
 - **Default:** `sub`. A deployment that names none keeps the owners it had.
 - **Limits:** not empty, and none of the claims that [RFC 7519](https://www.rfc-editor.org/rfc/rfc7519#section-4.1) registers for the token itself: `iss`, `aud`, `exp`, `nbf`, `iat` and `jti`. Each is the same for every person or differs for each token of one. The construct refuses them, and so does the broker. Any other claim is taken, and whether it keeps the four promises is still yours to check.

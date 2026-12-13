@@ -45,14 +45,14 @@ pub(crate) struct Named {
 }
 
 impl Caller {
-    /// The caller, from nothing that the caller sends. API Gateway has checked the
-    /// token's issuer, that it is for one of the broker's addresses and that it carries
-    /// the scope of one. Whom it was given to, and what for, is asked nowhere (spec #360,
-    /// decision 5): an issuer's access token need name neither.
+    /// API Gateway checks the issuer, audience and required scope. The broker
+    /// identifies the caller from the authorizer event, without requiring a
+    /// client ID or `token_use` (spec #360, decision 5).
     ///
-    /// API Gateway hands on each claim as a string, whatever the token holds, and an
-    /// event with a claim that is not one is no request at all, so a subject here is a
-    /// string. One that is empty or longer than 255 bytes names nobody.
+    /// `lambda_http` expects string claims in that event (`tests/owners.rs`).
+    /// This does not establish the original claim's JSON type in the JWT.
+    /// The issuer must provide a stable string. We reject empty subjects and
+    /// subjects longer than 255 bytes.
     pub(crate) fn of(request: &Request, issuer: &Issuer) -> Result<Caller, Refusal> {
         let context = gateway(request).ok_or(Refusal::SignInNeeded)?;
         let claim = match &issuer.0 {

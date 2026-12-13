@@ -108,14 +108,14 @@ pub const BROWSER_PATIENCE: Duration = Duration::from_secs(120);
 ///
 /// # What is checked
 ///
-/// A sign-in holds only when its access token names this broker's address as its
-/// audience, and nothing else, and the issuer the broker names as its issuer. The sign-in
-/// asks for every scope the broker lists, for the broker's URL as RFC 8707's `resource`.
-/// So a token that another broker's sign-in gave is of no use here. A renewed token is
-/// checked in the same way. Nothing else of the token is: not its signature, client,
-/// `token_use`, scope or expiry, which the broker's side checks on each call. A renewal
-/// that the issuer refuses with `invalid_grant` is [`Error::SignInNeeded`]; one that fails
-/// in any other way keeps the sign-in, to be tried again, and is
+/// At sign-in and renewal, the client checks that the token names the expected
+/// issuer and has the broker URL as its only audience. It requests every scope
+/// the broker lists and sends the broker URL as the `resource` (RFC 8707).
+/// API Gateway checks the signature, issuer, audience, expiry and required scope.
+/// The broker does not require a particular client ID or `token_use` claim.
+///
+/// If renewal fails with `invalid_grant`, sign in again ([`Error::SignInNeeded`]).
+/// Other renewal failures preserve the sign-in for a retry and return
 /// [`Error::BrokerUnreachable`].
 ///
 /// A clone is the same sign-in. Calls are made within a Tokio runtime with its I/O

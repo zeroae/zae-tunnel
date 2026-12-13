@@ -42,12 +42,14 @@ theme:
 nav:
   - zae-tunnel: index.md
   - Your first tunnel: try.md
-  - Use the command line: command-line.md
-  - Write a client: client.md
-  - Self-host and operate: operate.md
-  - Choose who signs in:
-      - sign-in.md
-      - Admit by GitHub team: sign-in/github.md
+  - Use a tunnel:
+      - Command line: command-line.md
+      - Client libraries: client.md
+  - Run a deployment:
+      - Deploy and operate: operate.md
+      - Choose who signs in: sign-in.md
+      - Set up GitHub team access: sign-in/github.md
+      - Use an existing issuer: sign-in/existing.md
   - Architecture and trust: architecture.md
   - Reference:
       - Commands: reference/cli.md
