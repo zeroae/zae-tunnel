@@ -80,6 +80,8 @@ const PATHS = [
   ["crates/zae-tunnel-issuer/src/store.rs", "sign-in"],
   // The fetch of a client document.
   ["crates/zae-tunnel-issuer/src/documents.rs", "sign-in"],
+  // The registration of a new GitHub App, which receives both its credentials (#418).
+  ["crates/zae-tunnel-issuer/src/setup.rs", "sign-in"],
   ["crates/zae-tunnel-issuer/Cargo.toml", "sign-in"],
   ["Cargo.toml", "sign-in"],
   // The wizard that puts the GitHub App's client secret into its parameter and its
