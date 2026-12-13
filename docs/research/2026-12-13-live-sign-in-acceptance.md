@@ -78,9 +78,9 @@ The [proof's answer](https://github.com/zeroae/zae-tunnel/issues/352#issuecommen
 | 5. Live acceptance                      | Met across both runs. The first run covered the live cases. The follow-up confirmed that [#420](https://github.com/zeroae/zae-tunnel/pull/420) fixed re-entry after expiry and verified browser sign-out against the issuer's records.                                                                                                                           |
 | 6. Accurate metadata                    | Met. The live OAuth and OpenID discovery documents agreed. They listed code and refresh grants, the code response type, public client authentication, S256, revocation and client document support. They advertised neither a device grant, client credentials, secret-based authentication nor a registration endpoint. The key set exposed one public RSA key. |
 
-## Limits of the evidence
+## Limits of the first run
 
-Fixtures alone cover a person outside the organisation, an organisation member outside the team, a changed GitHub login, a renamed team, an unreachable GitHub API and a token signing failure. We make no claim about enterprise single sign-on, membership through a child team or rotating the App's key. We used one team, one person and one region. The run did not change a deployment's sign-in provider.
+For the first run, fixtures alone covered a person outside the organisation, an organisation member outside the team, a changed GitHub login, a renamed team, an unreachable GitHub API and a token signing failure. This run used one team, one person and one region. We later checked [access through a child team](#organisation-and-parent-team-access). Enterprise single sign-on and App key rotation remain untested live. The run did not change a deployment's sign-in provider.
 
 ## Cleanup of the first deployment
 
@@ -121,3 +121,45 @@ The owner tapped **Sign out** and saw **Signed out of the tunnel**. The issuer h
 ### Cleanup of the follow-up deployment
 
 At 19:47 we confirmed that CloudFormation had deleted the test stack and that the site bucket and secret parameter were gone. All three test KMS keys were pending deletion. The imported App key was scheduled for 20 December 2026 and the two stack keys for 12 January 2027. The owner removed all zae-tunnel Apps. We confirmed that the organisation listed no remaining zae-tunnel App installations.
+
+## Organisation and parent-team access
+
+On 13 December 2026 we ran [#424](https://github.com/zeroae/zae-tunnel/issues/424) and [#425](https://github.com/zeroae/zae-tunnel/issues/425) on the same `08a70ef` build, in a separate stack in us-east-1. We used the issuer-hosted setup with a new private GitHub App. It had read-only access to organisation members and no event subscriptions. The issuer had two policies, which we checked in the deployed Lambda configuration.
+
+- Broker A admitted the whole organisation with `wholeOrganization: true` and no list of teams.
+- Broker B admitted only the parent team. Its policy never named the child.
+
+### How to repeat the check
+
+Use two empty brokers and a consenting organisation member. Create a temporary parent team and one child with no repository grants. Check that the person is on neither team before adding them to the child alone. If the person created either team, remove the automatic membership first. Compare the parent team's direct and total membership counts. Use the App installation's token to check the organisation and both teams. Record only the status and membership state.
+
+In one tab, sign in to each broker with the browser client and list tunnels. Create a fresh `PageSignIn` for the same broker in that tab and list tunnels again. This forces a renewal because the new instance has the saved refresh token but no in-memory access token. Check the issuer logs for admission at sign-in, code exchange and renewal. Remove only the child membership. Repeat the membership lookups and force another renewal for each broker before the sign-in window closes. Sign out, remove both test teams and clean up the deployment. Retire the disposable App separately.
+
+### Membership checks
+
+At 20:20:21 both team lookups returned 404. After we added the person to the child, GitHub reported one direct member in the child and zero in the parent. The parent's total membership was one.
+
+At 20:25:08 the App installation saw HTTP 200 and `state: active` for the organisation and both teams. The issuer's `GET /organizations/{id}/memberships/{login}` returned the same result as [GitHub's documented route by organisation login](https://docs.github.com/en/rest/orgs/members#get-organization-membership-for-a-user). This confirms the numeric route worked for this installation. The [team lookup](https://docs.github.com/en/rest/teams/members#get-team-membership-for-a-user) used both numeric IDs.
+
+### Sign-in and renewal
+
+The owner used the phone page and the release browser package. Each broker returned zero tunnels, as expected. The issuer recorded these decisions in UTC.
+
+| Broker                | Sign-in  | Code exchange | Renewal before removal | First renewal after removal |
+| --------------------- | -------- | ------------- | ---------------------- | --------------------------- |
+| A, whole organisation | 20:29:15 | 20:29:15      | 20:29:16 and 20:29:26  | Admitted at 20:30:07        |
+| B, parent team        | 20:29:23 | 20:29:24      | 20:29:25               | Refused at 20:30:08         |
+
+At 20:29:46 we removed the member from the child. The parent and child then both had zero members. At 20:29:50 the installation saw 404 for both team lookups and 200 with `active` for both organisation lookups. The owner tapped **Check both again** in the same tab. Broker A still returned zero tunnels. Broker B showed **Sign-in needed**. The owner signed out.
+
+The first renewal we attempted after removal was refused for B. This run measured neither the earliest moment GitHub reflected the change nor the expiry of an existing access token. We used a single organisation owner, one parent and one child, and left organisation membership untouched throughout. A separate check above measures how long an existing session can continue.
+
+### Local checks and limits
+
+We ran the issuer's eight admission tests from `08a70ef` and two temporary tests against the GitHub fixture and AWS emulator. All ten passed. The [admission tests](https://github.com/zeroae/zae-tunnel/blob/08a70ef6960cc009fc08896c1f5cc84676e12ceca558190fb82e28743b96e751/crates/zae-tunnel-issuer/tests/admission.rs) cover active members, outsiders, broker isolation and missing or empty policies. In the temporary cases we made the organisation lookup return `pending` at sign-in and 404 after an admitted member left. We also replayed active and absent parent membership for a child-team member, including refusal of someone outside both teams. The issuer denied pending membership and returned `invalid_grant` at the first renewal after either membership ended.
+
+These extra tests ran in a disposable copy. They are not part of the regression suite. The fixture supplied the effective parent membership directly. The live GitHub results above establish where that membership came from.
+
+### Cleanup of the membership check
+
+We deleted the two temporary teams and confirmed that neither was listed. At 20:34 we verified that CloudFormation had deleted the stack, the site bucket and secret parameter were gone and all four test KMS keys were pending deletion. We left retirement of the private GitHub App to the owner.

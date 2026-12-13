@@ -138,12 +138,14 @@ The issuer reads the secret from the parameter as it starts. It can now sign a p
 
 ## Say who is admitted
 
-Admission is the issuer's, and it is for one broker at a time. Each broker has a policy of its own at the issuer, one of [`admissions`](../reference/construct.md#admissions) or a call of the construct's `admit`: every address the broker has, one organisation, and at least one team. A person on any of the teams is admitted.
+Choose who can use each broker. List all its addresses in one policy using [`admissions`](../reference/construct.md#admissions) or `issuer.admit()`. Brokers that share an issuer still have separate policies.
 
-- **A broker with no policy gets no token**, and a policy with no team admits nobody.
-- **A whole organisation is admitted only in as many words**: `wholeOrganization: true`, with no `teams`. Leaving the teams out is never read as everyone.
-- **Two brokers share no admission** because they share an issuer. A person admitted to one has no token for the other.
-- **A team is written by its name and enforced by its id.** Write the name as GitHub has it in the team's address, `https://github.com/orgs/<organization>/teams/<name>`. The first time the name resolves, the issuer keeps GitHub's id of the team in its table, and asks by that id from then on.
+- **Selected teams.** List the teams in `teams`. Active membership in any listed team is enough. Use the name from the team's GitHub address, `https://github.com/orgs/<organization>/teams/<name>`.
+- **The whole organisation.** Set `wholeOrganization: true` and omit `teams` to admit every active member. A missing policy or an empty list of teams grants no access.
+
+**A child team inherits access through its parent.** If you list a parent team, [GitHub includes members of its child teams](https://docs.github.com/en/rest/teams/members#get-team-membership-for-a-user) when the issuer checks membership. For example, suppose Operations is a child of Engineering. Listing Engineering lets members of Operations sign in even if nobody belongs directly to Engineering. For narrower access, list a team with no child teams. The issuer has no direct-members-only setting.
+
+The first time GitHub resolves a team name, the issuer saves the team's numeric ID and uses it for subsequent checks.
 
 What follows from the id:
 
@@ -157,8 +159,6 @@ What follows from the id:
 In the second and third cases the issuer's log says which team is missing ([A person who is refused](#a-person-who-is-refused)). Where you deleted or renamed a team and mean the team that has its old name now, write that team's id beside the name, as `teamIds` of the policy ([`admissions`](../reference/construct.md#admissions)), and deploy the issuer again: from the next sign-in or renewal, members of the team the name meant before get no token.
 
 A policy names the broker's addresses, and a broker's own address is known only once the broker is deployed. So the example writes the policy beside the broker, in the third deploy, [below](#deploy-the-brokers).
-
-Whether the members of a child team count as members of its parent is claimed nowhere: we have not tried one. Name the team whose own members you mean.
 
 ## Say which clients it takes
 
@@ -319,10 +319,11 @@ We checked these seven conditions in one AWS account with one GitHub organisatio
 | SA6 | The organisation's settings let the App read team membership by id.                                                                   | Pass, in an organisation that enforces no SAML single sign-on.        | Where yours enforces it, what a person meets is unknown: we tried no such organisation. Try one sign-in before you move people.                                                                                                 |
 | SA7 | `https://zeroae.github.io/zae-tunnel/oauth/cli.json` is served, or you register the command line beforehand.                          | Pass. The CLI signed in with the published document.                  | Fetch the address before you list it, as with `curl -f`. Where it is not served, or your issuer must not depend on that host, register the command line beforehand ([Say which clients it takes](#say-which-clients-it-takes)). |
 
-Two things are claimed nowhere, on this page or any other:
+**Check the team hierarchy before you deploy.** In our [membership checks](https://github.com/zeroae/zae-tunnel/blob/main/docs/research/2026-12-13-live-sign-in-acceptance.md#organisation-and-parent-team-access), a member of a child team could sign in and renew access through the parent, even though the parent had no direct members. After removal from the child team, the next renewal failed at that broker. The same person could still renew at a separate broker open to the whole organisation.
 
-- **SAML single sign-on.** What a person meets where the organisation enforces it, at the sign-in or when the issuer asks about their membership, was not seen.
-- **A child team.** Whether a member of a child team counts as a member of its parent was not seen. Name the team whose own members you mean.
+For organisation-wide access, the issuer looks up membership by the organisation's numeric ID. That worked in our test. [GitHub documents the lookup by organisation login](https://docs.github.com/en/rest/orgs/members#get-organization-membership-for-a-user).
+
+**SAML single sign-on remains untested.** If your organisation enforces it, try signing in and renewing with a team member before rolling out the broker.
 
 ## What is not there
 
@@ -336,9 +337,9 @@ The issuer's metadata lists no endpoint for the first two, and a broker at it li
 
 ## What each claim rests on
 
-The decisions behind this page are in [ADR 0013](https://github.com/zeroae/zae-tunnel/blob/main/docs/adr/0013-an-issuer-of-ours-admits-a-person-to-a-broker-by-github-team.md), which ends with its own list of what was seen, and, for what holds under every issuer, in [ADR 0012](https://github.com/zeroae/zae-tunnel/blob/main/docs/adr/0012-a-broker-takes-the-tokens-of-one-issuer-which-a-client-finds-from-the-broker-s-host-by-the-standards.md).
+For the original design and the limits of the prototype, see [ADR 0013](https://github.com/zeroae/zae-tunnel/blob/main/docs/adr/0013-an-issuer-of-ours-admits-a-person-to-a-broker-by-github-team.md). For the rules that apply to every issuer, see [ADR 0012](https://github.com/zeroae/zae-tunnel/blob/main/docs/adr/0012-a-broker-takes-the-tokens-of-one-issuer-which-a-client-finds-from-the-broker-s-host-by-the-standards.md).
 
-- **Seen live** in the [release checks](https://github.com/zeroae/zae-tunnel/blob/main/docs/research/2026-12-13-live-sign-in-acceptance.md). We registered an App from a phone, verified the key import and secret storage, and checked that setup permissions disappeared after configuration. We signed in and out with the CLI and a browser, checked broker isolation, removed and restored a team member, and tested the 0.1.1 client and agent. The earlier prototype also rejected an unlisted client document with `invalid_client`.
-- **Held by tests against stand-ins alone**. These cover outsiders and non-members, login and team renames, deleted teams, organisation-wide admission, GitHub outages, token signing failures, removal before code exchange, renewal retries, pre-registered clients, key rotation and the update guard against API replacement.
+- **Seen live** in the [release checks](https://github.com/zeroae/zae-tunnel/blob/main/docs/research/2026-12-13-live-sign-in-acceptance.md). We registered an App from a phone, verified the key import and secret storage, and checked that setup permissions disappeared after configuration. We signed in and out with the CLI and a browser, checked broker isolation, removed and restored a team member, and tested the 0.1.1 client and agent. We verified organisation-wide admission and access through a child team. The earlier prototype also rejected an unlisted client document with `invalid_client`.
+- **Held by tests against stand-ins alone**. These cover people outside the organisation, pending membership, removal from the organisation, login and team renames, deleted teams, GitHub outages, token signing failures, removal before code exchange, renewal retries, pre-registered clients, key rotation and the update guard against API replacement.
 - **Computed, and not measured**. The idle cost, daily sign-in cost and cost of overlapping keys use AWS list prices.
-- **Verified by nobody** on this project. We have no live results for SAML single sign-on, child teams, App key rotation or a single deployment of both issuer and broker with an explicit dependency. We cannot promise uninterrupted service during rotation. GitHub documents support for two private keys at once. The issuer pins an exact version of `oauth-as`, a young library with one maintainer and no outside audit.
+- **Verified by nobody** on this project. We have no live results for SAML single sign-on, App key rotation or a single deployment of both issuer and broker with an explicit dependency. We cannot promise uninterrupted service during rotation. GitHub documents support for two private keys at once. The issuer pins an exact version of `oauth-as`, a young library with one maintainer and no outside audit.

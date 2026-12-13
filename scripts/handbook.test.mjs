@@ -1869,7 +1869,7 @@ test("the GitHub page gives the replacing of the App's key as a written procedur
   );
 });
 
-test("the GitHub page lists the seven site assumptions an operator checks, each with our answer and what it means for theirs, and says that single sign-on and a child team are claimed nowhere (#383; spec #360, site assumptions)", () => {
+test("the GitHub page lists the seven site assumptions an operator checks, each with our answer and what it means for theirs, and distinguishes inherited team access from untested SAML sign-on (#383, #425)", () => {
   const site = section(GITHUB_PAGE, "What your site must provide");
   const rows = site
     .split("\n")
@@ -1894,9 +1894,24 @@ test("the GitHub page lists the seven site assumptions an operator checks, each 
   const cli = rows.find(([id]) => id === "SA7");
   assert.match(cli[2], /^Pass\b/, "the published CLI document worked in #384");
   const text = site.replace(/\s+/g, " ");
-  assert.match(text, /Two things are claimed nowhere/);
-  assert.match(text, /SAML single sign-on/);
-  assert.match(text, /child team/);
+  assert.match(text, /SAML single sign-on.*untested/i);
+  assert.match(text, /child team.*parent/i);
+});
+
+test("the GitHub guide distinguishes the two live admission policies (#424, #425)", () => {
+  const policy = section(GITHUB_PAGE, "Say who is admitted");
+  assert.match(policy, /wholeOrganization: true/);
+  assert.match(policy, /child team.*parent/i);
+  const evidence = section(GITHUB_PAGE, "What each claim rests on");
+  const live = evidence
+    .split("\n")
+    .find((line) => line.startsWith("- **Seen live**"));
+  assert.match(live, /organisation-wide admission/);
+  assert.match(live, /child team/);
+  assert.doesNotMatch(
+    evidence,
+    /stand-ins alone.*organisation-wide|Verified by nobody.*child team/,
+  );
 });
 
 test("the GitHub page says what this issuer does not offer, the device authorization grant, dynamic registration and return addresses for signing out, and ends with what each claim rests on (#383; spec #360, decision 33)", () => {
