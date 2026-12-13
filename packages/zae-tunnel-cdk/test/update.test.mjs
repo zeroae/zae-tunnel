@@ -485,9 +485,9 @@ test("the execute step is given no approval policy where the operator gave none"
 // Ticket #409: CDK's `--yes` answers each of its questions, a rollback's among them, and
 // given to the command it would reach the first step alone. So the command refuses each
 // word CDK's command line reads as it, before it calls either command line, and passes on
-// the rest. Each row is a word, and what CDK 2.1149.0 read it as, by the table of
-// docs/research/2026-12-12-the-yes-option-of-cdk.md: the words it read as no that name the
-// option, `--yes=false` and `-y=false`, are refused all the same.
+// the rest. Each row is a word of the table of
+// docs/research/2026-12-12-the-yes-option-of-cdk.md, which says how CDK 2.1149.0 read it:
+// a few that it read as no are refused all the same, such as `--yes=false` and `-e.y`.
 const YES_WORDS = [
   ["--yes", "refused"],
   ["-y", "refused"],
@@ -504,6 +504,9 @@ const YES_WORDS = [
   ["-y_", "refused"],
   ["-e_y", "refused"],
   ["-ey.", "refused"],
+  ["--yes.x", "refused"],
+  ["--y.x", "refused"],
+  ["-e.y", "refused"],
   ["--no-yes", "passed on"],
   ["--no-y", "passed on"],
   ["-c=y", "passed on"],
@@ -511,7 +514,7 @@ const YES_WORDS = [
   ["-e", "passed on"],
 ];
 
-test("the command refuses each word CDK reads as --yes before it runs CDK or calls AWS, and passes on the rest", (t) => {
+test("the command refuses each word CDK may read as --yes before it runs CDK or calls AWS, and passes on the rest", (t) => {
   const wrong = [];
   for (const [word, expected] of YES_WORDS) {
     const ran = update(t, {
@@ -524,7 +527,7 @@ test("the command refuses each word CDK reads as --yes before it runs CDK or cal
       ran.calls.length === 0 &&
       ran.stdout === "" &&
       ran.stderr.startsWith(
-        `zae-tunnel-cdk-update: ${word} is not an option of this command: CDK's command line reads it as --yes,`,
+        `zae-tunnel-cdk-update: ${word} is not an option of this command, which refuses each word that CDK's command line may read as --yes.`,
       ) &&
       ran.stderr.includes("--require-approval never") &&
       ran.stderr.includes("IAM")
