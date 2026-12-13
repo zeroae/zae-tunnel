@@ -3,8 +3,9 @@
 // that would replace what owns a durable URL (spec #360, decision 35; ticket #370).
 //
 // The stand-in answers DescribeChangeSet with what CloudFormation answered on a live run,
-// recorded in test/recorded/change-sets.json (its README says what ran, and how to record
-// it again; #397): no check here may call AWS.
+// recorded in test/recorded/change-sets.json, and in test/recorded/nested-change-sets.json
+// for a stack that nests others (their README says what ran, and how to record it again;
+// #397, #403): no check here may call AWS.
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
 import {
@@ -20,6 +21,7 @@ import { test } from "node:test";
 import { App, Stack } from "aws-cdk-lib";
 import { Template } from "aws-cdk-lib/assertions";
 import { Broker, BrokerIssuer, Issuer } from "../dist/index.js";
+import { nestedDeployment } from "./recorded/nested-app.mjs";
 
 const UPDATE = join(import.meta.dirname, "..", "bin", "update.mjs");
 const STACK = "zae-tunnel-home";
@@ -126,6 +128,14 @@ if (command === "cdk") {
   process.exit(state.cdkStatus ?? 0);
 }
 const call = args.slice(0, 2).join(" ");
+// A nested stack and its change set are asked for by their ARNs, each with its own answer.
+const asked = option("--change-set-name") ?? option("--stack-name");
+if (asked?.startsWith("arn:")) {
+  const answer = state.byArn?.[call]?.[asked];
+  if (answer === undefined) process.exit(254);
+  process.stdout.write(JSON.stringify(answer));
+  process.exit(0);
+}
 const answers = {
   "cloudformation describe-change-set": state.changeSet,
   "cloudformation get-template": { TemplateBody: state.template },
@@ -152,6 +162,7 @@ function update(
     args = [],
     manifest,
     nested,
+    byArn,
     stack = STACK,
   },
 ) {
@@ -169,6 +180,7 @@ function update(
       template,
       synthesized,
       nested,
+      byArn,
       manifest: manifest ?? {
         version: "48.0.0",
         artifacts: {
@@ -560,4 +572,401 @@ test("a stack inside a stage is found in its own assembly, and its change set is
   );
   assert.equal(described[described.indexOf("--stack-name") + 1], "Prod-Issuer");
   assert.equal(ran.calls.filter(executes).length, 1);
+});
+
+const NESTED = JSON.parse(
+  readFileSync(
+    join(import.meta.dirname, "recorded", "nested-change-sets.json"),
+    "utf8",
+  ),
+);
+
+/**
+ * What `update` takes to replay a recorded change set of a stack that nests others: the
+ * broker's API is in a nested stack, and the issuer's in one nested in that. Each stack has
+ * the template the constructs make, deployed and new, less what `change` makes of them and
+ * of the recorded answers.
+ */
+function recordedNested(name, change = () => {}) {
+  const { templates: deployed, ids } = nestedDeployment();
+  assert.deepEqual(NESTED.ids, ids);
+  const synthesized = structuredClone(deployed);
+  const answers = structuredClone(NESTED.answers[name]);
+  if (answers.movedTunnel) {
+    const { Resources } = synthesized.root;
+    Resources.movedTunnel = Resources[ids.tunnel];
+    delete Resources[ids.tunnel];
+  }
+  change({ deployed, synthesized, answers, ids });
+  const physical = (stack, id) =>
+    NESTED.resources[stack].StackResourceSummaries.find(
+      ({ LogicalResourceId }) => LogicalResourceId === id,
+    ).PhysicalResourceId;
+  const tunnel = physical("root", ids.tunnel);
+  const byArn = {
+    "cloudformation describe-change-set": {},
+    "cloudformation get-template": {
+      [tunnel]: { TemplateBody: deployed.tunnel },
+      [physical(ids.tunnel, ids.issuer)]: { TemplateBody: deployed.issuer },
+    },
+    "cloudformation list-stack-resources": {
+      [tunnel]: NESTED.resources[ids.tunnel],
+    },
+  };
+  for (const [id, answer] of Object.entries(answers)) {
+    if (id === "root") continue;
+    const set = answer.ChangeSetId;
+    const template = id === ids.issuer ? "issuer" : "tunnel";
+    byArn["cloudformation describe-change-set"][set] = answer;
+    byArn["cloudformation get-template"][set] = {
+      TemplateBody: synthesized[template],
+    };
+  }
+  return {
+    changeSet: answers.root,
+    template: deployed.root,
+    synthesized: synthesized.root,
+    byArn,
+  };
+}
+
+/** Asserts that nothing was applied, and that the change set is deleted, by its one name. */
+function stoppedWith(ran, ...said) {
+  assert.equal(ran.status, 1, ran.stderr);
+  assert.deepEqual(ran.calls.filter(executes), []);
+  const deleted = ran.calls.filter(
+    ([, , call]) => call === "delete-change-set",
+  );
+  assert.equal(deleted.length, 1, JSON.stringify(ran.calls));
+  assert.equal(deleted[0][deleted[0].indexOf("--stack-name") + 1], STACK);
+  assert.match(
+    ran.stderr,
+    /Nothing was applied, and the change set is deleted/,
+  );
+  for (const words of said) assert.ok(ran.stderr.includes(words), ran.stderr);
+}
+
+/** The nested stacks of the recording, as the command says where a resource is. */
+const IN_TUNNEL = `in its nested stack ${NESTED.ids.tunnel}`;
+const IN_ISSUER = `${IN_TUNNEL} > ${NESTED.ids.issuer}`;
+
+// Ticket #403: the change set of the stack itself says of both only that the nested stack
+// is changed and not replaced, so each nested stack's own change set is read, at any depth.
+test("an update in which a nested stack would replace a broker's API is stopped, and it says where the API is and what depends on it", (t) => {
+  const given = recordedNested("broker");
+  const [{ ResourceChange: change }] = given.changeSet.Changes;
+  assert.deepEqual([change.Action, change.Replacement], ["Modify", "False"]);
+
+  stoppedWith(
+    update(t, given),
+    `would replace ${NESTED.ids.brokerApi} (AWS::ApiGatewayV2::Api) ${IN_TUNNEL}. `,
+    "`aud` of every token",
+  );
+});
+
+test("an update in which a stack nested in a nested one would replace an issuer's API is stopped, and it says where the API is and what depends on it", (t) => {
+  stoppedWith(
+    update(t, recordedNested("issuer")),
+    `would replace ${NESTED.ids.issuerApi} (AWS::ApiGatewayV2::Api) ${IN_ISSUER}. `,
+    "`iss` of every token",
+  );
+});
+
+test("an update that keeps the APIs in its nested stacks is applied, and so is one beside them", (t) => {
+  for (const given of [
+    recordedNested("keeps"),
+    recordedNested("beside"),
+    // A replacement in a nested stack of what owns no such URL.
+    recordedNested("broker", ({ answers, ids, deployed, synthesized }) => {
+      const lambda = Object.keys(deployed.tunnel.Resources).find(
+        (id) => deployed.tunnel.Resources[id].Type === "AWS::Lambda::Function",
+      );
+      assert.ok(synthesized.tunnel.Resources[lambda]);
+      const [{ ResourceChange }] = answers[ids.tunnel].Changes;
+      ResourceChange.LogicalResourceId = lambda;
+      ResourceChange.ResourceType = "AWS::Lambda::Function";
+    }),
+  ]) {
+    const ran = update(t, given);
+
+    assert.equal(ran.status, 0, ran.stderr);
+    assert.equal(ran.calls.filter(executes).length, 1);
+  }
+});
+
+// A stack that is removed is named no change set, so what goes with it is read in what is
+// deployed, and in what is nested there.
+test("an update that would remove a nested stack is stopped for each API that goes with it, at any depth", (t) => {
+  const given = recordedNested("moves");
+  const removal = given.changeSet.Changes.find(
+    ({ ResourceChange }) => ResourceChange.Action === "Remove",
+  );
+  assert.equal(removal.ResourceChange.ChangeSetId, undefined);
+
+  stoppedWith(
+    update(t, given),
+    `would remove ${NESTED.ids.brokerApi} (AWS::ApiGatewayV2::Api) ${IN_TUNNEL}. `,
+    `would remove ${NESTED.ids.issuerApi} (AWS::ApiGatewayV2::Api) ${IN_ISSUER}. `,
+  );
+});
+
+test("an update that would remove a nested stack with no API of a broker's or an issuer's in it is applied", (t) => {
+  const given = recordedNested("moves", ({ deployed, synthesized, ids }) => {
+    for (const { tunnel, issuer } of [deployed, synthesized]) {
+      delete tunnel.Resources[ids.brokerApi];
+      delete issuer.Resources[ids.issuerApi];
+    }
+  });
+
+  const ran = update(t, given);
+
+  assert.equal(ran.status, 0, ran.stderr);
+  assert.equal(ran.calls.filter(executes).length, 1);
+});
+
+// CDK's command line before 2.1124.0 makes the change set without the nested stacks', and
+// a change of a nested stack then says nothing of what is replaced in it.
+test("an update whose change set leaves its nested stacks out is stopped, and it says which CDK includes them", (t) => {
+  const given = recordedNested("excluded");
+  // CloudFormation's answer for the same replacement, less the nested change set's id.
+  const included = structuredClone(NESTED.answers.broker.root.Changes);
+  delete included[0].ResourceChange.ChangeSetId;
+  assert.deepEqual(given.changeSet.Changes, included);
+
+  stoppedWith(
+    update(t, given),
+    `${STACK}'s nested stack ${NESTED.ids.tunnel} changes`,
+    "from version 2.1124.0",
+    "--revert-drift",
+  );
+});
+
+// A broker of release 0.1.x has an API with no mark, in a nested stack as in any: it is
+// known by the new template of its own stack, or by its type and name in any stack's.
+test("a release 0.1.x broker's API in a nested stack, which has no mark yet, is known by the new templates", (t) => {
+  const unmarked = ({ deployed, ids }) => {
+    delete deployed.tunnel.Resources[ids.brokerApi].Metadata;
+  };
+  stoppedWith(
+    update(t, recordedNested("broker", unmarked)),
+    `would replace ${NESTED.ids.brokerApi} `,
+    "`aud` of every token",
+  );
+  stoppedWith(
+    update(t, recordedNested("moves", unmarked)),
+    `would remove ${NESTED.ids.brokerApi} `,
+    "`aud` of every token",
+  );
+});
+
+/**
+ * The recorded removal of an API, here a release 0.1.x broker's at the top of its stack,
+ * beside the recorded addition of a nested stack, which has the broker now.
+ */
+function movedIntoNested(change = () => {}) {
+  const given = recordedNested("moves");
+  const template = deployed();
+  const api = brokerApi(template);
+  delete template.Resources[api].Metadata;
+  const synthesized = structuredClone(template);
+  delete synthesized.Resources[api];
+  const [removal] = recorded("removes", { as: api, template }).Changes;
+  const addition = given.changeSet.Changes.find(
+    ({ ResourceChange }) => ResourceChange.Action === "Add",
+  );
+  given.changeSet.Changes = [removal, addition];
+  change(addition.ResourceChange);
+  return { api, given: { ...given, template, synthesized } };
+}
+
+test("a release 0.1.x broker moved into a nested stack is stopped, whether or not the change set includes the nested stack", (t) => {
+  const { api, given } = movedIntoNested();
+  stoppedWith(
+    update(t, given),
+    `would remove ${api} (AWS::ApiGatewayV2::Api). `,
+    "`aud` of every token",
+  );
+
+  const excluded = movedIntoNested((addition) => {
+    delete addition.ChangeSetId;
+  });
+  stoppedWith(
+    update(t, excluded.given),
+    `the change set says that ${STACK}'s nested stack movedTunnel is added, and not what is in it`,
+    "from version 2.1124.0",
+  );
+});
+
+// The outer stack may be replaced, and with it what it nests. The new template that marks
+// the API is that of the stack it is in: by its logical id, or by its name under another.
+test("a release 0.1.x broker's API is known at each depth where the outer nested stack may be replaced, by its id or by its name", (t) => {
+  for (const depth of ["tunnel", "issuer"]) {
+    for (const [given, change] of [
+      ["the same id and name", () => {}],
+      [
+        "another name",
+        (resources, id) => {
+          resources[id].Properties.Name = "renamed";
+        },
+      ],
+      [
+        "another id",
+        (resources, id) => {
+          resources.another = resources[id];
+          delete resources[id];
+        },
+      ],
+    ]) {
+      const nested = recordedNested("issuer", (parts) => {
+        const { answers, deployed, synthesized, ids } = parts;
+        answers.root.Changes[0].ResourceChange.Replacement = "Conditional";
+        const api = deployed.tunnel.Resources[ids.brokerApi];
+        for (const templates of [deployed, synthesized]) {
+          delete templates.tunnel.Resources[ids.brokerApi];
+          delete templates.issuer.Resources[ids.issuerApi];
+          templates[depth].Resources[ids.brokerApi] = structuredClone(api);
+        }
+        delete deployed[depth].Resources[ids.brokerApi].Metadata;
+        change(synthesized[depth].Resources, ids.brokerApi);
+      });
+
+      const ran = update(t, nested);
+
+      assert.equal(ran.status, 1, `${depth}, ${given}`);
+      stoppedWith(
+        ran,
+        `may replace ${NESTED.ids.brokerApi} (AWS::ApiGatewayV2::Api) ${depth === "tunnel" ? IN_TUNNEL : IN_ISSUER}. `,
+        "`aud` of every token",
+      );
+    }
+  }
+});
+
+// A nested stack that is added ends nothing, so a first deployment needs no newer CDK.
+test("an update that only adds a nested stack is applied, though its change set leaves it out", (t) => {
+  const given = recordedNested("moves");
+  given.changeSet.Changes = given.changeSet.Changes.filter(
+    ({ ResourceChange }) => ResourceChange.Action === "Add",
+  );
+  delete given.changeSet.Changes[0].ResourceChange.ChangeSetId;
+
+  const ran = update(t, given);
+
+  assert.equal(ran.status, 0, ran.stderr);
+  assert.equal(ran.calls.filter(executes).length, 1);
+});
+
+test("an update that ends a named resource of another type is applied beside a nested stack that its change set leaves out", (t) => {
+  const { given } = movedIntoNested((addition) => {
+    delete addition.ChangeSetId;
+  });
+  const [{ ResourceChange: removal }] = given.changeSet.Changes;
+  const table = "aTable";
+  removal.LogicalResourceId = table;
+  removal.ResourceType = "AWS::DynamoDB::Table";
+  given.template.Resources[table] = {
+    Type: removal.ResourceType,
+    Properties: { Name: "a-name" },
+  };
+
+  const ran = update(t, given);
+
+  assert.equal(ran.status, 0, ran.stderr);
+  assert.equal(ran.calls.filter(executes).length, 1);
+});
+
+// No recording holds a nested change set with no change: CloudFormation lists no nested
+// stack whose own change is none (`beside`). Where it says so, in its recorded words, it is
+// believed.
+test("an update with a nested change set that CloudFormation found no change for is applied", (t) => {
+  const given = recordedNested("broker", ({ answers, ids }) => {
+    const { Status, StatusReason } = NESTED.answers.none.root;
+    Object.assign(answers[ids.tunnel], { Status, StatusReason, Changes: [] });
+  });
+
+  const ran = update(t, given);
+
+  assert.equal(ran.status, 0, ran.stderr);
+  assert.equal(ran.calls.filter(executes).length, 1);
+});
+
+// Faults that no recording holds, made of the recorded answers (CODING_STANDARDS.md).
+test("an update with a nested stack that cannot be read is stopped, and it says which and what to do", (t) => {
+  for (const [spoil, said] of [
+    [
+      ({ byArn }, { ChangeSetId }) => {
+        delete byArn["cloudformation describe-change-set"][ChangeSetId];
+      },
+      "aws cloudformation describe-change-set failed",
+    ],
+    [
+      ({ byArn }, { ChangeSetId }) => {
+        Object.assign(
+          byArn["cloudformation describe-change-set"][ChangeSetId],
+          {
+            Status: "FAILED",
+            StatusReason: "Template error",
+          },
+        );
+      },
+      "its change set is FAILED, Template error",
+    ],
+    [
+      ({ byArn }, { ChangeSetId }) => {
+        Object.assign(
+          byArn["cloudformation describe-change-set"][ChangeSetId],
+          {
+            Status: "DELETE_PENDING",
+            StatusReason: null,
+          },
+        );
+      },
+      "its change set is DELETE_PENDING. ",
+    ],
+    [
+      ({ byArn }, { PhysicalResourceId }) => {
+        delete byArn["cloudformation get-template"][PhysicalResourceId];
+      },
+      "aws cloudformation get-template failed",
+    ],
+    [
+      ({ byArn }, { PhysicalResourceId }) => {
+        byArn["cloudformation get-template"][PhysicalResourceId].TemplateBody =
+          "Resources:\n  api:\n    Type: AWS::ApiGatewayV2::Api\n";
+      },
+      "its template is not JSON",
+    ],
+  ]) {
+    const given = recordedNested("broker");
+    spoil(given, given.changeSet.Changes[0].ResourceChange);
+
+    stoppedWith(
+      update(t, given),
+      `${STACK}'s nested stack ${NESTED.ids.tunnel} could not be read: `,
+      said,
+      "npx cdk diff",
+    );
+  }
+});
+
+// Neither is recorded: AWS's reference for ResourceChange gives both, for what CloudFormation
+// cannot tell before it applies the change.
+test("an update that may replace an API in a nested stack, or the nested stack itself, is stopped too", (t) => {
+  for (const change of [
+    { Replacement: "Conditional" },
+    { Action: "Dynamic", Replacement: undefined },
+  ]) {
+    const api = recordedNested("broker", ({ answers, ids }) =>
+      Object.assign(answers[ids.tunnel].Changes[0].ResourceChange, change),
+    );
+    const stack = recordedNested("keeps", ({ answers }) =>
+      Object.assign(answers.root.Changes[0].ResourceChange, change),
+    );
+    for (const given of [api, stack]) {
+      stoppedWith(
+        update(t, given),
+        `may replace ${NESTED.ids.brokerApi} (AWS::ApiGatewayV2::Api) ${IN_TUNNEL}. `,
+      );
+    }
+  }
 });
