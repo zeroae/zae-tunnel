@@ -420,6 +420,41 @@ take_app_key() {
   esac
 }
 
+# require_issuer_key KEY-ARN: goes on only while the issuer's function says it is this
+# deployment's issuer, configured with the App's key KEY-ARN. A key is deleted on that word
+# alone, never on the operator's: the script stops, with nothing changed, where the function
+# says otherwise or cannot be read. Of its settings, only those two are taken from the
+# answer, and nothing else of them is shown or kept.
+require_issuer_key() {
+  local name found address key
+  if known ISSUER_FUNCTION; then
+    name="$ISSUER_FUNCTION"
+  else
+    ask ISSUER_FUNCTION "The issuer's function [Enter for $DEFAULT_ISSUER_FUNCTION]:"
+    name="${ISSUER_FUNCTION:-$DEFAULT_ISSUER_FUNCTION}"
+  fi
+  if ! found=$(aws lambda get-function-configuration --function-name "$name" \
+    --query 'Environment.Variables.[ZAE_TUNNEL_ISSUER, ZAE_TUNNEL_ISSUER_APP_KEY]' \
+    --output text); then
+    warn "AWS did not give the configuration of the function $name."
+    say "So which key the issuer signs with is not known, and no key is to be deleted."
+    exit 2
+  fi
+  IFS=$'\t' read -r address key <<<"$found"
+  if [[ "$address" != "$ISSUER_URL" ]]; then
+    warn "The function $name is not the issuer at $ISSUER_URL: it serves $address."
+    say "No key is to be deleted. Remove ISSUER_FUNCTION from $ENV_FILE to name another."
+    exit 1
+  fi
+  if [[ "$key" != "$1" ]]; then
+    warn "The function $name is configured with $key, not $1."
+    say "No key is to be deleted. Deploy the issuer with $1,"
+    say "or go back to the old key with scripts/github-app-wizard.sh rotate-key --back."
+    exit 1
+  fi
+  write_env ISSUER_FUNCTION "$name"
+}
+
 # ── the App ───────────────────────────────────────────────────────────────
 
 # app_settings: the App's page at GitHub.
@@ -982,6 +1017,7 @@ else
   say "Keep the old key until you are sure you will not switch back. Both bill meanwhile,"
   say "about \$1 a month each at KMS's list price."
   local old_listed new_listed
+  require_issuer_key "$APP_KEY_ARN"
   old_listed=$(key_fingerprint "$OLD_APP_KEY_ARN")
   new_listed=$(key_fingerprint "$APP_KEY_ARN")
   step "On the App's page, under Private keys, delete the key SHA256:$old_listed"
@@ -990,6 +1026,8 @@ else
     say "Then both stay. Run rotate-key again once the overlap is over."
     exit 1
   fi
+  # Asked again: the issuer may have been deployed while the script waited.
+  require_issuer_key "$APP_KEY_ARN"
   # Seven days, the least KMS waits; until then cancel-key-deletion and enable-key bring the
   # key back, which comes back disabled (KMS's CancelKeyDeletion).
   aws kms schedule-key-deletion --key-id "$OLD_APP_KEY_ARN" --pending-window-in-days 7 >/dev/null

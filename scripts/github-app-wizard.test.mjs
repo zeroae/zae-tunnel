@@ -182,13 +182,14 @@ async function runWizard(
     },
   );
   let said = "";
-  const typed = answers.map((answer) => `${answer}\n`);
+  const typed = [...answers];
   child.stdin.on("error", () => {});
   let quiet;
   const type = () => {
     if (!said.endsWith(" ") || child.stdin.writableEnded) return;
-    if (typed.length) child.stdin.write(typed.shift());
-    else child.stdin.end();
+    if (!typed.length) return void child.stdin.end();
+    const next = typed.shift();
+    child.stdin.write(`${typeof next === "function" ? next(said) : next}\n`);
   };
   const hear = (chunk) => {
     said += chunk;
@@ -604,6 +605,47 @@ function lambda(t, account, variables) {
   );
 }
 
+/** A variable of the issuer's function that no run of the wizard may show or keep. */
+const UNRELATED = "unrelated-variable-9d1c7b";
+
+/**
+ * The issuer's deploy with the App, as far as the wizard sees it: its function, configured
+ * with the App's key.
+ */
+function issuerSignsWith(t, account, keyArn, { issuer = ISSUER } = {}) {
+  const Variables = {
+    ZAE_TUNNEL_ISSUER: issuer,
+    ZAE_TUNNEL_ISSUER_APP_KEY: keyArn,
+    ZAE_TUNNEL_ISSUER_ADMISSIONS: UNRELATED,
+  };
+  const there = spawnSync(
+    "aws",
+    ["lambda", "get-function-configuration", "--function-name", FUNCTION],
+    { env: { PATH: process.env.PATH, ...account.env } },
+  );
+  if (there.status !== 0) return lambda(t, account, Variables);
+  account.aws(
+    ...["lambda", "update-function-configuration"],
+    ...["--function-name", FUNCTION],
+    ...["--environment", JSON.stringify({ Variables })],
+  );
+  account.aws(
+    ...["lambda", "wait", "function-updated", "--function-name", FUNCTION],
+  );
+}
+
+/** The key of the last deploy the wizard printed. */
+const printedDeploy = (said) =>
+  printedContext(said).match(/appKeyArn=(\S+)/)[1];
+
+/** Deploys what the wizard printed last, then answers. */
+const deploys =
+  (t, account, answer = "y") =>
+  (said) => {
+    issuerSignsWith(t, account, printedDeploy(said));
+    return answer;
+  };
+
 /** A first run of setup with a new App, at a deployed issuer in setup mode. */
 const newAnswers = ({ page = PAGE, brokerAnswers = ["n"] } = {}) => [
   "", // ready
@@ -736,7 +778,8 @@ test("rotate-key, for an App registered at the issuer, asks for the new key alon
     t,
     account,
     "rotate-key",
-    ["", "y", "n", downloaded(folder, pem), "y", "n"],
+    // The function's name is the one setup kept: it is not asked again.
+    ["", "y", "n", downloaded(folder, pem), deploys(t, account), "n"],
     { folder, env: hub.env },
   );
 
@@ -1422,7 +1465,7 @@ test("rotate-key imports a new key into a new KMS key, switches the stack to it,
     t,
     account,
     "rotate-key",
-    ["", "y", "n", path, "y", "n"],
+    ["", "y", "n", path, deploys(t, account), "", "n"],
     { folder },
   );
 
@@ -1526,6 +1569,82 @@ test("rotate-key, told no sign-in has worked since the switch, keeps the old key
   assert.equal(printedContext(run.said), appContext(old));
 });
 
+test("rotate-key tells nobody to delete a key unless the issuer's function says it is configured with the new one", async (t) => {
+  const account = await anAccount(t);
+  const folder = aFolder(t);
+  const setup = await runWizard(
+    t,
+    account,
+    "setup",
+    setupAnswers(downloaded(folder, aGitHubKey())),
+    { folder },
+  );
+  assert.equal(setup.status, 0, setup.said);
+  const old = printedKeyArn(setup.said);
+  issuerSignsWith(t, account, old);
+  const state = (arn) =>
+    account.aws("kms", "describe-key", "--key-id", arn).KeyMetadata.KeyState;
+  const refused = (run, status) => {
+    assert.equal(run.status, status, run.said);
+    assert.equal(run.unused, 0, run.said);
+    assert.doesNotMatch(run.said, /delete the key SHA256/);
+    assert.equal(state(old), "Enabled");
+  };
+
+  // The operator says it is deployed, and it is not: the function still has the old key.
+  const stale = await runWizard(
+    t,
+    account,
+    "rotate-key",
+    ["", "y", "n", downloaded(folder, aGitHubKey()), "y", ""],
+    { folder },
+  );
+  refused(stale, 1);
+  assert.match(stale.said, /is configured with arn:aws:kms:\S+, not arn:aws:kms:/);
+  const fresh = printedDeploy(stale.said);
+  issuerSignsWith(t, account, fresh);
+  const again = (answers, env) =>
+    runWizard(t, account, "rotate-key", ["", "y", "n", ...answers], {
+      folder,
+      env,
+    });
+
+  // AWS does not give the function's configuration.
+  // The function's name is kept only once its configuration has agreed: it is asked again.
+  const unread = await again([""], {
+    FAIL_AWS: "lambda get-function-configuration",
+  });
+  refused(unread, 2);
+  assert.match(unread.said, /did not give the configuration/);
+
+  // The function of that name is another issuer's.
+  issuerSignsWith(t, account, fresh, {
+    issuer: "https://other.execute-api.us-east-1.amazonaws.com",
+  });
+  const elsewhere = await again([""]);
+  refused(elsewhere, 1);
+  assert.match(elsewhere.said, /is not the issuer at/);
+
+  // The issuer goes back to the old key after the operator is told to delete it, and
+  // before they answer: the old KMS key, which signs, is not scheduled for deletion.
+  issuerSignsWith(t, account, fresh);
+  const between = await again([
+    "",
+    () => {
+      issuerSignsWith(t, account, old);
+      return "y";
+    },
+  ]);
+  assert.equal(between.status, 1, between.said);
+  assert.equal(between.unused, 0, between.said);
+  assert.equal(state(old), "Enabled");
+
+  // Of what the function is configured with, the wizard shows and keeps the key alone.
+  for (const run of [stale, elsewhere, between])
+    assert.ok(!run.said.includes(UNRELATED), run.said);
+  assert.ok(!readFileSync(envFile(folder), "utf8").includes(UNRELATED));
+});
+
 test("rotate-key, at a deployment with a broker, prints the new key's deploy with the broker's context, at the switch and at its end", async (t) => {
   const TEAM = "tunnel-users";
   const account = await anAccount(t);
@@ -1547,7 +1666,12 @@ test("rotate-key, at a deployment with a broker, prints the new key's deploy wit
     t,
     account,
     "rotate-key",
-    ["", "y", "y", "", downloaded(folder, aGitHubKey()), "y", "n"],
+    [
+      ...["", "y", "y", ""],
+      downloaded(folder, aGitHubKey()),
+      deploys(t, account),
+      ...["", "n"],
+    ],
     { folder },
   );
 
