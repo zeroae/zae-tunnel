@@ -482,6 +482,47 @@ test("the execute step is given no approval policy where the operator gave none"
   assert.deepEqual(deploys.map(policies), [[], []]);
 });
 
+// Ticket #409: CDK's `--yes` answers each of its questions, a rollback's among them, and
+// given to the command it would reach the first step alone, so the command refuses it, in
+// each spelling CDK's command line reads as it, before it calls either command line. The
+// group `-ey` is `-e` and `-y`, and `-cy` too gives yes, as CDK 2.1149.0 parsed them.
+test("the command refuses --yes and -y, in each spelling, before it runs CDK or calls AWS", (t) => {
+  for (const flag of ["--yes", "-y", "--yes=true", "--y", "-ey", "-cy"]) {
+    const ran = update(t, {
+      changeSet: recorded("keeps"),
+      args: ["-c", "team=tunnel-people", flag, "--profile", "operator"],
+    });
+
+    assert.equal(ran.status, 2, `${flag}: ${ran.stderr}`);
+    assert.deepEqual(ran.calls, [], flag);
+    // Named as given, and a group as the -y in it.
+    const named =
+      flag.length > 2 && !flag.startsWith("--")
+        ? `${flag}, which CDK reads as -y,`
+        : flag;
+    assert.ok(
+      ran.stderr.startsWith(`zae-tunnel-cdk-update: ${named} is not an option`),
+      ran.stderr,
+    );
+    assert.match(ran.stderr, /--require-approval never/);
+    assert.match(ran.stderr, /IAM/);
+    assert.equal(ran.stdout, "");
+  }
+});
+
+// What only looks like it is no yes, and goes to CDK's command line as given.
+test("the command passes on --no-yes and a short option without y", (t) => {
+  const ran = update(t, {
+    changeSet: recorded("keeps"),
+    args: ["--no-yes", "-e", "--profile", "operator"],
+  });
+
+  assert.equal(ran.status, 0, ran.stderr);
+  const [prepared] = ran.calls.filter(([c]) => c === "cdk");
+  assert.ok(prepared.includes("--no-yes"), JSON.stringify(prepared));
+  assert.ok(prepared.includes("-e"), JSON.stringify(prepared));
+});
+
 // A construct whose API is given another id removes the one there and adds another, and
 // CloudFormation says `Conditional` where it cannot tell before it applies the change.
 // No recording holds `Conditional`: AWS's reference for ResourceChange gives it for a
