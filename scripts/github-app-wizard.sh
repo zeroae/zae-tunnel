@@ -237,7 +237,7 @@ the broker.
 Run it on a terminal, once the issuer is deployed and its stack's output IssuerUrl is
 known, with the AWS CLI's credentials for the issuer's account and region (AWS_PROFILE,
 AWS_REGION) that may make a KMS key, import key material into it and sign with it, and
-put a parameter; for a new App, that may read the issuer's function's configuration and
+put a parameter; to retire a key, that may schedule its deletion; for a new App, that may read the issuer's function's configuration and
 read and write its table. It needs bash, the AWS CLI v2, OpenSSL 3 and jq, and opens
 GitHub's and the issuer's pages in your browser.
 
@@ -956,13 +956,18 @@ else
   else
     say "Deploy the issuer now, with its setting gitHubApp.keyArn:"
   fi
+  note "  (with npx zae-tunnel-cdk-update <stack>, which keeps the issuer's URL)"
   note "  keyArn: \"$NEW_APP_KEY_ARN\","
   example_context "$NEW_APP_KEY_ARN"
   say "Then have a member of an admitted team sign in, with zae-tunnel auth login <the broker's"
   say "host>: the issuer reads the team as the App's installation, with a token it gets by"
   say "signing with the new key, so a sign-in that works is that check."
   if ! confirm "Is the issuer deployed with the new key, and has a member signed in since?"; then
-    say "Then the issuer still signs with $APP_KEY_ARN. Run rotate-key again once it is done."
+    say "Then the script goes on taking the issuer to sign with $APP_KEY_ARN."
+    say "If you deployed the new key and it does not work, go back: deploy again with"
+    note "  keyArn: \"$APP_KEY_ARN\","
+    example_context "$APP_KEY_ARN"
+    say "Run rotate-key again once the new key is deployed and a member has signed in."
     exit 1
   fi
   write_env OLD_APP_KEY_ARN "$APP_KEY_ARN"
@@ -985,10 +990,14 @@ else
     say "Then both stay. Run rotate-key again once the overlap is over."
     exit 1
   fi
-  # Seven days, the least KMS waits; until then cancel-key-deletion brings the key back.
+  # Seven days, the least KMS waits; until then cancel-key-deletion and enable-key bring the
+  # key back, which comes back disabled (KMS's CancelKeyDeletion).
   aws kms schedule-key-deletion --key-id "$OLD_APP_KEY_ARN" --pending-window-in-days 7 >/dev/null
   printf '  %s✓ scheduled%s KMS deletes %s in 7 days: until then,\n' "$GREEN" "$RESET" "$OLD_APP_KEY_ARN"
-  note "  aws kms cancel-key-deletion --key-id $OLD_APP_KEY_ARN brings it back."
+  note "  aws kms cancel-key-deletion --key-id $OLD_APP_KEY_ARN"
+  note "  aws kms enable-key --key-id $OLD_APP_KEY_ARN"
+  say "bring it back: cancelling leaves it disabled until it is enabled. It serves only while"
+  say "GitHub still lists it, so not after you delete it there."
   write_env OLD_APP_KEY_ARN ""
 fi
 stack_values switched

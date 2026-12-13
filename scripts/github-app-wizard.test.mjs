@@ -1471,12 +1471,59 @@ test("rotate-key imports a new key into a new KMS key, switches the stack to it,
     retired.said,
   );
 
+  // The commands it prints to cancel the old key's deletion bring the key back to work:
+  // cancelling alone leaves it disabled, which its own enable-key puts right.
+  const run = (command) => {
+    const line = retired.said
+      .split(/\r?\n/)
+      .find((text) => text.includes(`aws kms ${command} --key-id `));
+    assert.ok(line, `no ${command} command printed: ${retired.said}`);
+    account.aws("kms", command, "--key-id", line.trim().split(" ").at(-1));
+  };
+  run("cancel-key-deletion");
+  assert.equal(state(old).KeyState, "Disabled");
+  run("enable-key");
+  assert.equal(state(old).KeyState, "Enabled");
+  assert.ok(signsAs(account, old, first));
+
   // Setup, run again, gives the stack the new key.
   const after = await runWizard(t, account, "setup", ["", "y", "n"], {
     folder,
   });
   assert.equal(after.status, 0, after.said);
   assert.equal(printedKeyArn(after.said), fresh);
+});
+
+test("rotate-key, told no sign-in has worked since the switch, keeps the old key as the issuer's and prints the deploy that goes back to it", async (t) => {
+  const account = await anAccount(t);
+  const folder = aFolder(t);
+  const setup = await runWizard(
+    t,
+    account,
+    "setup",
+    setupAnswers(downloaded(folder, aGitHubKey())),
+    { folder },
+  );
+  assert.equal(setup.status, 0, setup.said);
+  const old = printedKeyArn(setup.said);
+
+  // Start, the account, no broker, the new key's file, and no: no member has signed in.
+  const run = await runWizard(
+    t,
+    account,
+    "rotate-key",
+    ["", "y", "n", downloaded(folder, aGitHubKey()), "n"],
+    { folder },
+  );
+
+  assert.equal(run.status, 1, run.said);
+  assert.equal(run.unused, 0, run.said);
+  // The deploy it asks for is made with the update command, which keeps the issuer's URL.
+  assert.match(run.said, /npx zae-tunnel-cdk-update <stack>/);
+  // It does not say what the issuer signs with, which it cannot know once a deploy was
+  // asked for, and the last deploy it prints is the one with the old key.
+  assert.doesNotMatch(run.said, /the issuer still signs with/);
+  assert.equal(printedContext(run.said), appContext(old));
 });
 
 test("rotate-key, at a deployment with a broker, prints the new key's deploy with the broker's context, at the switch and at its end", async (t) => {
