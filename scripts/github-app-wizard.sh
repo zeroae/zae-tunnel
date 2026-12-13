@@ -993,14 +993,6 @@ replaced_key() {
   esac
 }
 
-# discard_new_key: forgets the new KMS key, which holds the wrong private key, and stops.
-discard_new_key() {
-  say "Run rotate-key again, and give it a key newly generated on the App's page. Nothing uses"
-  say "$NEW_APP_KEY_ARN: schedule its deletion, or it bills."
-  write_env NEW_APP_KEY_ARN ""
-  exit 1
-}
-
 # ── rotate-key ────────────────────────────────────────────────────────────
 
 # The written procedure of decision 31: import and check a new key, switch the issuer to
@@ -1044,13 +1036,20 @@ else
     warn "KMS does not give the public half of the old key $APP_KEY_ARN ($REPLACED_STATE),"
     warn "so the script cannot tell whether the new key differs from it."
     say "The new KMS key holds the private key SHA256:$given."
-    if ! confirm "On the App's page, is that the key you have just generated?"; then
-      discard_new_key
+    if ! confirm "Does that fingerprint match the replacement key on the App's page?"; then
+      # A previous run may have deployed this key before the first sign-in succeeded.
+      say "The issuer may already use this key. Keep both keys and check the fingerprint."
+      say "Run rotate-key again to resume. If the replacement failed, see the handbook"
+      say "under Replacing the App's key before starting over."
+      exit 1
     fi
   elif [[ "$given" == "$REPLACED_PRINT" ]]; then
     warn "$NEW_APP_KEY_ARN holds the same private key as the issuer's: nothing to switch to."
     say "The file was the App's present key, not a new one."
-    discard_new_key
+    say "Keep both KMS keys until you check which one the issuer uses."
+    say "Run rotate-key again with a newly generated key."
+    write_env NEW_APP_KEY_ARN ""
+    exit 1
   fi
 fi
 
@@ -1074,15 +1073,18 @@ else
   say "host>: the issuer reads the team as the App's installation, with a token it gets by"
   say "signing with the new key, so a sign-in that works is that check."
   if ! confirm "Is the issuer deployed with the new key, and has a member signed in since?"; then
-    say "Then the script goes on taking the issuer to sign with $APP_KEY_ARN."
+    say "The switch is unconfirmed. The issuer may already use the new key."
     replaced_key "$APP_KEY_ARN"
     if [[ "$REPLACED_STATE" == Enabled ]]; then
       say "If you deployed the new key and it does not work, and nobody else may hold the old one, go back:"
       say "deploy again with"
       note "  keyArn: \"$APP_KEY_ARN\","
       example_context "$APP_KEY_ARN"
+    elif [[ "$REPLACED_STATE" == Gone ]]; then
+      say "The old KMS key is gone. There is no going back to it."
     else
-      say "The old key cannot sign ($REPLACED_STATE), so there is no going back to it: repair the deploy."
+      say "The old key cannot sign as it is ($REPLACED_STATE)."
+      say "If you still trust it and GitHub lists it, run rotate-key --back for recovery steps."
     fi
     say "Run rotate-key again once the new key is deployed and a member has signed in."
     exit 1
@@ -1120,11 +1122,13 @@ else
     step "On the App's page, under Private keys, delete the key SHA256:$REPLACED_PRINT"
     step "and keep the key SHA256:$new_listed, which the issuer signs with."
   else
-    step "On the App's page, under Private keys, delete the old key, and not SHA256:$new_listed,"
-    step "which the issuer signs with."
+    step "On the App's page, under Private keys, keep SHA256:$new_listed."
+    step "KMS cannot give the old fingerprint. Match it against your records before deleting"
+    step "any key. If you cannot identify the old key, stop and answer no."
+    step "Check each other key with its owner. Never guess which one to delete."
   fi
   if ! confirm "Is the old key deleted at GitHub, and the old KMS key to be deleted now?"; then
-    say "Then both stay. Run rotate-key again once the overlap is over."
+    say "No KMS deletion was scheduled. Run rotate-key again to resume retirement."
     exit 1
   fi
   # Asked again: the issuer may have been deployed while the script waited.

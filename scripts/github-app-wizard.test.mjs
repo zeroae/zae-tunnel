@@ -1949,6 +1949,7 @@ test("rotate-key, given the key the issuer has already for the new one, switches
   assert.equal(same.status, 1, same.said);
   assert.equal(same.unused, 0, same.said);
   assert.match(same.said, /the same private key/);
+  assert.doesNotMatch(same.said, /Nothing uses|schedule its deletion/);
   assert.doesNotMatch(
     same.said,
     /Is the issuer deployed|delete the key SHA256/,
@@ -2027,40 +2028,49 @@ test("rotate-key replaces a key whose KMS key is disabled, scheduled for deletio
   const one = keptKeys(folder).issuers;
   account.aws("kms", "disable-key", "--key-id", one);
   const second = aGitHubKey();
-  const disabled = await run([
-    downloaded(folder, second),
-    deploys(t, account),
-    "",
-    "y",
-  ]);
+  const paused = await run([downloaded(folder, second), "n"]);
+  done(paused, 1);
+  assert.match(paused.said, /cannot sign.*Disabled/);
+  assert.doesNotMatch(paused.said, /no going back/);
+  const disabled = await run([deploys(t, account), "", "y"]);
   done(disabled);
   assert.ok(disabled.said.includes(`delete the key ${print(first)}`));
   assert.equal(state(one), "PendingDeletion");
 
-  // Scheduled for deletion: its public half cannot be read. Told that the new key is not
-  // the one just made, the script switches nothing.
+  // The replacement is deployed but no member has signed in. On a later run the
+  // operator cannot confirm the fingerprint. The issuer still needs that key.
   const two = keptKeys(folder).issuers;
   schedule(two);
   const third = aGitHubKey();
-  const refused = await run([downloaded(folder, third), "n"]);
-  done(refused, 1);
-  assert.match(refused.said, /does not give the public half of the old key/);
-  assert.doesNotMatch(refused.said, /Is the issuer deployed|delete the/);
-  assert.deepEqual(keptKeys(folder), { issuers: two, old: "", fresh: "" });
-
-  // Told that it is, it goes on to the end, naming the key to keep, and schedules no
-  // deletion a second time.
-  const pending = await run([
+  const waiting = await run([
     downloaded(folder, third),
     "y",
-    deploys(t, account),
-    "y",
+    deploys(t, account, "n"),
   ]);
+  done(waiting, 1);
+  const deployed = printedDeploy(waiting.said);
+  const refused = await run(["n"]);
+  done(refused, 1);
+  assert.doesNotMatch(refused.said, /Nothing uses|schedule its deletion/);
+  assert.deepEqual(keptKeys(folder), {
+    issuers: two,
+    old: "",
+    fresh: deployed,
+  });
+  assert.equal(state(deployed), "Enabled");
+  assert.doesNotMatch(refused.said, /just generated|Is the issuer deployed/);
+  assert.match(waiting.said, /cannot sign.*PendingDeletion/);
+  assert.doesNotMatch(waiting.said, /no going back/);
+
+  // More than one other key can be listed. The operator must be able to identify
+  // the old key before confirming retirement, even with no public half from KMS.
+  const ambiguous = await run(["y", "y", "n"]);
+  done(ambiguous, 1);
+  assert.ok(ambiguous.said.includes(`keep ${print(third)}`));
+  assert.match(ambiguous.said, /cannot identify the old key.*stop/i);
+  assert.equal(keptKeys(folder).old, two);
+  const pending = await run(["y"]);
   done(pending);
-  assert.ok(
-    pending.said.includes(`delete the old key, and not ${print(third)}`),
-    pending.said,
-  );
   assert.doesNotMatch(
     pending.said,
     /delete the key SHA256|cancel-key-deletion/,
@@ -2084,10 +2094,7 @@ test("rotate-key replaces a key whose KMS key is disabled, scheduled for deletio
     "y",
   ]);
   done(missing);
-  assert.ok(
-    missing.said.includes(`delete the old key, and not ${print(fourth)}`),
-    missing.said,
-  );
+  assert.ok(missing.said.includes(`keep ${print(fourth)}`), missing.said);
   const four = keptKeys(folder).issuers;
   assert.deepEqual(keptKeys(folder), { issuers: four, old: "", fresh: "" });
 
