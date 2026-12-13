@@ -182,6 +182,138 @@ test("a page renews at the issuer, as the client it works out again, and sends i
   assert.equal(issuer.tokenRequests.length, 2);
 });
 
+for (const changed of ["client", "issuer"]) {
+  test(`a page that stays open sends its refresh token nowhere once the broker names another ${changed}`, async (t) => {
+    const { deployment, issuer, assigned, signedIn, kept } = await ends(t);
+    const other = await Issuer.start();
+    t.after(() => other.stop());
+    const now =
+      changed === "issuer"
+        ? { issuer: other.url, client: CLIENT }
+        : { issuer: issuer.url, client: "the-operators-registration" };
+    // Each token is due for renewal as soon as it is given.
+    issuer.lasts = 0;
+    const signIn = await signedIn();
+    const before = kept();
+    // While the page stays open, the broker's operator changes what it names.
+    deployment.resource = (broker) => {
+      if (changed === "issuer") return other.resource(broker);
+      const document = issuer.resource(broker);
+      document.zae_tunnel.client_id = now.client;
+      return document;
+    };
+
+    await assert.rejects(Promise.resolve().then(signIn.accessToken), {
+      name: "sign-in needed",
+      message: "the broker's sign-in is another one now",
+    });
+
+    // Only the sign-in's code was ever exchanged, at either issuer.
+    assert.deepEqual(
+      issuer.tokenRequests.map((request) => request.grant_type),
+      ["authorization_code"],
+    );
+    assert.deepEqual(other.tokenRequests, []);
+    assert.deepEqual(kept(), before);
+    assert.deepEqual(assigned, []);
+    // The person signs in again at what the broker names now.
+    await signIn.signIn();
+    const asked = new URL(assigned.pop());
+    assert.equal(asked.origin, now.issuer);
+    assert.equal(asked.searchParams.get("client_id"), now.client);
+  });
+}
+
+test("a page that stays open renews as before where the broker names the same issuer and client, and asks nothing", async (t) => {
+  const { deployment, issuer, assigned, signedIn, kept } = await ends(t);
+  issuer.lasts = 0;
+  const signIn = await signedIn();
+
+  for (const [sent, given] of [
+    ["refresh-1", "refresh-2"],
+    ["refresh-2", "refresh-3"],
+  ]) {
+    deployment.read.length = 0;
+    issuer.read.length = 0;
+    const token = await signIn.accessToken();
+
+    assert.equal(claimsOf(token).iss, issuer.url);
+    // The broker and the issuer were read again, and the renewal sent what the tab kept.
+    assert.deepEqual(deployment.read, [
+      "/.well-known/oauth-protected-resource",
+    ]);
+    assert.deepEqual(issuer.read, ["/.well-known/oauth-authorization-server"]);
+    assert.equal(issuer.tokenRequests.at(-1).refresh_token, sent);
+    assert.equal(kept().signedIn.refreshToken, given);
+  }
+  assert.deepEqual(assigned, []);
+});
+
+test("a page reads nothing again while its access token is not yet due", async (t) => {
+  const { deployment, issuer, signedIn } = await ends(t);
+  const signIn = await signedIn();
+  const token = await signIn.accessToken();
+  deployment.read.length = 0;
+  issuer.read.length = 0;
+
+  assert.equal(await signIn.accessToken(), token);
+
+  assert.deepEqual(deployment.read, []);
+  assert.deepEqual(issuer.read, []);
+  assert.equal(issuer.tokenRequests.length, 1);
+});
+
+test("a renewal that cannot read what the broker or its issuer says sends no refresh token, keeps the sign-in, and renews later", async (t) => {
+  const { deployment, issuer, assigned, signedIn, kept } = await ends(t);
+  issuer.lasts = 0;
+  const signIn = await signedIn();
+  const before = kept();
+  const resource = deployment.resource;
+  const unreachable = async () => {
+    await assert.rejects(Promise.resolve().then(signIn.accessToken), {
+      name: "broker unreachable",
+    });
+    assert.deepEqual(kept(), before);
+    assert.equal(issuer.tokenRequests.length, 1);
+  };
+
+  // The broker answers no document, and has none at the old path.
+  deployment.resource = null;
+  await unreachable();
+  deployment.resource = resource;
+  // The issuer serves no metadata.
+  issuer.places = [];
+  await unreachable();
+  issuer.places = ["/.well-known/oauth-authorization-server"];
+
+  assert.equal(typeof (await signIn.accessToken()), "string");
+  assert.equal(issuer.tokenRequests.at(-1).refresh_token, "refresh-1");
+  assert.deepEqual(assigned, []);
+});
+
+test("a tab that signs out while a renewal reads the broker's document sends its refresh token to no token endpoint", async (t) => {
+  const { deployment, issuer, signedIn } = await ends(t);
+  issuer.lasts = 0;
+  const signIn = await signedIn();
+  let signingOut;
+  deployment.resource = (broker) => {
+    signingOut ??= signIn.signOut();
+    return issuer.resource(broker);
+  };
+
+  await assert.rejects(Promise.resolve().then(signIn.accessToken), {
+    name: "sign-in needed",
+    message: "nobody is signed in on this tab",
+  });
+
+  await signingOut;
+  assert.deepEqual(
+    issuer.tokenRequests.map((request) => request.grant_type),
+    ["authorization_code"],
+  );
+  assert.equal(signIn.signedIn, false);
+});
+
 test("a renewal the issuer could not answer keeps the sign-in, starts none, and can be tried again; invalid_grant ends it", async (t) => {
   const { issuer, assigned, signedIn, tab, kept } = await ends(t);
   await signedIn();
@@ -773,6 +905,62 @@ test("in a page, the issuer is another origin: the sign-in, a renewal and the si
     { token: "refresh-2", client_id: `${origin}/client.json` },
   ]);
   assert.deepEqual(deployment.logouts, []);
+});
+
+test("in a page, a renewal reads the broker's document again, and not from the browser's cache", async (t) => {
+  const deployment = await Deployment.start();
+  const issuer = await Issuer.start();
+  deployment.resource = (broker) => issuer.resource(broker);
+  deployment.oldDocument = false;
+  // As a proxy in front of a broker may serve it.
+  deployment.cacheControl = "max-age=3600";
+  issuer.lasts = 0;
+  const origin = await servePage(t);
+  deployment.pageOrigins.push(origin);
+  t.after(async () => {
+    await deployment.stop();
+    await issuer.stop();
+  });
+  const page = await openPage(t, origin);
+  const ends = {
+    broker: deployment.url,
+    clientDocument: `${origin}/client.json`,
+  };
+
+  await Promise.all([
+    page.waitForURL((url) => url.searchParams.has("code")),
+    page
+      .evaluate(async ({ broker, clientDocument }) => {
+        const { PageSignIn } = await import("@zeroae/zae-tunnel");
+        await new PageSignIn(broker, { clientDocument }).signIn();
+      }, ends)
+      // The page goes away meanwhile.
+      .catch(() => {}),
+  ]);
+  await page.evaluate(async ({ broker, clientDocument }) => {
+    const { PageSignIn } = await import("@zeroae/zae-tunnel");
+    window.signIn = new PageSignIn(broker, { clientDocument });
+    await window.signIn.complete();
+  }, ends);
+  // The page stays open, and the broker's operator registers a client of their own.
+  deployment.resource = (broker) => {
+    const document = issuer.resource(broker);
+    document.zae_tunnel.client_id = "the-operators-registration";
+    return document;
+  };
+
+  const renewal = await page.evaluate(() =>
+    window.signIn.accessToken().then(
+      () => "renewed",
+      (error) => error.message,
+    ),
+  );
+
+  assert.equal(renewal, "the broker's sign-in is another one now");
+  assert.deepEqual(
+    issuer.tokenRequests.map((form) => form.grant_type),
+    ["authorization_code"],
+  );
 });
 
 test("in a page, a revocation that the page's origin may not call leaves the sign-out incomplete, and says so", async (t) => {
