@@ -85,12 +85,12 @@ Take the events whose `userIdentity` is the issuer's role and whose `resources` 
 
 ## Stop and go back
 
-| What goes wrong                                              | What to do                                                                                                                                                                |
-| ------------------------------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Import fails, or `app_status` refuses B before the switch    | The issuer is on A, untouched. Once the function says A's key and a finished update, delete B at GitHub and schedule the deletion of B's KMS key                          |
-| Sign-in or renewal fails after the switch, A still at GitHub | Before the script's question is answered, deploy the old key's ARN. After it, `rotate-key --back`. A refused App shows as `GitHub refused the App` in the issuer's log    |
-| Sign-in or renewal fails after A is deleted at GitHub        | There is no way back to A. Generate a new key at GitHub and import it, with `rotate-key` again. Cancelling A's KMS deletion does not help, since GitHub no longer takes A |
-| The wrong key was deleted at GitHub: B's, and not A's        | `aws kms cancel-key-deletion`, then `aws kms enable-key`, on A's KMS key if it was scheduled, and `rotate-key --back` while the script still keeps A, else deploy with A  |
+| What goes wrong                                              | What to do                                                                                                                                                                                                           |
+| ------------------------------------------------------------ | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Import fails, or `app_status` refuses B before the switch    | The issuer is on A, untouched. Once the function says A's key and a finished update, delete B at GitHub, take the `NEW_APP_KEY_ARN` line out of `zae-tunnel-github-app.env` and schedule the deletion of B's KMS key |
+| Sign-in or renewal fails after the switch, A still at GitHub | Before the script's question is answered, deploy the old key's ARN. After it, `rotate-key --back`. A refused App shows as `GitHub refused the App` in the issuer's log                                               |
+| Sign-in or renewal fails after A is deleted at GitHub        | There is no way back to A. Generate a new key at GitHub and import it, with `rotate-key` again. Cancelling A's KMS deletion does not help, since GitHub no longer takes A                                            |
+| The wrong key was deleted at GitHub: B's, and not A's        | `aws kms cancel-key-deletion`, then `aws kms enable-key`, on A's KMS key if it was scheduled, and `rotate-key --back` while the script still keeps A, else deploy with A                                             |
 
 ## What is recorded
 
