@@ -277,11 +277,22 @@ set -o errtrace
 trap 'exit 2' ERR
 umask 077
 
-case "${1:-} ${2:-}" in
-  "setup "*) setup ;;
-  "rotate-key ") rotate_key ;;
-  "rotate-key --back") switch_back ;;
-  "-h "* | "--help "* | "help "*) help ;;
+case "${1:-}" in
+  setup) setup ;;
+  rotate-key) rotate_command "${2:-}" ;;
+  -h | --help | help) help ;;
+  *)
+    help >&2
+    exit 2 ;;
+esac
+}
+
+# rotate_command [--back]: rotate-key, or the way back from it. Anything else after
+# rotate-key starts nothing, so that a way back mistyped is not taken as a replacement.
+rotate_command() {
+case "$1" in
+  "") rotate_key ;;
+  --back) switch_back ;;
   *)
     help >&2
     exit 2 ;;

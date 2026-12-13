@@ -8,7 +8,7 @@
 - An AWS account and region that hold no other deployment of the example: its stack is `zae-tunnel-home` and its issuer's function `zae-tunnel-github-issuer`, whatever else is there.
 - A copy of `examples/cdk/github-issuer.ts` with `disposable: true` on the `Issuer` and the `Broker`, so that the cleanup can delete them whole. The App's KMS keys and the client secret's parameter are not the stack's, and are deleted by hand.
 - The release, or commit, of the construct, the script and the command line, noted. The script from a checkout of the same.
-- The AWS CLI's credentials for that account, which may do what the script's `--help` asks, read the function's configuration, sign with both App keys and read CloudTrail's event history.
+- The AWS CLI's credentials for that account, which may do what the script's `--help` asks, `lambda:GetFunctionConfiguration` among it, sign with both App keys and read CloudTrail's event history (`cloudtrail:LookupEvents`).
 - A time when nobody but the runner uses the deployment.
 
 ## Set up, and the baseline on key A
@@ -45,6 +45,13 @@ The status is `200` where GitHub takes the key, and `401` where it does not. A K
 
 ## Which key did the issuer sign with?
 
+The function's `ZAE_TUNNEL_ISSUER_APP_KEY` says which key the issuer is configured with. Ask for that setting alone, since the answer otherwise holds all of them:
+
+```sh
+aws lambda get-function-configuration --function-name zae-tunnel-github-issuer \
+  --query Environment.Variables.ZAE_TUNNEL_ISSUER_APP_KEY --output text
+```
+
 Each `Sign` is in CloudTrail's event history, with the key's ARN and the role that asked, some minutes after it happens:
 
 ```sh
@@ -52,30 +59,26 @@ aws cloudtrail lookup-events --lookup-attributes AttributeKey=EventName,Attribut
   --start-time <when the step began> --query 'Events[].CloudTrailEvent' --output text
 ```
 
-Take the events whose `userIdentity` is the issuer's role and whose `resources` is the App's key, not the token key, and not the runner's own of the direct check. The function's `ZAE_TUNNEL_ISSUER_APP_KEY` says which key the issuer is configured with:
-
-```sh
-aws lambda get-function-configuration --function-name zae-tunnel-github-issuer \
-  --query Environment.Variables.ZAE_TUNNEL_ISSUER_APP_KEY --output text
-```
+Take the events whose `userIdentity` is the issuer's role and whose `resources` is an App key, not the token key, and not the runner's own of the direct check. Where the history cannot be read, or holds no event after a quarter of an hour, say so in the record: which key signed is then known only from the function's setting and the direct check, and the record claims no more.
 
 ## The run
 
-1. **Overlap and import.** `scripts/github-app-wizard.sh rotate-key`. It makes key B's KMS key, has you generate a private key at GitHub, imports it and deletes the file. The App now lists two keys: note the new fingerprint. **Check:** `app_status` gives `200` for A and for B, and the KMS key of B is of origin `EXTERNAL` and `Enabled`. The issuer still signs with A: sign in once.
-2. **Switch.** Deploy the whole deployment with key B's ARN, with `npx zae-tunnel-cdk-update`, as the script prints. While it runs, try `zae-tunnel auth login` about every 30 seconds, and write down the time and outcome of each, the failed ones with their message and the issuer's log line. Do not answer the script yet. **Check:** the function is configured with B, the deploy kept `IssuerUrl` and the broker, a sign-in works, and after the access token runs out a renewal works; CloudTrail shows the issuer's `Sign` with B after the deploy, and none with A after it.
-3. **Way back, before anything is deleted.** Go back to A as the handbook says, sign in, renew, and check the function and CloudTrail for A. Then switch to B again, and check B as in step 2. Without this step the way back stays unrun.
-4. Answer the script's question, that a member has signed in with the new key.
-5. **Retire A, and A alone.** After the overlap, note the time, delete the key of fingerprint A on the App's page, and check: `app_status` gives `401` for A and `200` for B. Only then answer the script, which schedules A's KMS key for deletion in 7 days.
-6. **A token signed afresh.** Wait more than 50 minutes after step 5's time, so that no Lambda can hold an installation token signed before it, then sign in and renew again. **Check:** CloudTrail shows the issuer's `Sign` with B after the wait.
+1. **Overlap and import.** `scripts/github-app-wizard.sh rotate-key`, up to the question whether the issuer is deployed with the new key. It makes key B's KMS key, has you generate a private key at GitHub, imports it and deletes the file. The App now lists two keys: note the new fingerprint. **Check:** `app_status` gives `200` for A and for B, and the KMS key of B is of origin `EXTERNAL` and `Enabled`. The issuer still signs with A: sign in once.
+2. **Switch.** Deploy the whole deployment with key B's ARN, with `npx zae-tunnel-cdk-update`, as the script prints. While it runs, try `zae-tunnel auth login` about every 30 seconds, and write down the time and outcome of each, the failed ones with their message and the issuer's log line. The deploy changes what the role may sign with and what the function is told, and the old settings serve until the function's update completes, so a failure in between is possible. Do not answer the script yet. **Check:** the function is configured with B, the deploy kept `IssuerUrl` and the broker, a sign-in works, and after the access token runs out a renewal works; CloudTrail shows the issuer's `Sign` with B after the deploy, and none with A after it.
+3. Answer that a member has signed in with the new key. The script goes on to retiring the old key: answer **no** to its question, so that A stays.
+4. **Way back, before anything is deleted.** `scripts/github-app-wizard.sh rotate-key --back`. Deploy what it prints, sign in, then answer it. **Check:** the script records the way back, the function has A, a sign-in and a renewal work, CloudTrail shows `Sign` with A, and `app_status` gives `200` for both.
+5. **Forward again.** `rotate-key` once more: it has B's key already. Deploy B, check as in step 2, answer that a member has signed in, and answer **no** to the retirement until the overlap chosen for the run is over.
+6. **Retire A, and A alone.** `rotate-key`. It reads the function and goes on only with B configured; also check it refuses with the function's read denied, where the runner's permissions can be narrowed for one command. Note the time, delete the key of fingerprint A on the App's page, and check, before answering: `app_status` gives `401` for A and `200` for B. Then answer the script, which reads the function again and schedules A's KMS key for deletion in 7 days.
+7. **A token signed afresh.** The issuer keeps an installation's token for up to 50 minutes in a running Lambda. Wait more than 50 minutes after step 6's time, so that no Lambda can hold a token signed before it, then sign in and renew again. **Check:** both work, and CloudTrail shows the issuer's `Sign` with B after the wait.
 
 ## Stop and go back
 
 | What goes wrong | What to do |
 | --- | --- |
 | Import fails, or `app_status` refuses B before the switch | The issuer is on A, untouched. Delete B at GitHub and schedule the deletion of B's KMS key |
-| Sign-in or renewal fails after the switch, A still at GitHub | Deploy the old key's ARN, as in step 3. A refused App shows as `GitHub refused the App` in the issuer's log |
-| Sign-in or renewal fails after A is deleted at GitHub | There is no way back to A. Generate a new key at GitHub and import it, with `rotate-key` again. Canceling A's KMS deletion does not help, since GitHub no longer takes A |
-| The wrong key was deleted at GitHub, B's for A | `aws kms cancel-key-deletion`, then `aws kms enable-key`, on A's KMS key if it was scheduled, and deploy with A |
+| Sign-in or renewal fails after the switch, A still at GitHub | Before the script's question is answered, deploy the old key's ARN. After it, `rotate-key --back`. A refused App shows as `GitHub refused the App` in the issuer's log |
+| Sign-in or renewal fails after A is deleted at GitHub | There is no way back to A. Generate a new key at GitHub and import it, with `rotate-key` again. Cancelling A's KMS deletion does not help, since GitHub no longer takes A |
+| The wrong key was deleted at GitHub: B's, and not A's | `aws kms cancel-key-deletion`, then `aws kms enable-key`, on A's KMS key if it was scheduled, and `rotate-key --back` while the script still keeps A, else deploy with A |
 
 ## What is recorded
 
@@ -83,7 +86,7 @@ Sanitised: no account id, App id, key ARN, fingerprint in full, token or secret.
 
 - The date, the commit or release, and each command's outcome.
 - Each sign-in and renewal attempt with its time, and every failure with its message.
-- The direct check's statuses at each step, and the CloudTrail `Sign` times by key, A or B.
+- The direct check's statuses at each step, and the CloudTrail `Sign` times by key, A or B, or that the history gave none.
 - The length of the overlap, and the time between A's deletion and the last sign-in.
 
 ## Limits of the measurement
