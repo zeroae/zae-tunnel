@@ -1645,6 +1645,124 @@ test("rotate-key tells nobody to delete a key unless the issuer's function says 
   assert.ok(!readFileSync(envFile(folder), "utf8").includes(UNRELATED));
 });
 
+/** What the wizard keeps in its file, by name. */
+const kept = (folder) =>
+  Object.fromEntries(
+    readFileSync(envFile(folder), "utf8")
+      .split("\n")
+      .filter(Boolean)
+      .map((line) => line.match(/^([A-Z_]+)='(.*)'$/).slice(1)),
+  );
+
+/** The App's keys as the wizard keeps them: the issuer's, the old one and the new one. */
+const keptKeys = (folder) => {
+  const values = kept(folder);
+  return {
+    issuers: values.APP_KEY_ARN,
+    old: values.OLD_APP_KEY_ARN ?? "",
+    fresh: values.NEW_APP_KEY_ARN ?? "",
+  };
+};
+
+test("rotate-key --back returns the issuer to the old key, and records it only once the old key is deployed and a member has signed in", async (t) => {
+  const account = await anAccount(t);
+  const folder = aFolder(t);
+  const setup = await runWizard(
+    t,
+    account,
+    "setup",
+    setupAnswers(downloaded(folder, aGitHubKey())),
+    { folder },
+  );
+  assert.equal(setup.status, 0, setup.said);
+  const old = printedKeyArn(setup.said);
+  const switched = await runWizard(
+    t,
+    account,
+    "rotate-key",
+    [
+      ...["", "y", "n"],
+      downloaded(folder, aGitHubKey()),
+      deploys(t, account),
+      ...["", "n"],
+    ],
+    { folder },
+  );
+  assert.equal(switched.status, 1, switched.said);
+  assert.equal(switched.unused, 0, switched.said);
+  const fresh = printedKeyArn(switched.said);
+  assert.match(switched.said, /rotate-key --back/);
+  const after = { issuers: fresh, old, fresh: "" };
+  assert.deepEqual(keptKeys(folder), after);
+  const back = (answers) =>
+    runWizard(t, account, "rotate-key --back", ["", "y", "n", ...answers], {
+      folder,
+    });
+  const unchanged = (run) => {
+    assert.equal(run.status, 1, run.said);
+    assert.equal(run.unused, 0, run.said);
+    assert.deepEqual(keptKeys(folder), after, run.said);
+  };
+
+  // The old key is deleted at GitHub already: there is no way back to it, and no deploy.
+  const gone = await back(["n"]);
+  unchanged(gone);
+  assert.doesNotMatch(gone.said, /-c appKeyArn=/);
+
+  // Not yet deployed with the old key: nothing is recorded.
+  const waiting = await back(["y", "n"]);
+  unchanged(waiting);
+  assert.equal(printedContext(waiting.said), appContext(old));
+
+  // Said to be deployed, and the function still has the new key: nothing is recorded.
+  const stale = await back(["y", "y"]);
+  unchanged(stale);
+  assert.match(stale.said, /is configured with/);
+
+  const done = await back(["y", deploys(t, account)]);
+  assert.equal(done.status, 0, done.said);
+  assert.equal(done.unused, 0, done.said);
+  assert.deepEqual(keptKeys(folder), { issuers: old, old: "", fresh });
+  const state = (arn) =>
+    account.aws("kms", "describe-key", "--key-id", arn).KeyMetadata.KeyState;
+  assert.equal(state(old), "Enabled");
+  assert.equal(state(fresh), "Enabled");
+
+  // What setup then prints is the deploy the issuer has.
+  const again = await runWizard(t, account, "setup", ["", "y", "n"], {
+    folder,
+  });
+  assert.equal(printedKeyArn(again.said), old, again.said);
+
+  // Forward again, with the key that was imported, and to the end.
+  const forward = await runWizard(
+    t,
+    account,
+    "rotate-key",
+    ["", "y", "n", deploys(t, account), "y"],
+    { folder },
+  );
+  assert.equal(forward.status, 0, forward.said);
+  assert.equal(forward.unused, 0, forward.said);
+  assert.equal(state(old), "PendingDeletion");
+  assert.equal(state(fresh), "Enabled");
+
+  // Once the old key is retired there is nothing to go back to.
+  const late = await runWizard(t, account, "rotate-key --back", ["", "y"], {
+    folder,
+  });
+  assert.equal(late.status, 1, late.said);
+  assert.match(late.said, /no old key to go back to/);
+  assert.deepEqual(keptKeys(folder), { issuers: fresh, old: "", fresh: "" });
+
+  // A word the script does not know starts no replacement.
+  const unknown = await runWizard(t, account, "rotate-key --bak", [], {
+    folder,
+  });
+  assert.equal(unknown.status, 2, unknown.said);
+  assert.match(unknown.said, /^usage:/m);
+});
+
 test("rotate-key, at a deployment with a broker, prints the new key's deploy with the broker's context, at the switch and at its end", async (t) => {
   const TEAM = "tunnel-users";
   const account = await anAccount(t);
