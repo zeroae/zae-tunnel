@@ -371,6 +371,23 @@ test("a renewal the issuer could not answer keeps the sign-in, starts none, and 
   assert.deepEqual(assigned, []);
 });
 
+test("a page can sign in again as soon as the issuer refuses its renewal", async (t) => {
+  const { issuer, signedIn, kept, comesBack } = await ends(t);
+  // Keep the page open so it still holds the access token when renewal is due.
+  issuer.lasts = 0;
+  const signIn = await signedIn();
+  issuer.tokenRefusals.push({ status: 400, body: { error: "invalid_grant" } });
+
+  await assert.rejects(signIn.accessToken(), { name: "sign-in needed" });
+  assert.equal(kept(), null);
+  assert.equal(signIn.signedIn, false);
+
+  await signIn.signIn();
+  await comesBack();
+  assert.equal(await signIn.complete(), true);
+  assert.equal(signIn.signedIn, true);
+});
+
 test("a page that signs out revokes its refresh token at the issuer, and goes nowhere", async (t) => {
   const { issuer, assigned, storage, key, signedIn, tab } = await ends(t);
   const signIn = await signedIn();
