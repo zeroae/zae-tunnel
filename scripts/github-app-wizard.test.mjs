@@ -126,6 +126,11 @@ case "$(basename "$0")" in
       echo "An error occurred (AccessDeniedException) when calling $2" >&2
       exit 255
     fi
+    # An update the test says is not finished: the function's answer says so.
+    if [[ -n "\${LAMBDA_UPDATE:-}" && "$1 $2" == "lambda get-function-configuration" ]]; then
+      "$REAL_AWS" "$@" | sed "s/^Successful/$LAMBDA_UPDATE/"
+      exit
+    fi
     exec "$REAL_AWS" "$@" ;;
   wslview)
     if [[ -n "\${BROWSER_STAND_IN:-}" ]]; then
@@ -612,7 +617,7 @@ const UNRELATED = "unrelated-variable-9d1c7b";
  * The issuer's deploy with the App, as far as the wizard sees it: its function, configured
  * with the App's key.
  */
-function issuerSignsWith(t, account, keyArn, { issuer = ISSUER } = {}) {
+function deployIssuer(t, account, keyArn, { issuer = ISSUER } = {}) {
   const Variables = {
     ZAE_TUNNEL_ISSUER: issuer,
     ZAE_TUNNEL_ISSUER_APP_KEY: keyArn,
@@ -623,7 +628,14 @@ function issuerSignsWith(t, account, keyArn, { issuer = ISSUER } = {}) {
     ["lambda", "get-function-configuration", "--function-name", FUNCTION],
     { env: { PATH: process.env.PATH, ...account.env } },
   );
-  if (there.status !== 0) return lambda(t, account, Variables);
+  // AWS says a function's last update is Successful once it is created; the emulator says
+  // nothing until the function is updated, so a new one is updated too.
+  if (there.status !== 0) {
+    lambda(t, account, Variables);
+    account.aws(
+      ...["lambda", "wait", "function-active-v2", "--function-name", FUNCTION],
+    );
+  }
   account.aws(
     ...["lambda", "update-function-configuration"],
     ...["--function-name", FUNCTION],
@@ -642,7 +654,7 @@ const printedDeploy = (said) =>
 const deploys =
   (t, account, answer = "y") =>
   (said) => {
-    issuerSignsWith(t, account, printedDeploy(said));
+    deployIssuer(t, account, printedDeploy(said));
     return answer;
   };
 
@@ -1537,6 +1549,25 @@ test("rotate-key imports a new key into a new KMS key, switches the stack to it,
   assert.equal(printedKeyArn(after.said), fresh);
 });
 
+/** What the wizard keeps in its file, by name. */
+const kept = (folder) =>
+  Object.fromEntries(
+    readFileSync(envFile(folder), "utf8")
+      .split("\n")
+      .filter(Boolean)
+      .map((line) => line.match(/^([A-Z_]+)='(.*)'$/).slice(1)),
+  );
+
+/** The App's keys as the wizard keeps them: the issuer's, the old one and the new one. */
+const keptKeys = (folder) => {
+  const values = kept(folder);
+  return {
+    issuers: values.APP_KEY_ARN,
+    old: values.OLD_APP_KEY_ARN ?? "",
+    fresh: values.NEW_APP_KEY_ARN ?? "",
+  };
+};
+
 test("rotate-key, told no sign-in has worked since the switch, keeps the old key as the issuer's and prints the deploy that goes back to it", async (t) => {
   const account = await anAccount(t);
   const folder = aFolder(t);
@@ -1598,91 +1629,84 @@ test("rotate-key tells nobody to delete a key unless the issuer's function says 
   );
   assert.equal(setup.status, 0, setup.said);
   const old = printedKeyArn(setup.said);
-  issuerSignsWith(t, account, old);
+  deployIssuer(t, account, old);
   const state = (arn) =>
     account.aws("kms", "describe-key", "--key-id", arn).KeyMetadata.KeyState;
-  const refused = (run, status) => {
-    assert.equal(run.status, status, run.said);
-    assert.equal(run.unused, 0, run.said);
-    assert.doesNotMatch(run.said, /delete the key SHA256/);
-    assert.equal(state(old), "Enabled");
-  };
-
-  // The operator says it is deployed, and it is not: the function still has the old key.
-  const stale = await runWizard(
-    t,
-    account,
-    "rotate-key",
-    ["", "y", "n", downloaded(folder, aGitHubKey()), "y", ""],
-    { folder },
-  );
-  refused(stale, 1);
-  assert.match(
-    stale.said,
-    /is configured with arn:aws:kms:\S+, not arn:aws:kms:/,
-  );
-  const fresh = printedDeploy(stale.said);
-  issuerSignsWith(t, account, fresh);
-  const again = (answers, env) =>
+  const run = (answers, env) =>
     runWizard(t, account, "rotate-key", ["", "y", "n", ...answers], {
       folder,
       env,
     });
+  const refused = (result, status) => {
+    assert.equal(result.status, status, result.said);
+    assert.equal(result.unused, 0, result.said);
+    assert.doesNotMatch(result.said, /delete the key SHA256/);
+    assert.equal(state(old), "Enabled");
+  };
+
+  // The operator says it is deployed, and it is not: nothing is recorded.
+  const stale = await run([downloaded(folder, aGitHubKey()), "y", ""]);
+  refused(stale, 1);
+  assert.match(stale.said, /is configured with arn:aws:kms:\S+, not arn:aws:kms:/);
+  assert.match(stale.said, /Nothing was recorded/);
+  const fresh = printedDeploy(stale.said);
+  assert.deepEqual(keptKeys(folder), { issuers: old, old: "", fresh });
+
+  // The deploy is made, and its update of the function is not finished.
+  deployIssuer(t, account, fresh);
+  const updating = await run(["y", ""], { LAMBDA_UPDATE: "InProgress" });
+  refused(updating, 1);
+  assert.match(updating.said, /InProgress/);
+  assert.match(updating.said, /Nothing was recorded/);
+  assert.deepEqual(keptKeys(folder), { issuers: old, old: "", fresh });
+
+  // Finished, the switch is recorded, and the old key is not yet retired.
+  const switched = await run(["y", "", "n"]);
+  assert.equal(switched.status, 1, switched.said);
+  assert.equal(switched.unused, 0, switched.said);
+  assert.deepEqual(keptKeys(folder), { issuers: fresh, old, fresh: "" });
 
   // AWS does not give the function's configuration.
-  // The function's name is kept only once its configuration has agreed: it is asked again.
-  const unread = await again([""], {
+  const unread = await run([], {
     FAIL_AWS: "lambda get-function-configuration",
   });
   refused(unread, 2);
   assert.match(unread.said, /did not give the configuration/);
+  assert.match(unread.said, /No key is to be deleted/);
+  assert.match(unread.said, /remove ISSUER_FUNCTION from/);
 
   // The function of that name is another issuer's.
-  issuerSignsWith(t, account, fresh, {
+  deployIssuer(t, account, fresh, {
     issuer: "https://other.execute-api.us-east-1.amazonaws.com",
   });
-  const elsewhere = await again([""]);
+  const elsewhere = await run([]);
   refused(elsewhere, 1);
   assert.match(elsewhere.said, /is not the issuer at/);
 
   // The issuer goes back to the old key after the operator is told to delete it, and
-  // before they answer: the old KMS key, which signs, is not scheduled for deletion.
-  issuerSignsWith(t, account, fresh);
-  const between = await again([
-    "",
+  // before they answer: the old KMS key, which signs, is not scheduled for deletion, and
+  // no way back to a key deleted at GitHub is offered.
+  deployIssuer(t, account, fresh);
+  const between = await run([
     () => {
-      issuerSignsWith(t, account, old);
+      deployIssuer(t, account, old);
       return "y";
     },
   ]);
   assert.equal(between.status, 1, between.said);
   assert.equal(between.unused, 0, between.said);
   assert.equal(state(old), "Enabled");
+  const afterAnswer = between.said.slice(
+    between.said.lastIndexOf("Is the old key deleted"),
+  );
+  assert.match(afterAnswer, /Nothing was scheduled for deletion/);
+  assert.doesNotMatch(afterAnswer, /rotate-key --back/);
 
   // Of what the function is configured with, the wizard shows and keeps the key alone.
-  for (const run of [stale, elsewhere, between])
-    assert.ok(!run.said.includes(UNRELATED), run.said);
+  for (const result of [stale, updating, elsewhere, between])
+    assert.ok(!result.said.includes(UNRELATED), result.said);
   assert.ok(!readFileSync(envFile(folder), "utf8").includes(UNRELATED));
 });
-
-/** What the wizard keeps in its file, by name. */
-const kept = (folder) =>
-  Object.fromEntries(
-    readFileSync(envFile(folder), "utf8")
-      .split("\n")
-      .filter(Boolean)
-      .map((line) => line.match(/^([A-Z_]+)='(.*)'$/).slice(1)),
-  );
-
-/** The App's keys as the wizard keeps them: the issuer's, the old one and the new one. */
-const keptKeys = (folder) => {
-  const values = kept(folder);
-  return {
-    issuers: values.APP_KEY_ARN,
-    old: values.OLD_APP_KEY_ARN ?? "",
-    fresh: values.NEW_APP_KEY_ARN ?? "",
-  };
-};
 
 test("rotate-key --back returns the issuer to the old key, and records it only once the old key is deployed and a member has signed in", async (t) => {
   const account = await anAccount(t);
@@ -1752,6 +1776,8 @@ test("rotate-key --back returns the issuer to the old key, and records it only o
   const stale = await back(["y", "y"]);
   unchanged(stale);
   assert.match(stale.said, /is configured with/);
+  assert.match(stale.said, /Nothing was recorded/);
+  assert.doesNotMatch(stale.said, /to be deleted/);
 
   const done = await back(["y", deploys(t, account)]);
   assert.equal(done.status, 0, done.said);
@@ -1836,7 +1862,7 @@ test("rotate-key, after a run that stopped between its writes, never takes one k
   // about again, and no key is named for deletion.
   keep("APP_KEY_ARN", old);
   keep("NEW_APP_KEY_ARN", fresh);
-  issuerSignsWith(t, account, old);
+  deployIssuer(t, account, old);
   const half = await run(["n"]);
   assert.equal(half.status, 1, half.said);
   assert.equal(half.unused, 0, half.said);
@@ -1847,7 +1873,7 @@ test("rotate-key, after a run that stopped between its writes, never takes one k
   // switch stands, and the retirement ends with no key left over.
   keep("APP_KEY_ARN", fresh);
   keep("OLD_APP_KEY_ARN", old);
-  issuerSignsWith(t, account, fresh);
+  deployIssuer(t, account, fresh);
   const rest = await run(["y"]);
   assert.equal(rest.status, 0, rest.said);
   assert.equal(rest.unused, 0, rest.said);

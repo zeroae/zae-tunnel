@@ -438,36 +438,46 @@ take_app_key() {
   esac
 }
 
-# require_issuer_key KEY-ARN: goes on only while the issuer's function says it is this
-# deployment's issuer, configured with the App's key KEY-ARN. A key is deleted on that word
-# alone, never on the operator's: the script stops, with nothing changed, where the function
-# says otherwise or cannot be read. Of its settings, only those two are taken from the
-# answer, and nothing else of them is shown or kept.
+# require_issuer_key KEY-ARN CLOSING: goes on only while the issuer's function says it is
+# this deployment's issuer, with its last update finished, configured with the App's key
+# KEY-ARN. CLOSING says what a refusal leaves undone. A switch is recorded, and a key is
+# deleted, on that word alone, never on the operator's: until an update is finished the
+# function's old settings serve, though the answer shows the new ones. Of its settings, only
+# the two asked for are taken from the answer, and nothing else of them is shown or kept.
 require_issuer_key() {
-  local name found address key
+  local name found update address key forget=""
   if known ISSUER_FUNCTION; then
     name="$ISSUER_FUNCTION"
+    forget="To name another function, remove ISSUER_FUNCTION from $ENV_FILE."
   else
     ask ISSUER_FUNCTION "The issuer's function [Enter for $DEFAULT_ISSUER_FUNCTION]:"
     name="${ISSUER_FUNCTION:-$DEFAULT_ISSUER_FUNCTION}"
   fi
   if ! found=$(aws lambda get-function-configuration --function-name "$name" \
-    --query 'Environment.Variables.[ZAE_TUNNEL_ISSUER, ZAE_TUNNEL_ISSUER_APP_KEY]' \
+    --query '[LastUpdateStatus, Environment.Variables.ZAE_TUNNEL_ISSUER, Environment.Variables.ZAE_TUNNEL_ISSUER_APP_KEY]' \
     --output text); then
     warn "AWS did not give the configuration of the function $name."
-    say "So which key the issuer signs with is not known, and no key is to be deleted."
+    say "So which key the issuer signs with is not known. $2"
+    [[ -z "$forget" ]] || note "$forget"
     exit 2
   fi
-  IFS=$'\t' read -r address key <<<"$found"
+  IFS=$'\t' read -r update address key <<<"$found"
+  if [[ "$update" != Successful ]]; then
+    warn "The last update of the function $name is $update, not Successful."
+    say "$2"
+    note "Wait for the deploy to finish, then run this again."
+    exit 1
+  fi
   if [[ "$address" != "$ISSUER_URL" ]]; then
     warn "The function $name is not the issuer at $ISSUER_URL: it serves $address."
-    say "No key is to be deleted. Remove ISSUER_FUNCTION from $ENV_FILE to name another."
+    say "$2"
+    [[ -z "$forget" ]] || note "$forget"
     exit 1
   fi
   if [[ "$key" != "$1" ]]; then
     warn "The function $name is configured with $key, not $1."
-    say "No key is to be deleted. Deploy the issuer with $1,"
-    say "or go back to the old key with scripts/github-app-wizard.sh rotate-key --back."
+    say "$2"
+    note "Deploy the issuer with $1 first."
     exit 1
   fi
   write_env ISSUER_FUNCTION "$name"
@@ -1015,6 +1025,8 @@ else
     say "Run rotate-key again once the new key is deployed and a member has signed in."
     exit 1
   fi
+  require_issuer_key "$NEW_APP_KEY_ARN" \
+    "Nothing was recorded: run rotate-key again once the new key is deployed."
   write_env OLD_APP_KEY_ARN "$APP_KEY_ARN"
   write_env APP_KEY_ARN "$NEW_APP_KEY_ARN"
   write_env NEW_APP_KEY_ARN ""
@@ -1028,7 +1040,8 @@ else
   say "about \$1 a month each at KMS's list price. To go back to it instead, stop here and"
   say "run scripts/github-app-wizard.sh rotate-key --back."
   local old_listed new_listed
-  require_issuer_key "$APP_KEY_ARN"
+  require_issuer_key "$APP_KEY_ARN" \
+    "No key is to be deleted. To go back to the old key instead, run rotate-key --back."
   old_listed=$(key_fingerprint "$OLD_APP_KEY_ARN")
   new_listed=$(key_fingerprint "$APP_KEY_ARN")
   step "On the App's page, under Private keys, delete the key SHA256:$old_listed"
@@ -1038,7 +1051,7 @@ else
     exit 1
   fi
   # Asked again: the issuer may have been deployed while the script waited.
-  require_issuer_key "$APP_KEY_ARN"
+  require_issuer_key "$APP_KEY_ARN" "Nothing was scheduled for deletion."
   # Seven days, the least KMS waits; until then cancel-key-deletion and enable-key bring the
   # key back, which comes back disabled (KMS's CancelKeyDeletion).
   aws kms schedule-key-deletion --key-id "$OLD_APP_KEY_ARN" --pending-window-in-days 7 >/dev/null
@@ -1119,7 +1132,8 @@ if ! confirm "Is the issuer deployed with the old key, and has a member signed i
   say "Nothing was recorded. Run rotate-key --back again once it is done."
   exit 1
 fi
-require_issuer_key "$back"
+require_issuer_key "$back" \
+  "Nothing was recorded: run rotate-key --back again once that key is deployed."
 if [[ -n "$OLD_APP_KEY_ARN" ]]; then
   # The new key is kept first: a run that stops between these writes loses neither key.
   write_env NEW_APP_KEY_ARN "$APP_KEY_ARN"
