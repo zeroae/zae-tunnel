@@ -1836,6 +1836,22 @@ test("rotate-key --back returns the issuer to the old key, and records it only o
   assert.match(early.said, /waits for its import/);
   assert.doesNotMatch(early.said, /stays in KMS/);
 
+  // A new key that can take nothing is said to be what it is.
+  account.aws(
+    ...["kms", "schedule-key-deletion", "--key-id", keptKeys(folder).fresh],
+    ...["--pending-window-in-days", "7"],
+  );
+  const dropped = await runWizard(
+    t,
+    account,
+    "rotate-key --back",
+    ["", "y", "n", "y"],
+    { folder },
+  );
+  assert.equal(dropped.status, 0, dropped.said);
+  assert.match(dropped.said, /is PendingDeletion/);
+  assert.doesNotMatch(dropped.said, /waits for its import|stays in KMS/);
+
   // A word the script does not know starts no replacement.
   const unknown = await runWizard(t, account, "rotate-key --bak", [], {
     folder,
@@ -1930,6 +1946,24 @@ test("rotate-key, given the key the issuer has already for the new one, switches
     /Is the issuer deployed|delete the key SHA256/,
   );
   assert.deepEqual(keptKeys(folder), { issuers: old, old: "", fresh: "" });
+
+  // A new key that is imported and not yet switched to, and KMS does not give the public
+  // halves: nothing is said of the two being the same, and the new key stays kept.
+  const imported = await runWizard(
+    t,
+    account,
+    "rotate-key",
+    ["", "y", "n", downloaded(folder, aGitHubKey()), "n"],
+    { folder },
+  );
+  const fresh = printedKeyArn(imported.said);
+  const unread = await runWizard(t, account, "rotate-key", ["", "y", "n"], {
+    folder,
+    env: { FAIL_AWS: "kms get-public-key" },
+  });
+  assert.equal(unread.status, 2, unread.said);
+  assert.doesNotMatch(unread.said, /the same private key|schedule its deletion/);
+  assert.deepEqual(keptKeys(folder), { issuers: old, old: "", fresh });
 });
 
 test("rotate-key, at a deployment with a broker, prints the new key's deploy with the broker's context, at the switch and at its end", async (t) => {

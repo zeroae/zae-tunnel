@@ -1001,7 +1001,12 @@ else
   take_app_key NEW_APP_KEY_ARN
   # Were the two the same private key, GitHub would list one key for both, and deleting the
   # old one there would stop the issuer. So no switch is made to it.
-  if [[ "$(key_fingerprint "$NEW_APP_KEY_ARN")" == "$(key_fingerprint "$APP_KEY_ARN")" ]]; then
+  # Each is read on its own line, where a read that fails stops the run: inside [[ ]] it
+  # would compare as a value.
+  local given present
+  given=$(key_fingerprint "$NEW_APP_KEY_ARN")
+  present=$(key_fingerprint "$APP_KEY_ARN")
+  if [[ "$given" == "$present" ]]; then
     warn "$NEW_APP_KEY_ARN holds the same private key as the issuer's: nothing to switch to."
     say "The file was the App's present key, not a new one. Run rotate-key again, and give it a"
     say "key newly generated on the App's page. Nothing uses $NEW_APP_KEY_ARN:"
@@ -1156,12 +1161,16 @@ if [[ -n "$OLD_APP_KEY_ARN" ]]; then
 fi
 printf '  %s✓ back%s the issuer signs as the App with %s\n' "$GREEN" "$RESET" "$back"
 if [[ -n "$NEW_APP_KEY_ARN" ]]; then
-  if [[ "$(key_state "$NEW_APP_KEY_ARN")" == Enabled ]]; then
-    say "The new key stays in KMS, at $NEW_APP_KEY_ARN: rotate-key switches to it again."
-  else
-    say "The new KMS key $NEW_APP_KEY_ARN still waits for its import: rotate-key goes on"
-    say "with it."
-  fi
+  state=$(key_state "$NEW_APP_KEY_ARN")
+  case "$state" in
+    Enabled) say "The new key stays in KMS, at $NEW_APP_KEY_ARN: rotate-key switches to it again." ;;
+    PendingImport)
+      say "The new KMS key $NEW_APP_KEY_ARN still waits for its import: rotate-key goes on"
+      say "with it." ;;
+    *)
+      say "The new KMS key $NEW_APP_KEY_ARN is $state, and cannot be switched to as it is."
+      note "Remove NEW_APP_KEY_ARN from $ENV_FILE to replace the key with another." ;;
+  esac
 fi
 }
 
