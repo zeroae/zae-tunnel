@@ -7,7 +7,7 @@ On 13 December 2026 we ran [#384](https://github.com/zeroae/zae-tunnel/issues/38
 We used isolated stacks in us-east-1, a private GitHub App with read-only organisation membership access, one test team and one consenting member. The CI deployment and the earlier proof were left alone. The shortened lifetimes for this run were two minutes for access tokens, two minutes for grants and twelve minutes for a sign-in.
 
 1. We deployed the issuer without an App or brokers, along with a private bucket and CloudFront for the test page. At 05:46 both discovery documents and the public keys answered successfully. The issuer Lambda package hash matched the build.
-2. The owner registered and installed the App. We supplied its IDs, client secret and signing key to the release wizard. It wrote a SecureString and verified an RS256 signature from KMS against the App's public key. [#418](https://github.com/zeroae/zae-tunnel/issues/418) tracks removing the manual handoff for new Apps.
+2. The owner registered and installed the App. We supplied its IDs, client secret and signing key to the release wizard. It wrote a SecureString and verified an RS256 signature from KMS against the App's public key. [#418](https://github.com/zeroae/zae-tunnel/issues/418) led to the automated setup tested below.
 3. We configured the issuer with the App. At 05:58 both discovery documents and the keys still answered at the same address. We then deployed two brokers with that issuer and no Cognito pool. A admitted the test team. B admitted nobody. At 06:00 both protected resource documents identified their own broker and the same issuer.
 4. We served the shipping browser package on a separate origin. The published client document, HTML, JavaScript and WebAssembly matched the local files byte for byte. We added a temporary second hostname to A so the device could check another address. A device trusts its registered hostname without fetching a document for it.
 
@@ -57,7 +57,7 @@ At 06:16:10 the issuer refused that tab's next renewal and logged `the sign-in's
 
 The page reported `sign-in needed` but left **Sign in with GitHub** disabled. The owner reloaded the tab, signed in again and saw one tunnel. The issuer logged admission at 06:17:46 and a successful exchange at 06:17:47. The owner then signed out of the page. These observations cover the sign-out actions and their visible results. We did not replay a revoked browser credential or sign the person out of GitHub.
 
-### A page that stays open needs a reload to sign in again
+### Why the first build required a reload
 
 The issuer refused the expired grant correctly. In the same `PageSignIn` instance, a refused renewal cleared the stored sign-in but left the previous access token in memory. The `signedIn` getter still returned true, so the page disabled its sign-in button. After a reload, the new instance correctly reported that the user was signed out.
 
@@ -82,6 +82,30 @@ The [proof's answer](https://github.com/zeroae/zae-tunnel/issues/352#issuecommen
 
 Fixtures alone cover a person outside the organisation, an organisation member outside the team, a changed GitHub login, a renamed team, an unreachable GitHub API and a token signing failure. We make no claim about enterprise single sign-on, membership through a child team or rotating the App's key. We used one team, one person and one region. The run did not change a deployment's sign-in provider.
 
-## Cleanup
+## Cleanup of the first deployment
 
 We removed the test tunnel, deleted the page contents and the SSM parameter, and verified deletion of both acceptance stacks and the site bucket. All five test KMS keys entered pending deletion. The imported App key was scheduled for 20 December 2026 and the four stack keys for 12 January 2027. GitHub confirmed the original active maintainer role after cleanup. The private GitHub App remained installed for its owner to retire separately.
+
+## Follow-up on the merged setup and browser fixes
+
+We ran a second, narrower check on [08a70ef](https://github.com/zeroae/zae-tunnel/commit/08a70ef6960cc009fc08896c1f5cc84676e12ceca558190fb82e28743b96e751) on 13 December 2026. This build includes the [browser fix](https://github.com/zeroae/zae-tunnel/pull/420) and [issuer-hosted App registration](https://github.com/zeroae/zae-tunnel/pull/421). The CLI, device, removal and broker isolation results above remain observations from the first build. We made no changes to team membership in this follow-up.
+
+### Registering the App from a phone
+
+We built the release packages from a clean source archive and deployed the issuer in setup mode in a new stack in us-east-1. The issuer used a single Lambda function and DynamoDB table. At 18:20:24–25 the two discovery documents agreed and the key set contained one public RSA key. The deployed Lambda package matched the local build. We checked that the App key was waiting for import, the secret parameter was absent and the role had the temporary import and write permissions.
+
+The owner followed the wizard's one-time link on a phone, registered the private App and confirmed installation on the issuer's page. The issuer logged registration at 18:44:06. The recorded App and installation IDs matched GitHub's installation on the intended organisation. GitHub reported only read access to organisation members, selected repositories and no event subscriptions. The issuer imported the RSA signing key into KMS and created a standard SecureString in Parameter Store. We verified the key was enabled and the parameter was at version 1. The owner needed neither an SSH tunnel nor a manual handoff of the private key or client secret.
+
+### Disabling setup
+
+We updated the stack with the saved App configuration before creating the broker. The original Lambda, table, API and role kept their physical IDs. The same Lambda package served discovery and public keys at the original address at 18:46:29. Both `/setup/github` and `/setup/github/callback` returned HTTP 404. The deployed function had no setup settings. Its role had no inline policies, and the only KMS and SSM actions in its attached policy were `kms:GetPublicKey`, `kms:Sign` and `ssm:GetParameter`. We inspected the deployed policy without attempting a write. The imported key remained in KMS after it left the stack.
+
+The owner saw a GitHub webhook ping return HTTP 404. [GitHub sends a ping when a webhook is created](https://docs.github.com/en/webhooks/webhook-events-and-payloads#ping). The [manifest](https://docs.github.com/en/apps/sharing-github-apps/registering-a-github-app-from-a-manifest) set `hook_attributes.active` to `false` and supplied a URL ending in `/github/webhook`. The issuer has no handler at that path. Sign-in uses `/github/callback` and checks membership through GitHub's API. We did not verify the saved webhook switch or observe a regular event delivery.
+
+### Browser sign-in after the update
+
+We added one broker for the test team. The stack contained no Cognito resources. We verified broker discovery, the issuer's metadata and keys, and the absence of setup routes and grants again. The page, its client document, the JavaScript for sign-in and the WebAssembly file on CloudFront matched the local build byte for byte. The test page used two-minute access tokens and a four-minute sign-in window.
+
+At 18:49:46 the issuer admitted the member at GitHub sign-in and at 18:49:47 it admitted the member again at the code exchange. The owner saw a successful request with zero tunnels, as expected on the new broker. This exercised the App's sign-in callback and client secret end to end.
+
+The test page called the broker again automatically. The issuer logged an admitted renewal at 18:51:09. The four-minute window measured from the first exchange ended at 18:53:47.
