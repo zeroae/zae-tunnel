@@ -797,28 +797,49 @@ test("a release 0.1.x broker moved into a nested stack is stopped, whether or no
   );
 });
 
-// The outer stack may be replaced, and with it what it nests: the new template that marks the
-// API is the inner stack's.
-test("a release 0.1.x broker's API two stacks deep is known where the outer nested stack may be replaced", (t) => {
-  const given = recordedNested("issuer", (nested) => {
-    const { answers, deployed, synthesized, ids } = nested;
-    const outer = answers.root.Changes[0].ResourceChange;
-    outer.Replacement = "Conditional";
-    // The broker's API in the inner stack, where the recording has the issuer's.
-    for (const templates of [deployed, synthesized]) {
-      templates.issuer.Resources[ids.issuerApi] = structuredClone(
-        templates.tunnel.Resources[ids.brokerApi],
-      );
-      delete templates.tunnel.Resources[ids.brokerApi];
-    }
-    delete deployed.issuer.Resources[ids.issuerApi].Metadata;
-  });
+// The outer stack may be replaced, and with it what it nests. The new template that marks
+// the API is that of the stack it is in: by its logical id, or by its name under another.
+test("a release 0.1.x broker's API is known at each depth where the outer nested stack may be replaced, by its id or by its name", (t) => {
+  for (const depth of ["tunnel", "issuer"]) {
+    for (const [given, change] of [
+      ["the same id and name", () => {}],
+      [
+        "another name",
+        (resources, id) => {
+          resources[id].Properties.Name = "renamed";
+        },
+      ],
+      [
+        "another id",
+        (resources, id) => {
+          resources.another = resources[id];
+          delete resources[id];
+        },
+      ],
+    ]) {
+      const nested = recordedNested("issuer", (parts) => {
+        const { answers, deployed, synthesized, ids } = parts;
+        answers.root.Changes[0].ResourceChange.Replacement = "Conditional";
+        const api = deployed.tunnel.Resources[ids.brokerApi];
+        for (const templates of [deployed, synthesized]) {
+          delete templates.tunnel.Resources[ids.brokerApi];
+          delete templates.issuer.Resources[ids.issuerApi];
+          templates[depth].Resources[ids.brokerApi] = structuredClone(api);
+        }
+        delete deployed[depth].Resources[ids.brokerApi].Metadata;
+        change(synthesized[depth].Resources, ids.brokerApi);
+      });
 
-  stoppedWith(
-    update(t, given),
-    `may replace ${NESTED.ids.issuerApi} (AWS::ApiGatewayV2::Api) ${IN_ISSUER}. `,
-    "`aud` of every token",
-  );
+      const ran = update(t, nested);
+
+      assert.equal(ran.status, 1, `${depth}, ${given}`);
+      stoppedWith(
+        ran,
+        `may replace ${NESTED.ids.brokerApi} (AWS::ApiGatewayV2::Api) ${depth === "tunnel" ? IN_TUNNEL : IN_ISSUER}. `,
+        "`aud` of every token",
+      );
+    }
+  }
 });
 
 // A nested stack that is added ends nothing, so a first deployment needs no newer CDK.
@@ -889,6 +910,18 @@ test("an update with a nested stack that cannot be read is stopped, and it says 
         );
       },
       "its change set is FAILED, Template error",
+    ],
+    [
+      ({ byArn }, { ChangeSetId }) => {
+        Object.assign(
+          byArn["cloudformation describe-change-set"][ChangeSetId],
+          {
+            Status: "DELETE_PENDING",
+            StatusReason: null,
+          },
+        );
+      },
+      "its change set is DELETE_PENDING. ",
     ],
     [
       ({ byArn }, { PhysicalResourceId }) => {

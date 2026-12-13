@@ -256,7 +256,8 @@ function notIncluded(why) {
 function changesOf({ Status, StatusReason, changes }) {
   if (Status === "CREATE_COMPLETE") return changes;
   if (Status === "FAILED" && NO_CHANGE.test(StatusReason ?? "")) return [];
-  throw new Error(`its change set is ${Status}, ${StatusReason}`);
+  const why = StatusReason ? `, ${StatusReason}` : "";
+  throw new Error(`its change set is ${Status}${why}`);
 }
 
 // Every stack of the update, the nested ones after the one they are nested in: the path to
@@ -302,9 +303,9 @@ function follow(stack) {
  * The marked API of any new template with a deployed one's name. Only an API has ever been
  * made without the mark it has now: a release 0.1.x broker's.
  */
-function sameName({ Type, Properties }) {
-  const named = Properties?.Name;
-  if (Type !== API || typeof named !== "string") return undefined;
+function sameName(resource) {
+  const named = resource?.Properties?.Name;
+  if (resource?.Type !== API || typeof named !== "string") return undefined;
   for (const { synthesized } of updated) {
     const found = Object.values(synthesized()).find(
       (made) =>
@@ -317,18 +318,28 @@ function sameName({ Type, Properties }) {
   return undefined;
 }
 
-/** What depends on a deployed resource's URL, by its own mark or its like's. */
-const marked = (resource) =>
-  resource.Metadata?.[DURABLE] ?? sameName(resource)?.Metadata[DURABLE];
+/**
+ * What depends on a deployed resource's URL, by its mark, by that of the resource with its
+ * logical id in its stack's new template, where there is one, or by its name's.
+ */
+const marked = (resource, made) =>
+  resource?.Metadata?.[DURABLE] ??
+  made?.Metadata?.[DURABLE] ??
+  sameName(resource)?.Metadata[DURABLE];
 
 /** Each resource with such a URL that goes with a nested stack, and with what it nests. */
 function within(path, id) {
   const deployed = reading(path, () => resources("--stack-name", id));
+  // One that is removed has no new template.
+  const synthesized =
+    updated.find((stack) => stack.path.join() === path.join())?.synthesized() ??
+    {};
   let listed;
-  return Object.entries(deployed).flatMap(([resource, { Type, ...rest }]) => {
-    if (Type !== NESTED) {
-      const depends = marked({ Type, ...rest });
-      return depends ? [{ path, resource, type: Type, depends }] : [];
+  return Object.entries(deployed).flatMap(([resource, there]) => {
+    const type = there.Type;
+    if (type !== NESTED) {
+      const depends = marked(there, synthesized[resource]);
+      return depends ? [{ path, resource, type, depends }] : [];
     }
     listed ??= reading(path, () =>
       ask("cloudformation", "list-stack-resources", "--stack-name", id),
@@ -353,11 +364,7 @@ function endangered() {
           (found) => ({ ...found, does: ends(change) }),
         );
       }
-      const there = deployed()[resource] ?? {};
-      const depends =
-        there.Metadata?.[DURABLE] ??
-        synthesized()[resource]?.Metadata?.[DURABLE] ??
-        marked(there);
+      const depends = marked(deployed()[resource], synthesized()[resource]);
       return depends
         ? [{ path, resource, type, depends, does: ends(change) }]
         : [];

@@ -295,7 +295,8 @@ try {
     });
     answers[name] = describe("root", named);
     cloudformation("delete-change-set", ...named);
-    // Whether the nested change sets went with it.
+    // Whether the nested change sets went with it. For a stack that went too, by its ARN,
+    // CloudFormation lists none, and does not fail (2026-12-13, with aws-cli 2.41.0).
     const nestedSets = Object.entries(answers[name]).filter(
       ([id]) => id !== "root",
     );
