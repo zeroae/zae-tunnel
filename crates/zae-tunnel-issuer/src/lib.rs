@@ -17,6 +17,7 @@ use url::form_urlencoded;
 
 mod admission;
 pub mod documents;
+mod exchange;
 pub mod github;
 pub mod keys;
 mod pages;
@@ -377,7 +378,8 @@ impl Issuer {
             (&Method::POST, "/token") => {
                 // RFC 6749 section 3.2: no parameter more than once. The library takes the
                 // first of a repeated one, where the checks below would read none, and a
-                // renewal would go on without GitHub being asked (tests/renewal.rs).
+                // renewal or a code exchange would go on without GitHub being asked
+                // (tests/renewal.rs).
                 let form: Vec<_> = form_urlencoded::parse(request.body()).collect();
                 let mut names: Vec<_> = form.iter().map(|(name, _)| name).collect();
                 names.sort();
@@ -410,6 +412,9 @@ impl Issuer {
                     return token_error(StatusCode::BAD_REQUEST, "invalid_client", why);
                 }
                 if let Some(refusal) = self.renewal(request.body()).await {
+                    return refusal;
+                }
+                if let Some(refusal) = self.exchange(request.body()).await {
                     return refusal;
                 }
                 self.library(request).await

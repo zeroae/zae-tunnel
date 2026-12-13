@@ -241,6 +241,14 @@ impl Store {
         }
     }
 
+    /// The record of an authorization code, read and left where it is.
+    pub(crate) async fn authorization_code(
+        &self,
+        code: &str,
+    ) -> Result<Option<AuthorizationCodeRecord>, StorageError> {
+        self.get(format!("code#{}", digest(code))).await
+    }
+
     /// The check that refuses a write a revocation covers: no barrier for its family. A
     /// family's id is never used again, so any barrier refuses it. There is no barrier for
     /// a client, since no client is ever deleted (`delete_client`).

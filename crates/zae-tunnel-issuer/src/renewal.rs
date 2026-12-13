@@ -22,18 +22,46 @@ use crate::{Issuer, github::Failed, token_error};
 pub const RETRY: Duration = Duration::from_secs(30);
 
 /// The one value of `name` in a form, or `None` where there is none or more than one.
-fn one(form: &[(String, String)], name: &str) -> Option<String> {
+pub(crate) fn one(form: &[(String, String)], name: &str) -> Option<String> {
     let mut found = form.iter().filter(|(key, _)| key == name);
     let first = found.next()?;
     found.next().is_none().then(|| first.1.clone())
 }
 
-fn unavailable(why: &str) -> Response<Body> {
+pub(crate) fn unavailable(why: &str) -> Response<Body> {
     let status = StatusCode::SERVICE_UNAVAILABLE;
     let mut answer = token_error(status, "temporarily_unavailable", why);
     let soon = HeaderValue::from_static("5");
     answer.headers_mut().insert(header::RETRY_AFTER, soon);
     answer
+}
+
+/// The answer where GitHub gave none to `asked`, a renewal or a code exchange: nobody is
+/// refused for it, and nothing is spent.
+pub(crate) fn unanswered(
+    failed: Failed,
+    resource: &str,
+    subject: &str,
+    asked: &str,
+) -> Response<Body> {
+    match failed {
+        Failed::Unreachable(why) => {
+            tracing::error!(
+                resource,
+                subject,
+                why,
+                "GitHub could not be asked at {asked}"
+            );
+            unavailable("GitHub could not be asked; try again")
+        }
+        // GitHub refuses the App itself: only its operator can put that right.
+        Failed::Refused(why) => {
+            tracing::error!(resource, subject, why, "GitHub refused the App at {asked}");
+            let status = StatusCode::INTERNAL_SERVER_ERROR;
+            let why = "GitHub refused this issuer; tell its operator";
+            token_error(status, "server_error", why)
+        }
+    }
 }
 
 impl Issuer {
@@ -79,27 +107,7 @@ impl Issuer {
                 let why = "the sign-in has ended; sign in again";
                 Some(token_error(StatusCode::BAD_REQUEST, "invalid_grant", why))
             }
-            Err(Failed::Unreachable(why)) => {
-                tracing::error!(
-                    resource,
-                    subject,
-                    why,
-                    "GitHub could not be asked at a renewal"
-                );
-                Some(unavailable("GitHub could not be asked; try again"))
-            }
-            // GitHub refuses the App itself: only its operator can put that right.
-            Err(Failed::Refused(why)) => {
-                tracing::error!(
-                    resource,
-                    subject,
-                    why,
-                    "GitHub refused the App at a renewal"
-                );
-                let status = StatusCode::INTERNAL_SERVER_ERROR;
-                let why = "GitHub refused this issuer; tell its operator";
-                Some(token_error(status, "server_error", why))
-            }
+            Err(failed) => Some(unanswered(failed, &resource, subject, "a renewal")),
         }
     }
 
@@ -117,30 +125,7 @@ impl Issuer {
             return Ok(Err("the sign-in's life is over".into()));
         }
         let subject = record.subject.as_deref().unwrap_or_default();
-        let Some(id) = subject
-            .strip_prefix("github:")
-            .and_then(|id| id.parse().ok())
-        else {
-            return Ok(Err("the subject is no GitHub account".into()));
-        };
-        let [resource] = record.resource.as_slice() else {
-            return Ok(Err("the sign-in is for more than one broker".into()));
-        };
-        // A broker the issuer no longer has a policy for is refused before GitHub is asked.
-        if self.admission(resource).is_none() {
-            return Ok(Err("the broker has no policy".into()));
-        }
-        let Some(github) = self.github.as_ref() else {
-            return Ok(Err("the issuer has no GitHub App".into()));
-        };
-        // GitHub asks membership by login, and a login can change.
-        let Some(login) = github.login(id).await? else {
-            return Ok(Err("GitHub has no such account".into()));
-        };
-        match self.admits(github, resource, &login).await? {
-            Ok(()) => Ok(Ok(login)),
-            Err(why) => Ok(Err(format!("{login}: {why}"))),
-        }
+        self.admitted_now(subject, &record.resource).await
     }
 
     /// Revokes the family of `record`, with a barrier that stands as long as the library

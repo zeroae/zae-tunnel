@@ -46,6 +46,8 @@ zae-tunnel-native = { workspace = true, features = ["http"] }
 
 [dev-dependencies]
 axum = { version = "0.8.9", default-features = false, features = ["http1", "tokio"] }
+# What a read of the table is answered with, where a test answers it (tests/exchange.rs).
+aws-smithy-types = "1"
 # A document that never ends, from the stand-in for its site.
 futures-util = { version = "0.3", default-features = false }
 jsonwebtoken = { version = "12.0.0", default-features = false, features = ["rust_crypto"] }
