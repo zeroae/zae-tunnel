@@ -2,7 +2,7 @@
 
 **Use version 0.2.0 or later for GitHub sign-in.** A 0.1.x client cannot sign in and may report `broker unreachable`. A 0.1.x agent logs an upgrade notice once and continues on the hostname it registered through. Upgrade the agent to use other broker hostnames.
 
-Use this guide to create a new broker for a GitHub team. Members sign in with their GitHub accounts. Each member owns their own tunnels. The issuer checks membership at sign-in and before every renewal.
+Use this guide to create a new broker for a GitHub team. Members sign in with their GitHub accounts. Each member owns their own tunnels. The issuer checks membership when GitHub confirms your identity, when the client exchanges its authorization code for tokens and before every renewal.
 
 You’ll deploy one CDK stack in three stages. First deploy the issuer, then connect the GitHub App, then add the broker. [Compare sign-in options](../sign-in.md) before you start. You can’t migrate an existing broker’s owners to a new issuer.
 
@@ -190,14 +190,14 @@ When GitHub confirms the user’s identity but the policy denies access, the cli
 <login> is not admitted to <address>; ask its operator
 ```
 
-The user sees no team details. For the reason, open the issuer’s CloudWatch log group `/aws/lambda/zae-tunnel-<id>-issuer`. Logs are retained for one month. Look for the broker URL in `resource`, the GitHub `id` at sign-in or `subject` at renewal, and the refusal reason in `why`. No key, token or secret is logged.
+The user sees no team details. For the reason, open the issuer’s CloudWatch log group `/aws/lambda/zae-tunnel-<id>-issuer`. Logs are retained for one month. Look for the broker URL in `resource`, the GitHub `id` at sign-in or `subject` at code exchange and renewal, and the refusal reason in `why`. No key, token or secret is logged.
 
 | Symptom                       | What to check                                                                                                                                                                                   |
 | ----------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Successful sign-in or renewal | Look for `admitted at sign-in` or `admitted at a renewal` at INFO level.                                                                                                                        |
+| Successful sign-in or renewal | At INFO level, look for `admitted at sign-in`, `admitted at a code exchange` and `admitted at a renewal`.                                                                                       |
 | User denied at sign-in        | Find `refused at sign-in`. A reason such as `no member of <organization>/<team> (team <id>)` identifies the team to check.                                                                      |
 | Team missing                  | Look for `the broker's policy names what GitHub does not have`. The `missing` field identifies `the team <organization>/<team>` or `the team <organization>/<team> (team <id>), which is gone`. |
-| Access removed                | The user sees `the sign-in has ended; sign in again`. Find `refused at a renewal` and check the login and reason in `why`.                                                                      |
+| Access removed                | The user sees `the sign-in has ended; sign in again`. Look for `refused at a code exchange` or `refused at a renewal`. Check the login and reason in `why`.                                     |
 
 A missing team grants no access through that team. Members of the policy's other teams are admitted. The issuer stops at the first match, so it only logs missing teams it actually checks.
 
@@ -206,16 +206,18 @@ A missing team grants no access through that team. Members of the policy's other
 - **Temporary failure.** At sign-in the user sees `GitHub could not be asked; try again`. Check for `GitHub could not be asked who signed in` or `GitHub could not be asked at sign-in`. At renewal the log says `GitHub could not be asked at a renewal`. The client reports `broker unreachable` and `could not renew the sign-in, which is kept`. Retry when GitHub recovers.
 - **App refused.** If the user sees `GitHub refused this issuer; tell its operator`, check the installation, Members permission and key. Look for `GitHub refused the App at sign-in` or `GitHub refused the App at a renewal`. A failed renewal keeps the saved sign-in.
 
+If GitHub fails while the client exchanges its authorization code, the CLI reports `broker unreachable` and the page reports `sign-in needed`. Check for `GitHub could not be asked at a code exchange` or `GitHub refused the App at a code exchange`. The issuer issues no tokens and leaves the code available for retry until it expires.
+
 We tested outsiders, non-members, team renames and deletions, and outages with a stand-in for GitHub. We haven’t verified these cases live.
 
 ## Removing a person
 
-Remove the user from **every** team that grants access, or remove them from the organisation. If another team in the policy still admits them, their access continues. With no remaining membership, the user is refused at their next renewal and that sign-in ends.
+Remove the user from **every** team that grants access, or remove them from the organisation. If another team in the policy still admits them, their access continues. Once GitHub confirms the user is no longer a member, the issuer refuses any pending code exchange. The user gets no new tokens. If already signed in, the user is refused at their next renewal and that sign-in ends.
 
 - **Starting sessions.** An existing access token remains valid for its remaining lifetime ([`accessTokenLife`](../reference/construct.md#accesstokenlife), 5 minutes by default).
 - **Continuing traffic.** The last grant can outlive the access token ([`grantLife`](../reference/construct.md#grantlife), an hour by default).
 
-With these defaults, traffic stops within an hour and 5 minutes **of the last token issued**. A sign-in already approved by GitHub can still complete after removal. See [how the two deadlines interact](../sign-in.md#how-long-a-removed-person-keeps-access). Removing access doesn’t delete a tunnel or immediately close a session ([#55](https://github.com/zeroae/zae-tunnel/issues/55)).
+With these defaults, traffic stops within an hour and 5 minutes **of removal**. See [how the two deadlines interact](../sign-in.md#how-long-a-removed-person-keeps-access). Removing access doesn’t delete a tunnel or immediately close a session ([#55](https://github.com/zeroae/zae-tunnel/issues/55)).
 
 If you restore membership after a refused renewal, the user signs in again as the same owner and regains access to their tunnels. If GitHub is temporarily unreachable, the issuer issues no new token, but the client keeps its sign-in and can retry.
 
@@ -285,6 +287,6 @@ We haven’t verified either of these cases with a live organisation — SAML si
 [ADR 0013](https://github.com/zeroae/zae-tunnel/blob/main/docs/adr/0013-an-issuer-of-ours-admits-a-person-to-a-broker-by-github-team.md) records the design. The [release checklist](https://github.com/zeroae/zae-tunnel/issues/384) tracks the live checks for the shipping code.
 
 - **Seen live** in the [prototype](https://github.com/zeroae/zae-tunnel/issues/352#issuecomment-7622393607) with one organisation, team and user. We verified staged deployment, KMS signing, secret retrieval, CLI and browser sign-in, rejection of an unlisted client, broker isolation and refusal of renewal after team removal.
-- **Tested locally** with stand-ins. Cases include outsiders, non-members, renamed accounts and teams, deleted teams, organisation-wide access, multiple addresses, outages, signing failures, sign-in expiry, renewal retries, pre-registration, setup and rotation, sign-out and the released 0.1.1 agent.
+- **Tested locally** with stand-ins. Cases include outsiders, non-members, renamed accounts and teams, deleted teams, organisation-wide access, multiple addresses, outages, signing failures, removal before code exchange, sign-in expiry, renewal retries, pre-registration, setup and rotation, sign-out and the released 0.1.1 agent.
 - **Cost estimates** use list prices. They include the three idle keys, daily use and the key rotation overlap.
 - **Unverified** in the live deployment are the remaining release checks, SAML, child teams and uninterrupted rotation. The issuer pins `oauth-as` to one exact version. We’re unaware of an independent audit of that library.

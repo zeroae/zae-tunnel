@@ -53,7 +53,7 @@ Once the issuer stops issuing tokens, the upper bound is **access token lifetime
 
 For example, a GitHub user who receives their last token at 10:00 can start a session until 10:05 with the default settings. Traffic could continue until 11:05. The eight-hour GitHub sign-in window doesn’t extend either deadline.
 
-**A sign-in already in progress can finish after removal.** The GitHub issuer checks membership before returning the authorization code. An outstanding code can still yield a token afterwards. Count from the last token issued when planning access cutoffs.
+The GitHub issuer checks membership again when the client exchanges its authorization code. If GitHub reports that the user has lost access, even a code issued before removal yields no tokens.
 
 For Cognito, these figures assume its default access token lifetime and refusal of renewal after removal. We haven’t measured either. For other issuers, verify that removing a user blocks renewal. The broker can’t look up membership itself.
 

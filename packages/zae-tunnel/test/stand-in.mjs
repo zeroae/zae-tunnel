@@ -138,6 +138,8 @@ export class Deployment {
    * issuer outside the deployment serves nothing there.
    */
   oldDocument = true;
+  /** The `Cache-Control` of what it answers, where a test gives one. */
+  cacheControl = undefined;
   /** The codes it gave, with what they were given for. */
   #codes = new Map();
   #server;
@@ -228,6 +230,7 @@ export class Deployment {
       response.writeHead(status, {
         ...cors,
         "content-type": "application/json",
+        ...(this.cacheControl && { "cache-control": this.cacheControl }),
       });
       response.end(typeof body === "string" ? body : JSON.stringify(body));
     };

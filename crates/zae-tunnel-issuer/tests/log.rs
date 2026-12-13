@@ -79,6 +79,11 @@ async fn a_sign_in_logs_the_person_s_github_id_and_login_and_no_key_token_or_sec
         assert!(line.contains(&format!("id={id}")), "{line}");
         assert!(line.contains(&format!("login=\"{login}\"")), "{line}");
     }
+    let line = lines
+        .iter()
+        .find(|line| line.contains("admitted at a code exchange"));
+    let line = line.expect("no line says admitted at a code exchange");
+    assert!(line.contains("login=\"alice\""), "{line}");
     for secret in &secrets {
         assert!(!logged.contains(secret.as_str()), "the log holds {secret}");
     }
