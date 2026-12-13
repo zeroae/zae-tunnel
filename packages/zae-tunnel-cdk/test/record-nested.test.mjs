@@ -100,12 +100,16 @@ if (call === "describe-change-set") {
 if (call === "get-template") {
   answer({ TemplateBody: kept.templates[option("--change-set-name")] });
 }
+if (call === "list-buckets") answer({ Buckets: state.buckets });
 if (call === "list-change-sets") answer({ Summaries: [] });
 if (call === "list-stacks") answer({ StackSummaries: [] });
 `;
 
 /** Runs the recorder with the stand-in; what it said, did and wrote. */
-function record(t, { answers = RECORDED.answers, fails = [] } = {}) {
+function record(
+  t,
+  { answers = RECORDED.answers, fails = [], buckets = [] } = {},
+) {
   const folder = mkdtempSync(join(tmpdir(), "zae-tunnel-record-"));
   t.after(() => rmSync(folder, { recursive: true, force: true }));
   writeFileSync(join(folder, "aws"), STAND_IN, { mode: 0o755 });
@@ -120,6 +124,7 @@ function record(t, { answers = RECORDED.answers, fails = [] } = {}) {
       resources: RECORDED.resources,
       signed: SIGNED,
       fails,
+      buckets,
     }),
   );
   const out = join(folder, "nested-change-sets.json");
@@ -204,6 +209,23 @@ test("a nested change set that is not as its case expects stops the recording, i
     );
     assertDeleted(ran);
   }
+
+  // One with no change, made all the same.
+  const answers = structuredClone(RECORDED.answers);
+  answers.none.root.Status = "CREATE_COMPLETE";
+  const ran = record(t, { answers });
+  assert.equal(ran.status, 1, ran.stderr);
+  assert.match(ran.stderr, /is not what the case is for: none; nothing/);
+});
+
+// The recording says that the nested change sets went, so a look that failed stops it.
+test("a nested change set that could not be looked for once deleted stops the recording", (t) => {
+  const ran = record(t, { fails: ["list-change-sets"] });
+
+  assert.equal(ran.status, 1, ran.stderr);
+  assert.equal(existsSync(ran.out), false);
+  assert.match(ran.stderr, /list-change-sets failed; nothing was written/);
+  assertDeleted(ran);
 });
 
 test("a stack or a bucket that could not be deleted stops the recording, keeps neither from being deleted, and says how to delete it", (t) => {
@@ -228,7 +250,19 @@ test("a stack or a bucket that could not be deleted stops the recording, keeps n
   assertDeleted(bucket);
 });
 
-// What an earlier run left is not this run's to delete: it says how.
+// What an earlier run left is not this run's to delete: it says how. S3 makes a bucket again
+// with no error for whoever has it in us-east-1, so it is looked for first.
+test("a bucket left by an earlier run stops the recording before it makes or deletes anything", (t) => {
+  const ran = record(t, { buckets: [{ Name: BUCKET }] });
+
+  assert.equal(ran.status, 1, ran.stderr);
+  assert.equal(existsSync(ran.out), false);
+  assert.match(ran.stderr, /stands from an earlier run, delete it with/);
+  for (const call of ["create-bucket", "create-stack", "delete-bucket"]) {
+    assert.deepEqual(called(ran, call), []);
+  }
+});
+
 test("a stack or a bucket that could not be made stops the recording, and only what was made is deleted", (t) => {
   const bucket = record(t, { fails: ["create-bucket"] });
   assert.equal(bucket.status, 1, bucket.stderr);

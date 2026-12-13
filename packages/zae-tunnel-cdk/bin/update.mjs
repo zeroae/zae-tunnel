@@ -12,7 +12,7 @@
 // deployed template, where a resource the change removes is, and in the one the change set
 // was made from, where a resource first marked by this update is: a release 0.1.x broker's
 // API has no mark (test/release-0.1.template.json). Such a resource that the update removes
-// is known by a marked one of its type and name in the new template. A change set is read
+// is known by a marked one of its type and name in a new template. A change set is read
 // by AWS's reference for DescribeChangeSet, as CloudFormation answered it on a live run
 // (test/recorded/change-sets.json): a change of a resource that is `Remove`, or `Modify`
 // with `Replacement` `True` or `Conditional`, would end the resource that is.
@@ -180,8 +180,9 @@ if (top.Status === "FAILED") {
 }
 
 /**
- * Says why, deletes the change set, with those of the nested stacks, and stops with what to
- * do then.
+ * Says why the update is not applied, deletes its change set, and stops, saying what to do
+ * next. The nested stacks' change sets go with it, as a live run showed (`gone` in
+ * test/recorded/nested-change-sets.json).
  */
 function stop(why, then) {
   for (const line of why) console.error(`${PROGRAM}: ${line}`);
@@ -191,7 +192,8 @@ function stop(why, then) {
 
 /**
  * What a change does to a resource that is there: nothing, or ends it. AWS's reference
- * gives `Dynamic` for an action that CloudFormation cannot tell before it applies it.
+ * gives `Dynamic` for an action that CloudFormation cannot tell before it applies it, as it
+ * gives `Conditional`; no recording holds either.
  */
 function ends({ Action, Replacement }) {
   if (Action === "Remove") return "would remove";
@@ -203,6 +205,7 @@ function ends({ Action, Replacement }) {
 }
 
 const NESTED = "AWS::CloudFormation::Stack";
+const API = "AWS::ApiGatewayV2::Api";
 
 /** The resources of a template, as get-template gives it: JSON parsed, or as a string. */
 function resources(...which) {
@@ -219,38 +222,46 @@ function resources(...which) {
 const called = (path) =>
   path.length === 0 ? name : `${name}'s nested stack ${path.join(" > ")}`;
 
-/** What is read of a stack, once, where it is asked for. */
-function reader(path, read) {
+/** What is read of a stack, or an error that names the stack. */
+function reading(path, read) {
+  try {
+    return read();
+  } catch (error) {
+    throw new Error(`${called(path)} could not be read: ${error.message}`);
+  }
+}
+
+/** The same, read when it is first asked for, and once. */
+function later(path, read) {
   let kept;
   return () => {
-    try {
-      kept ??= read();
-    } catch (error) {
-      throw new Error(`${called(path)} could not be read: ${error.message}`);
-    }
+    kept ??= reading(path, read);
     return kept;
   };
 }
 
 /** Stops for a nested stack whose change names no change set. */
-function notIncluded(path) {
+function notIncluded(why) {
   stop(
-    [
-      `the change set says that ${called(path)} changes, and not what would change in it, so an API in it whose URL the deployment cannot change may be replaced.`,
-    ],
+    [why],
     "CDK's command line includes nested stacks in a change set from version 2.1124.0, and never with --revert-drift: update the app's `aws-cdk`, or leave that option out, and run this again.",
   );
 }
 
-/** A nested stack's change set, where CloudFormation made it. */
-function complete(answer) {
-  if (answer.Status === "CREATE_COMPLETE") return answer;
-  throw new Error(`its change set is ${answer.Status}`);
+/**
+ * The changes of a nested stack's change set, where CloudFormation made it, or found no
+ * change. It lists no nested stack that has none (`beside` in the recording), so no
+ * recording holds the second; its words are those it has for the update's own.
+ */
+function changesOf({ Status, StatusReason, changes }) {
+  if (Status === "CREATE_COMPLETE") return changes;
+  if (Status === "FAILED" && NO_CHANGE.test(StatusReason ?? "")) return [];
+  throw new Error(`its change set is ${Status}, ${StatusReason}`);
 }
 
 // Every stack of the update, the nested ones after the one they are nested in: the path to
-// it, the changes that are read in it, and its resources, as deployed and in the template
-// its change set was made from.
+// it, whether it may end itself, the changes in it, and its resources, as deployed and in
+// the template its change set was made from.
 const updated = [];
 function follow(stack) {
   updated.push(stack);
@@ -259,54 +270,69 @@ function follow(stack) {
     if (change.ResourceType !== NESTED || change.Action === "Remove") continue;
     const path = [...stack.path, change.LogicalResourceId];
     const set = change.ChangeSetId;
-    // One that is added ends nothing, so only its template may be asked for.
-    const adds = change.Action === "Add" || change.Action === "Import";
-    if (!set && !adds) notIncluded(path);
-    const answer = set
-      ? reader(path, () => complete(described("--change-set-name", set)))()
-      : { changes: [] };
-    follow({
-      path,
-      // What ends with the nested stack is found in what is deployed (`within`, below).
-      changes: ends(change) ? [] : answer.changes,
-      deployed: reader(path, () => resources("--stack-name", answer.StackId)),
-      synthesized: set
-        ? reader(path, () => resources("--change-set-name", set))
-        : () => notIncluded(path),
-    });
+    if (set) {
+      const answer = reading(path, () => described("--change-set-name", set));
+      follow({
+        path,
+        ends: stack.ends || ends(change) !== undefined,
+        changes: reading(path, () => changesOf(answer)),
+        deployed: later(path, () => resources("--stack-name", answer.StackId)),
+        synthesized: later(path, () => resources("--change-set-name", set)),
+      });
+    } else if (change.Action === "Add" || change.Action === "Import") {
+      // It ends nothing, so it matters only where its template is asked for: by `sameName`,
+      // for an API that ends elsewhere and may be in it now.
+      updated.push({
+        path,
+        changes: [],
+        synthesized: () =>
+          notIncluded(
+            `the change set says that ${called(path)} is added, and not what is in it, so an API that the update ends elsewhere, and whose URL the deployment cannot change, may be one that moves there.`,
+          ),
+      });
+    } else {
+      notIncluded(
+        `the change set says that ${called(path)} changes, and not what would change in it, so an API in it whose URL the deployment cannot change may be replaced.`,
+      );
+    }
   }
 }
 
-/** The resource of any new template with a deployed one's type and name, if one has it. */
-function sameName(resource) {
-  const named = resource?.Properties?.Name;
-  if (typeof named !== "string") return undefined;
+/**
+ * The marked API of any new template with a deployed one's name. Only an API has ever been
+ * made without the mark it has now: a release 0.1.x broker's.
+ */
+function sameName({ Type, Properties }) {
+  const named = Properties?.Name;
+  if (Type !== API || typeof named !== "string") return undefined;
   for (const { synthesized } of updated) {
     const found = Object.values(synthesized()).find(
-      ({ Type, Properties }) =>
-        Type === resource.Type && Properties?.Name === named,
+      (made) =>
+        made.Type === API &&
+        made.Properties?.Name === named &&
+        made.Metadata?.[DURABLE],
     );
-    if (found?.Metadata?.[DURABLE]) return found;
+    if (found) return found;
   }
   return undefined;
 }
 
 /** What depends on a deployed resource's URL, by its own mark or its like's. */
 const marked = (resource) =>
-  resource?.Metadata?.[DURABLE] ?? sameName(resource)?.Metadata?.[DURABLE];
+  resource.Metadata?.[DURABLE] ?? sameName(resource)?.Metadata[DURABLE];
 
 /** Each resource with such a URL that goes with a nested stack, and with what it nests. */
 function within(path, id) {
-  const deployed = reader(path, () => resources("--stack-name", id))();
+  const deployed = reading(path, () => resources("--stack-name", id));
   let listed;
   return Object.entries(deployed).flatMap(([resource, { Type, ...rest }]) => {
     if (Type !== NESTED) {
       const depends = marked({ Type, ...rest });
       return depends ? [{ path, resource, type: Type, depends }] : [];
     }
-    listed ??= reader(path, () =>
+    listed ??= reading(path, () =>
       ask("cloudformation", "list-stack-resources", "--stack-name", id),
-    )().StackResourceSummaries;
+    ).StackResourceSummaries;
     // One that a condition left out of the stack is not listed.
     const nested = listed.find(
       ({ LogicalResourceId }) => LogicalResourceId === resource,
@@ -316,8 +342,10 @@ function within(path, id) {
 }
 
 /** Each resource that owns such a URL and that the update would end, in any stack. */
-function ended() {
-  return updated.flatMap(({ path, changes, deployed, synthesized }) =>
+function endangered() {
+  // What is in a nested stack that may end itself is found `within` it.
+  const staying = updated.filter((stack) => !stack.ends);
+  return staying.flatMap(({ path, changes, deployed, synthesized }) =>
     changes.filter(ends).flatMap((change) => {
       const { LogicalResourceId: resource, ResourceType: type } = change;
       if (type === NESTED) {
@@ -325,11 +353,11 @@ function ended() {
           (found) => ({ ...found, does: ends(change) }),
         );
       }
-      // Only a resource that is there can end, so the stack has a template.
+      const there = deployed()[resource] ?? {};
       const depends =
-        deployed()[resource]?.Metadata?.[DURABLE] ??
+        there.Metadata?.[DURABLE] ??
         synthesized()[resource]?.Metadata?.[DURABLE] ??
-        marked(deployed()[resource]);
+        marked(there);
       return depends
         ? [{ path, resource, type, depends, does: ends(change) }]
         : [];
@@ -342,13 +370,13 @@ try {
   follow({
     path: [],
     changes: top.changes,
-    deployed: reader([], () => resources("--stack-name", name)),
-    synthesized: reader([], () => {
+    deployed: later([], () => resources("--stack-name", name)),
+    synthesized: later([], () => {
       const file = join(folder, artifact.properties.templateFile);
       return JSON.parse(readFileSync(file, "utf8")).Resources ?? {};
     }),
   });
-  stopped = ended();
+  stopped = endangered();
 } catch (error) {
   stop(
     [

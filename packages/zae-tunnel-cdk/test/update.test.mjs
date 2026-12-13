@@ -790,7 +790,35 @@ test("a release 0.1.x broker moved into a nested stack is stopped, whether or no
   const excluded = movedIntoNested((addition) => {
     delete addition.ChangeSetId;
   });
-  stoppedWith(update(t, excluded.given), "from version 2.1124.0");
+  stoppedWith(
+    update(t, excluded.given),
+    `the change set says that ${STACK}'s nested stack movedTunnel is added, and not what is in it`,
+    "from version 2.1124.0",
+  );
+});
+
+// The outer stack may be replaced, and with it what it nests: the new template that marks the
+// API is the inner stack's.
+test("a release 0.1.x broker's API two stacks deep is known where the outer nested stack may be replaced", (t) => {
+  const given = recordedNested("issuer", (nested) => {
+    const { answers, deployed, synthesized, ids } = nested;
+    const outer = answers.root.Changes[0].ResourceChange;
+    outer.Replacement = "Conditional";
+    // The broker's API in the inner stack, where the recording has the issuer's.
+    for (const templates of [deployed, synthesized]) {
+      templates.issuer.Resources[ids.issuerApi] = structuredClone(
+        templates.tunnel.Resources[ids.brokerApi],
+      );
+      delete templates.tunnel.Resources[ids.brokerApi];
+    }
+    delete deployed.issuer.Resources[ids.issuerApi].Metadata;
+  });
+
+  stoppedWith(
+    update(t, given),
+    `may replace ${NESTED.ids.issuerApi} (AWS::ApiGatewayV2::Api) ${IN_ISSUER}. `,
+    "`aud` of every token",
+  );
 });
 
 // A nested stack that is added ends nothing, so a first deployment needs no newer CDK.
@@ -800,6 +828,40 @@ test("an update that only adds a nested stack is applied, though its change set 
     ({ ResourceChange }) => ResourceChange.Action === "Add",
   );
   delete given.changeSet.Changes[0].ResourceChange.ChangeSetId;
+
+  const ran = update(t, given);
+
+  assert.equal(ran.status, 0, ran.stderr);
+  assert.equal(ran.calls.filter(executes).length, 1);
+});
+
+test("an update that ends a named resource of another type is applied beside a nested stack that its change set leaves out", (t) => {
+  const { given } = movedIntoNested((addition) => {
+    delete addition.ChangeSetId;
+  });
+  const [{ ResourceChange: removal }] = given.changeSet.Changes;
+  const table = "aTable";
+  removal.LogicalResourceId = table;
+  removal.ResourceType = "AWS::DynamoDB::Table";
+  given.template.Resources[table] = {
+    Type: removal.ResourceType,
+    Properties: { Name: "a-name" },
+  };
+
+  const ran = update(t, given);
+
+  assert.equal(ran.status, 0, ran.stderr);
+  assert.equal(ran.calls.filter(executes).length, 1);
+});
+
+// No recording holds a nested change set with no change: CloudFormation lists no nested
+// stack whose own change is none (`beside`). Where it says so, in its recorded words, it is
+// believed.
+test("an update with a nested change set that CloudFormation found no change for is applied", (t) => {
+  const given = recordedNested("broker", ({ answers, ids }) => {
+    const { Status, StatusReason } = NESTED.answers.none.root;
+    Object.assign(answers[ids.tunnel], { Status, StatusReason, Changes: [] });
+  });
 
   const ran = update(t, given);
 
@@ -818,10 +880,15 @@ test("an update with a nested stack that cannot be read is stopped, and it says 
     ],
     [
       ({ byArn }, { ChangeSetId }) => {
-        byArn["cloudformation describe-change-set"][ChangeSetId].Status =
-          "FAILED";
+        Object.assign(
+          byArn["cloudformation describe-change-set"][ChangeSetId],
+          {
+            Status: "FAILED",
+            StatusReason: "Template error",
+          },
+        );
       },
-      "its change set is FAILED",
+      "its change set is FAILED, Template error",
     ],
     [
       ({ byArn }, { PhysicalResourceId }) => {

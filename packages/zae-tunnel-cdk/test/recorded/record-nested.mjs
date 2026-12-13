@@ -183,7 +183,12 @@ const cases = {
   },
   none: {
     template: () => root(),
-    answered: () => true,
+    // The words update.mjs reads as no change, as for a stack that nests none.
+    answered: ({ root: { Status, StatusReason } }) =>
+      Status === "FAILED" &&
+      (StatusReason ?? "").startsWith(
+        "The submitted information didn't contain changes.",
+      ),
   },
   // As CDK's command line made it before 2.1124.0, with nested stacks not included.
   excluded: {
@@ -235,6 +240,11 @@ let left;
 const made = { bucket: false, stack: false };
 let failed;
 try {
+  // In us-east-1, S3 answers for a bucket that this account has as for one it made.
+  const { Buckets } = aws(["s3api", "list-buckets", "--prefix", bucket]);
+  if (Buckets?.some(({ Name }) => Name === bucket)) {
+    throw new Error(`the bucket ${bucket} is there`);
+  }
   aws(["s3api", "create-bucket", "--bucket", bucket]);
   made.bucket = true;
   const TemplateBody = JSON.stringify(root());
@@ -290,11 +300,12 @@ try {
       ([id]) => id !== "root",
     );
     gone[name] = nestedSets.every(([, { StackId, ChangeSetId }]) => {
-      const listed = aws(
-        ["cloudformation", "list-change-sets", "--stack-name", StackId],
-        { allowFailure: true },
+      const listed = cloudformation(
+        "list-change-sets",
+        "--stack-name",
+        StackId,
       );
-      return !listed?.Summaries.some(
+      return !listed.Summaries.some(
         (summary) =>
           summary.ChangeSetId === ChangeSetId &&
           summary.Status !== "DELETE_PENDING" &&
