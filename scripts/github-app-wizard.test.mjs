@@ -1567,6 +1567,23 @@ test("rotate-key, told no sign-in has worked since the switch, keeps the old key
   // asked for, and the last deploy it prints is the one with the old key.
   assert.doesNotMatch(run.said, /the issuer still signs with/);
   assert.equal(printedContext(run.said), appContext(old));
+
+  // The new key was deployed all the same, and does not work: --back, before the switch is
+  // confirmed, goes to the old key too, and leaves both keys kept.
+  const before = keptKeys(folder);
+  const back = await runWizard(
+    t,
+    account,
+    "rotate-key --back",
+    ["", "y", "n", deploys(t, account), ""],
+    { folder },
+  );
+  assert.equal(back.status, 0, back.said);
+  assert.equal(back.unused, 0, back.said);
+  assert.equal(printedContext(back.said), appContext(old));
+  assert.deepEqual(keptKeys(folder), before);
+  assert.equal(before.issuers, old);
+  assert.notEqual(before.fresh, "");
 });
 
 test("rotate-key tells nobody to delete a key unless the issuer's function says it is configured with the new one", async (t) => {

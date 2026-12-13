@@ -286,9 +286,9 @@ scripts/github-app-wizard.sh rotate-key
 
 It needs the AWS CLI's credentials for the issuer's account and region that may make a KMS key, import key material into it and sign with it, schedule a key's deletion, and read the issuer's function's configuration (`lambda:GetFunctionConfiguration`). Of that configuration it takes the issuer's address and the App's key's ARN alone, and shows nothing else. For an App that existed before `setup`, it asks once for the function's name, `zae-tunnel-github-issuer` in the example.
 
-1. **Import the new key, and check it.** The script makes a new KMS key, has you generate a new private key on the App's page at GitHub, imports the file your browser downloads, checks that KMS signs as that key, and deletes the file. GitHub keeps the App's old key working beside the new one until you delete it there.
+1. **Import the new key, and check it.** The script makes a new KMS key, has you generate a new private key on the App's page at GitHub, imports the file your browser downloads, checks that KMS signs as that key, and deletes the file. GitHub keeps the App's old key working beside the new one until you delete it there ([GitHub's page on an App's private keys](https://docs.github.com/en/apps/creating-github-apps/authenticating-with-a-github-app/managing-private-keys-for-github-apps)).
 2. **Switch the issuer to it.** Deploy the issuer with the new key's ARN, as `keyArn` of [`gitHubApp`](../reference/construct.md#githubapp) or the example's `-c appKeyArn`, with `npx zae-tunnel-cdk-update`. The script prints both. It asks first whether a broker of the deployment is deployed, and where one is, the example's context it prints is the whole of it, the broker's `-c organization` and `-c team` with the App's five values, as the command below the steps has it. An app of your own is given its whole context in the same way.
-3. **Check a real read as the installation.** Have a member of an admitted team sign in, with `zae-tunnel auth login` and the broker's host. The issuer reads the team as the App's installation. By AWS's documentation the issuer runs with the old settings until the deploy's update of its function completes, and with the new ones after it, so a sign-in made once the deploy has finished is signed with the new key. Then answer the script that it worked. Until you do, it takes the issuer as still on the old key.
+3. **Check a real read as the installation.** Have a member of an admitted team sign in, with `zae-tunnel auth login` and the broker's host. The issuer reads the team as the App's installation. By AWS's documentation the issuer runs with the old settings [until the deploy's update of its function completes](https://docs.aws.amazon.com/lambda/latest/dg/functions-states.html), and with the new ones after it. What an issuer has signed with a key, it keeps in the memory of a Lambda that runs with that key's settings, so a sign-in made once the deploy has finished is signed with the new key. Then answer the script that it worked. Until you do, it takes the issuer as still on the old key.
 4. **Retire the old key, after the overlap.** Keep the old key for as long as you may want to go back. Then the script reads the issuer's function, and goes on only where it serves your issuer with the new key: otherwise, or where it cannot read it, it names no key to delete. It names the old key by the fingerprint GitHub lists it under, for you to delete on the App's page. Once you have, it reads the function again, and schedules the old KMS key's deletion in 7 days, the least KMS waits.
 
 Answer no at a step that is not done yet, and run the script again when it is: it goes on from there.
@@ -299,7 +299,7 @@ The deploy of step 2 has the whole context of your deployment's last deploy, wit
 npx zae-tunnel-cdk-update zae-tunnel-home -c appId=<id> -c appClientId=<id> -c installationId=<id> -c appKeyArn=<the new key's ARN> -c clientSecretParameter=<the parameter's name> -c organization=<login> -c team=<name>
 ```
 
-**Going back to the old key.** The old key is the way back until you delete it at GitHub. GitHub keeps only the public half of a key, so one deleted there cannot be put back.
+**Going back to the old key.** The old key is the way back until you delete it at GitHub. GitHub keeps only the public half of a key, and a new key is always one GitHub makes, so one deleted there cannot be put back.
 
 | Where you are | How to go back |
 | --- | --- |
@@ -316,7 +316,7 @@ aws kms cancel-key-deletion --key-id <the key's ARN>
 aws kms enable-key --key-id <the key's ARN>
 ```
 
-That serves only while GitHub still lists the key, such as where you deleted the other one there by mistake.
+That serves only while GitHub still lists the key, such as where you deleted the other one there by mistake. Once the script has scheduled the old key's deletion it keeps the new key alone, and `rotate-key --back` has nothing to return to: deploy the old key's ARN yourself, and write it as `APP_KEY_ARN` in `zae-tunnel-github-app.env`.
 
 **What the overlap costs.** A KMS key is about $1 a month at list price, which is about $0.03 a day. While the old key and the new one are both there, the two bill about $0.07 a day, where the one billed about $0.03 before. That is computed from AWS's price for a key over a month of 30 days, and not measured.
 

@@ -2,6 +2,13 @@
 
 **Not run.** Nothing below has been done at GitHub or at AWS. This is the plan for the live part of [#426](https://github.com/zeroae/zae-tunnel/issues/426), of the procedure the handbook gives in [Replacing the App's key](../sign-in/github.md#replacing-the-apps-key). The owner approves each change to a GitHub organisation, team or App, and to an AWS account, before it is made. A result goes into this file, under [What is recorded](#what-is-recorded), from the run and from nothing else.
 
+## From documentation
+
+- GitHub, [Managing private keys for GitHub Apps](https://docs.github.com/en/apps/creating-github-apps/authenticating-with-a-github-app/managing-private-keys-for-github-apps): an App may hold up to 25 private keys, GitHub keeps only the public half of each, a key is deleted only once another exists, and a key's fingerprint is the SHA-256 of its public half in base64.
+- AWS, [CancelKeyDeletion](https://docs.aws.amazon.com/kms/latest/APIReference/API_CancelKeyDeletion.html): the key's state is then `Disabled`, until `EnableKey`. The local emulator does the same.
+- AWS, [Lambda function states](https://docs.aws.amazon.com/lambda/latest/dg/functions-states.html): invocations use the previous configuration until an update completes.
+- AWS, [Logging AWS KMS API calls with CloudTrail](https://docs.aws.amazon.com/kms/latest/developerguide/logging-using-cloudtrail.html): cryptographic operations are logged, as `Sign`.
+
 ## Preconditions
 
 - A GitHub organisation where a throwaway App may be registered and deleted, with one team that has one member, the person who signs in.
@@ -19,7 +26,7 @@
 
 ## The direct check: does GitHub take this key?
 
-The issuer keeps an installation's token for 50 minutes in a running Lambda, so a sign-in that works does not by itself say which key GitHub took. This asks GitHub with a JWT signed by one KMS key, as the issuer does. It needs `kms:Sign` on the key.
+The issuer keeps an installation's token for 50 minutes in a running Lambda, so a sign-in that works does not by itself say which keys GitHub takes now. This asks GitHub with a JWT signed by one KMS key, as the issuer does. It needs `kms:Sign` on the key.
 
 ```sh
 b64url() { openssl base64 -A | tr '+/' '-_' | tr -d '='; }
