@@ -29,6 +29,10 @@ A kept id is not changed by the issuer. If you deleted or renamed a team, and yo
 
 The id written in the policy wins over the one kept, for that policy alone. From the next sign-in or renewal, members of the team the name meant before get no token. `gh api orgs/<organisation>/teams/<name> --jq .id` gives the id of the team that has the name now.
 
+## Registering the GitHub App
+
+For the deploy before its App, an issuer may be given the registration of a new one (the construct's `gitHubAppSetup`, `Settings::setup`). It then serves, under `/setup/github`, GitHub's registration of an App from a manifest, which a person starts with a one-time link that only someone who may write the issuer's table can make. It exchanges GitHub's code once, checks the App it made, puts the App's client secret into its parameter, never over one that is there, and imports its private key into the KMS key made for it, and shows and keeps neither. With an App, or without the registration, those paths are not found.
+
 ## Read on
 
 - [The handbook](https://zeroae.github.io/zae-tunnel/): a page for each task, from your first tunnel to running a deployment.

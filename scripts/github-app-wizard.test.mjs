@@ -1,16 +1,20 @@
 // The operator's wizard for the GitHub App (scripts/github-app-wizard.sh), run on a
 // terminal of util-linux's script(1) against AWS's emulator on loopback, with a stand-in
-// for the browser: no test reaches AWS or GitHub, and every key and secret is made here
-// and thrown away. The AWS CLI is the real one, pointed at the emulator by its own
-// variables, so the wizard runs as it does against an account.
+// for GitHub and one for the browser: no test reaches AWS or GitHub, and every key and
+// secret is made here and thrown away. The AWS CLI is the real one, pointed at the
+// emulator by its own variables, so the wizard runs as it does against an account. A new
+// App is registered at the production issuer in setup mode, on loopback
+// (crates/zae-tunnel-issuer/examples/setup_on_loopback.rs).
 import assert from "node:assert/strict";
 import { spawn, spawnSync } from "node:child_process";
 import {
   createHash,
   createPublicKey,
   generateKeyPairSync,
+  randomBytes,
   verify,
 } from "node:crypto";
+import { once } from "node:events";
 import {
   existsSync,
   mkdirSync,
@@ -21,6 +25,7 @@ import {
   statSync,
   writeFileSync,
 } from "node:fs";
+import { createServer } from "node:http";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { createInterface } from "node:readline";
@@ -109,7 +114,8 @@ function aGitHubKey(bits = 2048) {
 }
 
 // One program for the browser opener and for aws: it notes its call in a file outside
-// every folder the wizard writes to, and aws then runs as itself, on the same input.
+// every folder the wizard writes to, and aws then runs as itself, on the same input. The
+// browser opener hands the address to the GitHub fixture's browser, and waits for it.
 const STAND_IN = `#!/usr/bin/env bash
 printf '%s\\0' "$(basename "$0")" "$@" >>"$CALLS"
 printf '\\n' >>"$CALLS"
@@ -121,6 +127,10 @@ case "$(basename "$0")" in
       exit 255
     fi
     exec "$REAL_AWS" "$@" ;;
+  wslview)
+    if [[ -n "\${BROWSER_STAND_IN:-}" ]]; then
+      curl -sS --data-urlencode "url=$1" "$BROWSER_STAND_IN" >/dev/null
+    fi ;;
 esac
 `;
 
@@ -187,7 +197,7 @@ async function runWizard(
   };
   child.stdout.on("data", hear);
   child.stderr.on("data", hear);
-  const stuck = setTimeout(() => child.kill(), 60_000);
+  const stuck = setTimeout(() => child.kill(), 120_000);
   const status = await new Promise((resolve) => child.on("close", resolve));
   clearTimeout(quiet);
   clearTimeout(stuck);
@@ -239,20 +249,21 @@ function downloaded(folder, pem) {
 }
 
 /**
- * A first run of setup, every screen answered: by default for a deployment with no broker
- * yet, as at the issuer's first deploy.
+ * A first run of setup for an App that is registered already, every screen answered: by
+ * default for a deployment with no broker yet, as at the issuer's first deploy.
  */
 const setupAnswers = (pem, { page = PAGE, brokerAnswers = ["n"] } = {}) => [
   "", // ready
   "y", // the account and region are the issuer's
   ISSUER,
   ORGANIZATION,
+  "y", // an App is registered for this issuer already
   APP_ID,
   CLIENT_ID,
-  INSTALLATION,
   "", // the parameter's name, as offered
   SECRET,
   pem,
+  INSTALLATION,
   page,
   ...brokerAnswers, // whether a broker is deployed, and its team
 ];
@@ -304,6 +315,761 @@ function signsAs(account, keyArn, pem) {
     Buffer.from(Signature, "base64"),
   );
 }
+
+/** The client secret GitHub hands over once, at the exchange of the manifest's code. */
+const CLIENT_SECRET = "manifest-secret-9f4c2a7e1b8d4c6fa3e5";
+const SLUG = "zae-tunnel-example-org";
+/** The issuer's function and table, as the construct names them for the id `github`. */
+const FUNCTION = "zae-tunnel-github-issuer";
+
+/** The stand-in for the issuer in setup mode, built once. */
+let built;
+function loopbackIssuer() {
+  built ??= spawnSync(
+    "cargo",
+    [
+      ...["build", "-q", "-p", "zae-tunnel-issuer"],
+      ...["--example", "setup_on_loopback"],
+    ],
+    { cwd: root, stdio: "inherit" },
+  );
+  assert.equal(built.status, 0, "the issuer's example does not build");
+}
+
+/**
+ * GitHub, on loopback, as far as the manifest flow and the installation go: the form that
+ * takes a manifest, the one-time exchange of its code, the installation's page and the
+ * read of the installation, which takes a JWT signed by the App's key. With it is the
+ * operator's browser, which opens what the wizard opens and follows what it is shown.
+ */
+async function aGitHub(t, options = {}) {
+  const pem = aGitHubKey();
+  const hub = {
+    pem,
+    // The App's keys, as GitHub lists them: more are generated on its page.
+    keys: [pem],
+    manifests: [],
+    // Every address the browser was given, and every page it was shown.
+    opened: [],
+    shown: [],
+    exchanged: [],
+    codes: new Set(),
+    installed: false,
+    jwts: [],
+    // Where the issuer serves, for an address of the issuer's own.
+    issuerAt: undefined,
+  };
+  const answer = (res, status, body, headers = {}) => {
+    res.writeHead(status, { "content-type": "application/json", ...headers });
+    res.end(body === undefined ? "" : JSON.stringify(body));
+  };
+  const server = createServer(async (req, res) => {
+    const url = new URL(req.url, hub.base);
+    let body = "";
+    for await (const chunk of req) body += chunk;
+    const asked = (pattern) => pattern.exec(url.pathname)?.[1];
+    const organization = asked(
+      /^\/organizations\/([^/]+)\/settings\/apps\/new$/,
+    );
+    const code = asked(/^\/app-manifests\/([^/]+)\/conversions$/);
+    if (url.pathname === "/_browser") {
+      const address = new URLSearchParams(body).get("url");
+      hub.opened.push(address);
+      try {
+        await browse(address);
+      } catch (error) {
+        hub.browserError = error;
+      }
+      answer(res, 200);
+    } else if (organization) {
+      const manifest = JSON.parse(new URLSearchParams(body).get("manifest"));
+      hub.manifests.push({ organization, manifest });
+      const given = randomBytes(20).toString("hex");
+      hub.codes.add(given);
+      const back = new URL(manifest.redirect_url);
+      back.searchParams.set("code", given);
+      back.searchParams.set("state", url.searchParams.get("state"));
+      answer(res, 302, undefined, { location: back.href });
+    } else if (code && req.method === "POST") {
+      hub.exchanged.push(code);
+      // The code is good once.
+      if (!hub.codes.delete(code) || options.exchangeFails)
+        return answer(res, 404, { message: "Not Found" });
+      const { manifest } = hub.manifests.at(-1);
+      answer(res, 201, {
+        id: Number(APP_ID),
+        slug: SLUG,
+        client_id: CLIENT_ID,
+        client_secret: CLIENT_SECRET,
+        webhook_secret: null,
+        pem,
+        owner: { login: ORGANIZATION, type: "Organization" },
+        permissions: { ...manifest.default_permissions, metadata: "read" },
+        events: manifest.default_events,
+        external_url: manifest.url,
+        ...options.app,
+      });
+    } else if (url.pathname === `/apps/${SLUG}/installations/new`) {
+      hub.installed = !options.notInstalled;
+      answer(res, 200, {});
+    } else if (url.pathname === `/orgs/${ORGANIZATION}/installation`) {
+      const jwt = req.headers.authorization?.replace(/^Bearer /, "");
+      hub.jwts.push(jwt);
+      if (!hub.keys.some((key) => isAppJwt(jwt, key)))
+        return answer(res, 401, { message: "Bad JWT" });
+      if (!hub.installed) return answer(res, 404, { message: "Not Found" });
+      answer(res, 200, {
+        id: Number(INSTALLATION),
+        app_id: Number(APP_ID),
+        account: { login: ORGANIZATION, type: "Organization" },
+        target_type: "Organization",
+        permissions: { members: "read", metadata: "read" },
+      });
+    } else {
+      answer(res, 404, { message: "Not Found" });
+    }
+  });
+  await new Promise((resolve) => server.listen(0, "127.0.0.1", resolve));
+  t.after(() => {
+    server.closeAllConnections();
+    server.close();
+  });
+  hub.base = `http://127.0.0.1:${server.address().port}`;
+
+  const unhtml = (text) =>
+    text
+      .replaceAll("&quot;", '"')
+      .replaceAll("&lt;", "<")
+      .replaceAll("&gt;", ">")
+      .replaceAll("&amp;", "&");
+
+  /** What the operator's browser does with an address the wizard opens. */
+  async function browse(address) {
+    // Only the issuer's and the fixture's: the pages of GitHub's site a run opens for an
+    // App that exists are the operator's to read.
+    if (address.startsWith(hub.base)) {
+      await fetch(address);
+      return;
+    }
+    if (!address.startsWith(ISSUER)) return;
+    let cookie = "";
+    const visit = async (to, init = {}) => {
+      const real = to.replace(ISSUER, hub.issuerAt);
+      const response = await fetch(real, {
+        redirect: "manual",
+        ...init,
+        headers: cookie ? { cookie } : {},
+      });
+      cookie = response.headers.getSetCookie()[0]?.split(";")[0] ?? cookie;
+      const next = response.headers.get("location");
+      if (next) return visit(new URL(next, to).href);
+      const page = await response.text();
+      hub.shown.push(page);
+      return page;
+    };
+    let page = await visit(address);
+    const form = page.match(/<form method="post" action="([^"]*)"/)?.[1];
+    if (form) {
+      await options.onForm?.(hub);
+      if (options.abandon) return;
+      const manifest = unhtml(page.match(/name="manifest" value="([^"]*)"/)[1]);
+      const sent = await fetch(unhtml(form), {
+        method: "POST",
+        body: new URLSearchParams({ manifest }),
+        redirect: "manual",
+      });
+      await options.beforeReturn?.(hub);
+      page = await visit(sent.headers.get("location"));
+    }
+    // The App's status: install it, and say so.
+    const install = page.match(/href="([^"]*installations\/new)"/)?.[1];
+    if (install && !options.notInstalled) {
+      await fetch(unhtml(install));
+      await visit(`${ISSUER}/setup/github?installed`);
+    }
+  }
+
+  hub.env = { BROWSER_STAND_IN: `${hub.base}/_browser` };
+  return hub;
+}
+
+/** Whether a JWT is signed as the App, RS256, for the App, and short-lived. */
+function isAppJwt(jwt, pem) {
+  const [header, claims, signature] = (jwt ?? "").split(".");
+  if (!signature) return false;
+  const parse = (part) => JSON.parse(Buffer.from(part, "base64url"));
+  const now = Math.floor(Date.now() / 1000);
+  const { iss, iat, exp } = parse(claims);
+  return (
+    parse(header).alg === "RS256" &&
+    String(iss) === APP_ID &&
+    iat <= now &&
+    exp > now &&
+    // GitHub takes a JWT that ends at most 10 minutes ahead (its docs' "Generating a
+    // JSON web token (JWT) for a GitHub App").
+    exp - now <= 10 * 60 &&
+    verify(
+      "sha256",
+      Buffer.from(`${header}.${claims}`),
+      createPublicKey(pem),
+      Buffer.from(signature, "base64url"),
+    )
+  );
+}
+
+/**
+ * The issuer's first deploy with gitHubAppSetup, as far as the wizard and the issuer see
+ * it: its table, its token key, the App's empty key, its function's variables, and the
+ * production issuer serving them on loopback.
+ */
+async function deployed(t, account, hub) {
+  account.aws(
+    ...["dynamodb", "create-table", "--table-name", FUNCTION],
+    ...["--billing-mode", "PAY_PER_REQUEST"],
+    "--attribute-definitions",
+    "AttributeName=pk,AttributeType=S",
+    "AttributeName=family,AttributeType=S",
+    "--key-schema",
+    "AttributeName=pk,KeyType=HASH",
+    "--global-secondary-indexes",
+    "IndexName=families,KeySchema=[{AttributeName=family,KeyType=HASH}],Projection={ProjectionType=KEYS_ONLY}",
+  );
+  account.aws("dynamodb", "wait", "table-exists", "--table-name", FUNCTION);
+  const rsa = (...more) =>
+    account.aws(
+      ...["kms", "create-key", "--key-spec", "RSA_2048"],
+      ...["--key-usage", "SIGN_VERIFY", ...more],
+    ).KeyMetadata.Arn;
+  const key = rsa("--origin", "EXTERNAL");
+  const variables = {
+    ZAE_TUNNEL_ISSUER: ISSUER,
+    ZAE_TUNNEL_ISSUER_TABLE: FUNCTION,
+    ZAE_TUNNEL_ISSUER_TOKEN_KEYS: rsa(),
+    ZAE_TUNNEL_ISSUER_ADMISSIONS: "[]",
+    ZAE_TUNNEL_ISSUER_CLIENTS: '{"documents":[],"registered":[]}',
+    ZAE_TUNNEL_ISSUER_PAGE_ORIGINS: "[]",
+    ZAE_TUNNEL_ISSUER_SIGN_IN_MINUTES: "480",
+    ZAE_TUNNEL_ISSUER_ACCESS_TOKEN_MINUTES: "5",
+    ZAE_TUNNEL_ISSUER_SETUP_ORGANIZATION: ORGANIZATION,
+    ZAE_TUNNEL_ISSUER_SETUP_KEY: key,
+    ZAE_TUNNEL_ISSUER_SETUP_SECRET_PARAMETER: PARAMETER,
+  };
+  lambda(t, account, variables);
+  loopbackIssuer();
+  const child = spawn(
+    "cargo",
+    [
+      ...["run", "-q", "-p", "zae-tunnel-issuer"],
+      ...["--example", "setup_on_loopback"],
+    ],
+    {
+      cwd: root,
+      env: {
+        ...process.env,
+        ...account.env,
+        ...variables,
+        ZAE_SETUP_GITHUB: hub.base,
+      },
+      stdio: ["pipe", "pipe", "inherit"],
+    },
+  );
+  t.after(() => child.stdin.end());
+  const [line] = await Promise.race([
+    once(createInterface({ input: child.stdout }), "line"),
+    once(child, "exit").then(() => {
+      throw new Error("the issuer on loopback does not start");
+    }),
+  ]);
+  hub.issuerAt = JSON.parse(line).address;
+  return { key, table: FUNCTION };
+}
+
+/** The issuer's Lambda, for the variables the wizard reads of it. */
+function lambda(t, account, variables) {
+  const folder = mkdtempSync(join(tmpdir(), "zae-tunnel-lambda-"));
+  t.after(() => rmSync(folder, { recursive: true, force: true }));
+  const zip = join(folder, "f.zip");
+  // Nothing runs it: the emulator keeps its configuration.
+  writeFileSync(zip, Buffer.from("UEsFBgAAAAAAAAAAAAAAAAAAAAAAAA==", "base64"));
+  const input = {
+    FunctionName: FUNCTION,
+    Runtime: "provided.al2023",
+    Handler: "bootstrap",
+    Role: "arn:aws:iam::000000000000:role/issuer",
+    Environment: { Variables: variables },
+  };
+  account.aws(
+    ...["lambda", "create-function", "--zip-file", `fileb://${zip}`],
+    ...["--cli-input-json", JSON.stringify(input)],
+  );
+}
+
+/** A first run of setup with a new App, at a deployed issuer in setup mode. */
+const newAnswers = ({ page = PAGE, brokerAnswers = ["n"] } = {}) => [
+  "", // ready
+  "y", // the account and region are the issuer's
+  ISSUER,
+  ORGANIZATION,
+  "n", // no App is registered for this issuer yet
+  "", // the issuer's function, as offered
+  "", // the page says the App is registered
+  page,
+  ...brokerAnswers,
+];
+
+/** The issuer's records, every attribute as text. */
+const records = (account) =>
+  JSON.stringify(
+    account.aws("dynamodb", "scan", "--table-name", FUNCTION).Items,
+  );
+
+/** What none of a run's output, commands, files, pages or records may hold. */
+function assertNoCredentials(run, hub, account) {
+  const secrets = [
+    CLIENT_SECRET,
+    ...hub.exchanged,
+    ...hub.jwts,
+    ...hub.pem.split("\n").filter((line) => line.length === 64),
+  ];
+  const places = [
+    ["the terminal", run.said],
+    ...run.calls.map((call) => [`a command: ${call[0]}`, call.join(" ")]),
+    ...filesUnder(run.folder),
+    ...hub.shown.map((page, at) => [`page ${at}`, page]),
+    ["the issuer's table", records(account)],
+  ];
+  assert.ok(hub.exchanged.length > 0, "no code was exchanged");
+  for (const [place, text] of places)
+    for (const secret of secrets)
+      assert.ok(
+        !text.includes(secret),
+        `${place} holds ${secret.slice(0, 12)}`,
+      );
+  assert.deepEqual(
+    readdirSync(run.temp),
+    [],
+    "the wizard left its folder behind",
+  );
+}
+
+/** The key of the issuer's record of a registration (crates/zae-tunnel-issuer/src/setup.rs). */
+const RESULT_KEY = {
+  pk: {
+    S: `setup-result#${createHash("sha256").update("app").digest("base64url")}`,
+  },
+};
+
+const registrationRecord = (account) =>
+  JSON.parse(
+    account.aws(
+      ...["dynamodb", "get-item", "--table-name", FUNCTION],
+      ...["--key", JSON.stringify(RESULT_KEY)],
+    ).Item.data.S,
+  );
+
+/** Writes the record as the issuer keeps one. */
+function writeRecord(account, record) {
+  const item = {
+    ...RESULT_KEY,
+    data: { S: JSON.stringify(record) },
+    expires: { N: String(Math.floor(Date.now() / 1000) + 3600) },
+  };
+  account.aws(
+    ...["dynamodb", "put-item", "--table-name", FUNCTION],
+    ...["--item", JSON.stringify(item)],
+  );
+}
+
+const envFile = (folder) => join(folder, "home", "zae-tunnel-github-app.env");
+
+const secretOf = (account, name = PARAMETER) =>
+  account.aws("ssm", "get-parameter", "--name", name, "--with-decryption")
+    .Parameter;
+
+test("a new App is registered at the issuer: its secret goes into the parameter and its key into the stack's KMS key, and no credential is typed, downloaded or shown", async (t) => {
+  const account = await anAccount(t);
+  const hub = await aGitHub(t);
+  const { key } = await deployed(t, account, hub);
+  const run = await runWizard(t, account, "setup", newAnswers(), {
+    env: hub.env,
+  });
+
+  assert.equal(run.status, 0, run.said);
+  assert.equal(run.unused, 0, run.said);
+  assert.equal(hub.browserError, undefined);
+  assert.equal(printedKeyArn(run.said), key);
+  const summary = run.said.slice(run.said.lastIndexOf("gitHubApp"));
+  for (const [name, value] of [
+    ["appId", APP_ID],
+    ["clientId", CLIENT_ID],
+    ["installationId", INSTALLATION],
+    ["clientSecretParameter", PARAMETER],
+  ])
+    assert.match(summary, new RegExp(`${name}: "${value}"`), name);
+  assert.equal(secretOf(account).Type, "SecureString");
+  assert.equal(secretOf(account).Value, CLIENT_SECRET);
+  assert.ok(signsAs(account, key, hub.pem), "KMS does not sign as the App");
+  // The one manifest, with the issuer's own callback and return.
+  assert.equal(hub.manifests.length, 1);
+  const [{ manifest }] = hub.manifests;
+  assert.deepEqual(manifest.callback_urls, [`${ISSUER}/github/callback`]);
+  assert.equal(manifest.redirect_url, `${ISSUER}/setup/github/callback`);
+  // The link the wizard opened is the issuer's, and holds none of the credentials.
+  assert.match(hub.opened[0], new RegExp(`^${ISSUER}/setup/github\\?link=`));
+  assertNoCredentials(run, hub, account);
+});
+
+test("rotate-key, for an App registered at the issuer, asks for the new key alone and says nothing of a registration", async (t) => {
+  const account = await anAccount(t);
+  const folder = aFolder(t);
+  const hub = await aGitHub(t);
+  await deployed(t, account, hub);
+  const setup = await runWizard(t, account, "setup", newAnswers(), {
+    folder,
+    env: hub.env,
+  });
+  assert.equal(setup.status, 0, setup.said);
+  const old = printedKeyArn(setup.said);
+
+  const pem = aGitHubKey();
+  const switched = await runWizard(
+    t,
+    account,
+    "rotate-key",
+    ["", "y", "n", downloaded(folder, pem), "y", "n"],
+    { folder, env: hub.env },
+  );
+
+  assert.equal(switched.status, 1, switched.said);
+  assert.equal(switched.unused, 0, switched.said);
+  assert.doesNotMatch(switched.said, /registration/);
+  const fresh = printedKeyArn(switched.said);
+  assert.notEqual(fresh, old);
+  assert.ok(signsAs(account, fresh, pem));
+});
+
+test("an App the issuer refuses is reported, with nothing written, and another is registered only when asked for", async (t) => {
+  const account = await anAccount(t);
+  const folder = aFolder(t);
+  const options = {
+    app: { owner: { login: "someone-else", type: "Organization" } },
+  };
+  const hub = await aGitHub(t, options);
+  await deployed(t, account, hub);
+  const first = await runWizard(t, account, "setup", newAnswers(), {
+    folder,
+    env: hub.env,
+  });
+  assert.equal(first.status, 2, first.said);
+  assert.match(first.said, /belongs to "someone-else"/);
+  assert.deepEqual(account.aws("ssm", "describe-parameters").Parameters, []);
+  assert.doesNotMatch(first.said, /wrote APP_ID/);
+
+  // Run again, and no answer to the question: nothing is registered.
+  const silent = await runWizard(t, account, "setup", ["", "y", "n"], {
+    folder,
+    env: hub.env,
+  });
+  assert.equal(silent.status, 2, silent.said);
+  assert.match(silent.said, /Is there an App from that run to go on with\?/);
+  assert.equal(hub.manifests.length, 1);
+
+  // None to go on with, so it is deleted at GitHub and registered again.
+  options.app = undefined;
+  const again = await runWizard(
+    t,
+    account,
+    "setup",
+    ["", "y", "n", "n", "", PAGE, "n"],
+    { folder, env: hub.env },
+  );
+  assert.equal(again.status, 0, again.said);
+  assert.equal(again.unused, 0, again.said);
+  assert.equal(hub.manifests.length, 2);
+});
+
+test("after a registration GitHub's answer to which was lost, the App that was made is set up as one that exists, into the stack's key", async (t) => {
+  const account = await anAccount(t);
+  const folder = aFolder(t);
+  const hub = await aGitHub(t, { exchangeFails: true });
+  const { key } = await deployed(t, account, hub);
+  const first = await runWizard(t, account, "setup", newAnswers(), {
+    folder,
+    env: hub.env,
+  });
+  assert.equal(first.status, 2, first.said);
+  assert.match(first.said, /did not hand over the App|GitHub answered 404/);
+
+  const pem = aGitHubKey();
+  const second = await runWizard(
+    t,
+    account,
+    "setup",
+    [
+      "",
+      "y",
+      "n", // not known to be registered, so the issuer's record is read
+      "y", // there is an App to go on with
+      APP_ID,
+      CLIENT_ID,
+      SECRET,
+      downloaded(folder, pem),
+      INSTALLATION,
+      PAGE,
+      "n",
+    ],
+    { folder, env: hub.env },
+  );
+  assert.equal(second.status, 0, second.said);
+  assert.equal(second.unused, 0, second.said);
+  assert.match(second.said, /Is there an App from that run to go on with\?/);
+  assert.equal(hub.manifests.length, 1);
+  assert.equal(printedKeyArn(second.said), key);
+  assert.ok(signsAs(account, key, pem));
+  assert.equal(secretOf(account).Value, SECRET);
+});
+
+test("where one credential did not reach AWS, the next run asks for that one alone, and writes over nothing", async (t) => {
+  const account = await anAccount(t);
+  const folder = aFolder(t);
+  const hub = await aGitHub(t, {
+    // Another App's secret lands in the parameter while the operator is at GitHub.
+    beforeReturn: () =>
+      account.aws(
+        ...["ssm", "put-parameter", "--name", PARAMETER],
+        ...["--type", "SecureString", "--value", "another-app-s-secret"],
+      ),
+  });
+  const { key } = await deployed(t, account, hub);
+  const first = await runWizard(t, account, "setup", newAnswers(), {
+    folder,
+    env: hub.env,
+  });
+  assert.equal(first.status, 1, first.said);
+  assert.match(first.said, /did not record/);
+  assert.equal(secretOf(account).Value, "another-app-s-secret");
+  assert.ok(
+    signsAs(account, key, hub.pem),
+    "the key was imported all the same",
+  );
+
+  // The operator deletes it, and gives the App's new secret: nothing is asked of the key.
+  account.aws("ssm", "delete-parameter", "--name", PARAMETER);
+  const second = await runWizard(
+    t,
+    account,
+    "setup",
+    ["", "y", SECRET, PAGE, "n"],
+    { folder, env: hub.env },
+  );
+  assert.equal(second.status, 0, second.said);
+  assert.equal(second.unused, 0, second.said);
+  assert.equal(secretOf(account).Value, SECRET);
+  assert.doesNotMatch(second.said, /downloaded \.pem/);
+  assert.equal(hub.manifests.length, 1);
+});
+
+test("where the key did not reach KMS, the run asks for a new one alone, into the stack's key, and finds the installation with it", async (t) => {
+  const account = await anAccount(t);
+  const folder = aFolder(t);
+  // GitHub hands over a key that KMS cannot take, so its import fails.
+  const hub = await aGitHub(t, { app: { pem: aGitHubKey(3072) } });
+  const { key } = await deployed(t, account, hub);
+  const pem = aGitHubKey();
+  hub.keys.push(pem);
+  const run = await runWizard(
+    t,
+    account,
+    "setup",
+    [
+      ...newAnswers().slice(0, 7),
+      downloaded(folder, pem),
+      "", // the page's status, before the App is installed with its new key
+      "", // and after, on a page the run opens
+      PAGE,
+      "n",
+    ],
+    { folder, env: hub.env },
+  );
+
+  assert.equal(run.status, 0, run.said);
+  assert.equal(run.unused, 0, run.said);
+  assert.match(run.said, /did not reach KMS/);
+  assert.doesNotMatch(run.said, /Paste the client secret/);
+  assert.equal(secretOf(account).Value, CLIENT_SECRET);
+  assert.ok(signsAs(account, key, pem));
+  assert.match(run.said, new RegExp(`installationId: "${INSTALLATION}"`));
+  assert.equal(hub.manifests.length, 1);
+});
+
+test("an App not installed yet is installed at a later run, on a page the run opens, with no other App", async (t) => {
+  const account = await anAccount(t);
+  const folder = aFolder(t);
+  const options = { notInstalled: true };
+  const hub = await aGitHub(t, options);
+  await deployed(t, account, hub);
+  const first = await runWizard(
+    t,
+    account,
+    "setup",
+    [...newAnswers().slice(0, 7), ""],
+    { folder, env: hub.env },
+  );
+  assert.equal(first.status, 2, first.said);
+  assert.match(first.said, /No installation yet/);
+
+  options.notInstalled = false;
+  const second = await runWizard(
+    t,
+    account,
+    "setup",
+    ["", "y", "", PAGE, "n"],
+    {
+      folder,
+      env: hub.env,
+    },
+  );
+  assert.equal(second.status, 0, second.said);
+  assert.equal(second.unused, 0, second.said);
+  assert.match(second.said, new RegExp(`installationId: "${INSTALLATION}"`));
+  assert.equal(hub.manifests.length, 1);
+});
+
+test("while the issuer is still storing the App's credentials, the run takes nothing of the record and says so, waiting or run again", async (t) => {
+  const account = await anAccount(t);
+  const folder = aFolder(t);
+  const options = { abandon: true };
+  const hub = await aGitHub(t, options);
+  const { key } = await deployed(t, account, hub);
+  options.onForm = () =>
+    writeRecord(account, {
+      status: "incomplete",
+      key,
+      appId: APP_ID,
+      clientId: CLIENT_ID,
+      slug: SLUG,
+      secretStored: false,
+      keyImported: false,
+      writingUntil: Math.floor(Date.now() / 1000) + 600,
+    });
+
+  const first = await runWizard(
+    t,
+    account,
+    "setup",
+    [...newAnswers().slice(0, 7), ""],
+    { folder, env: hub.env },
+  );
+  assert.equal(first.status, 2, first.said);
+  assert.equal(first.unused, 0, first.said);
+  assert.match(first.said, /still storing/);
+  assert.doesNotMatch(first.said, /wrote APP_ID/);
+
+  const second = await runWizard(t, account, "setup", ["", "y", "n"], {
+    folder,
+    env: hub.env,
+  });
+  assert.equal(second.status, 2, second.said);
+  assert.equal(second.unused, 0, second.said);
+  assert.match(second.said, /still storing/);
+  assert.doesNotMatch(second.said, /wrote APP_ID/);
+});
+
+test("where GitHub's answer never comes, the run says how to start again", async (t) => {
+  const account = await anAccount(t);
+  const hub = await aGitHub(t, { abandon: true });
+  await deployed(t, account, hub);
+  const run = await runWizard(
+    t,
+    account,
+    "setup",
+    [...newAnswers().slice(0, 7), ""],
+    { env: hub.env },
+  );
+
+  assert.equal(run.status, 2, run.said);
+  assert.match(run.said, /has not reached the issuer yet/);
+  assert.match(run.said, /If the page cannot go on/);
+});
+
+test("a function name that does not answer is not kept, and is asked for again", async (t) => {
+  const account = await anAccount(t);
+  const folder = aFolder(t);
+  const hub = await aGitHub(t);
+  await deployed(t, account, hub);
+  const run = await runWizard(
+    t,
+    account,
+    "setup",
+    ["", "y", ISSUER, ORGANIZATION, "n", "zae-tunel-github-issuer"],
+    { folder, env: hub.env },
+  );
+
+  assert.equal(run.status, 2, run.said);
+  assert.equal(run.unused, 0, run.said);
+  assert.doesNotMatch(readFileSync(envFile(folder), "utf8"), /ISSUER_FUNCTION/);
+});
+
+test("a key the issuer could not check is not said to be done, and the installation checks it", async (t) => {
+  const account = await anAccount(t);
+  const folder = aFolder(t);
+  const options = { notInstalled: true };
+  const hub = await aGitHub(t, options);
+  await deployed(t, account, hub);
+  const first = await runWizard(
+    t,
+    account,
+    "setup",
+    [...newAnswers().slice(0, 7), ""],
+    { folder, env: hub.env },
+  );
+  assert.equal(first.status, 2, first.said);
+  // As the issuer leaves it where KMS took the key and then did not sign with it
+  // (crates/zae-tunnel-issuer/tests/setup.rs).
+  writeRecord(account, {
+    ...registrationRecord(account),
+    status: "incomplete",
+    keyImported: false,
+  });
+  rmSync(envFile(folder));
+
+  options.notInstalled = false;
+  const second = await runWizard(
+    t,
+    account,
+    "setup",
+    ["", "y", ISSUER, ORGANIZATION, "n", "", "", PAGE, "n"],
+    { folder, env: hub.env },
+  );
+  assert.equal(second.status, 0, second.said);
+  assert.equal(second.unused, 0, second.said);
+  assert.match(second.said, /could not check that KMS signs/);
+  assert.doesNotMatch(second.said, /holds the App's key/);
+  assert.match(second.said, new RegExp(`installationId: "${INSTALLATION}"`));
+  assert.equal(registrationRecord(account).keyImported, true);
+  assert.doesNotMatch(
+    readFileSync(envFile(folder), "utf8"),
+    /KEY_UNCHECKED='?yes/,
+  );
+});
+
+test("an issuer that is not set up to register is said to be, and nothing is made", async (t) => {
+  const account = await anAccount(t);
+  const hub = await aGitHub(t);
+  lambda(t, account, { ZAE_TUNNEL_ISSUER: ISSUER });
+  const run = await runWizard(
+    t,
+    account,
+    "setup",
+    ["", "y", ISSUER, ORGANIZATION, "n", ""],
+    { env: hub.env },
+  );
+
+  assert.equal(run.status, 1, run.said);
+  assert.match(run.said, /setupOrganization=example-org/);
+  assert.deepEqual(account.aws("kms", "list-keys").Keys, []);
+  assert.deepEqual(hub.opened, []);
+});
 
 test("setup imports the App's key, in GitHub's PKCS#1 form, into a key of origin EXTERNAL that signs as RS256, and deletes the file", async (t) => {
   const account = await anAccount(t);
@@ -541,7 +1307,7 @@ test("setup names the client documents for the issuer to list and the page's ori
   }
 });
 
-test("setup opens GitHub's form for a new App of the organisation, with the issuer's callback, no webhook and one permission, Members read", async (t) => {
+test("for an App that exists, setup says what its settings must be and opens the organisation's Apps", async (t) => {
   const account = await anAccount(t);
   const folder = aFolder(t);
   const path = downloaded(folder, aGitHubKey());
@@ -555,34 +1321,16 @@ test("setup opens GitHub's form for a new App of the organisation, with the issu
   );
 
   assert.equal(status, 0, said);
-  const opened = calls
-    .filter(([program]) => program === "wslview")
-    .map(([, url]) => new URL(url));
-  const form = opened.find((url) => url.pathname.endsWith("/apps/new"));
-  assert.ok(form, opened.join("\n"));
-  assert.equal(form.origin, "https://github.com");
-  assert.equal(
-    form.pathname,
-    `/organizations/${ORGANIZATION}/settings/apps/new`,
-  );
-  // GitHub's "Registering a GitHub App using URL parameters": a permission is a
-  // parameter of its own name, so these are the only one.
-  assert.deepEqual([...new Set(form.searchParams.keys())].sort(), [
-    "callback_urls[]",
-    "members",
-    "name",
-    "public",
-    "url",
-    "webhook_active",
-  ]);
-  assert.deepEqual(form.searchParams.getAll("callback_urls[]"), [
-    `${ISSUER}/github/callback`,
-  ]);
-  assert.equal(form.searchParams.get("members"), "read");
-  assert.equal(form.searchParams.get("webhook_active"), "false");
-  assert.equal(form.searchParams.get("public"), "false");
-  // The form is checked by eye, since GitHub's page may differ from its parameters.
+  assert.ok(said.includes(`Callback URL: ${ISSUER}/github/callback`), said);
   assert.match(said, /Members: Read-only/);
+  assert.ok(
+    calls.some(
+      ([program, url]) =>
+        program === "wslview" &&
+        url ===
+          `https://github.com/organizations/${ORGANIZATION}/settings/apps`,
+    ),
+  );
 });
 
 test("run again after a step failed, setup goes on from that step and repeats nothing that was done", async (t) => {
@@ -611,15 +1359,15 @@ test("run again after a step failed, setup goes on from that step and repeats no
     account.aws("ssm", "get-parameter", "--name", PARAMETER).Parameter.Version;
   assert.equal(version(), 1);
 
-  // Again, with the App's key: start, the account, the key's file, the page, and no
-  // broker yet.
+  // Again, with the App's key: start, the account, the key's file, the installation,
+  // the page, and no broker yet.
   const pem = aGitHubKey();
   const path = downloaded(folder, pem);
   const second = await runWizard(
     t,
     account,
     "setup",
-    ["", "y", path, PAGE, "n"],
+    ["", "y", path, INSTALLATION, PAGE, "n"],
     { folder },
   );
 
@@ -628,7 +1376,7 @@ test("run again after a step failed, setup goes on from that step and repeats no
   for (const asked of [
     "The issuer's address:",
     "The App ID:",
-    "The installation's id:",
+    "Is a GitHub App for this issuer registered already?",
     "Paste the client secret:",
   ])
     assert.ok(!second.said.includes(asked), asked);

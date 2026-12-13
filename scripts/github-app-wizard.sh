@@ -200,8 +200,9 @@ finish() {
 
 # The operator's steps for a deployment that admits people by GitHub team, once its
 # issuer's first deploy has given the issuer's address (spec #360, decisions 30, 31, 36
-# and 37). `help` below is what the operator reads; scripts/github-app-wizard.test.mjs
-# runs both stages against AWS's emulator.
+# and 37; ADR 0014). `help` below is what the operator reads;
+# scripts/github-app-wizard.test.mjs runs both stages against AWS's emulator, with a
+# stand-in for GitHub, and registers a new App at the production issuer on loopback.
 
 # help: what the operator does, and what the wizard does for them.
 help() {
@@ -211,15 +212,18 @@ usage: scripts/github-app-wizard.sh setup | rotate-key | --help
 The steps of a deployment whose people sign in at GitHub that only its operator can
 take, between the issuer's first deploy and the deploy that gives the issuer its App.
 
-  setup       Registers the GitHub App with the issuer's callback and one permission,
-              Members read; installs it on the organisation; puts its client secret,
-              typed here and shown nowhere, into a SecureString parameter; and imports
-              the App's private key, downloaded from GitHub, into a KMS key that only
-              signs, then deletes the downloaded file. It ends by printing what the
-              issuer's stack is given (the Issuer's setting gitHubApp: the App's id, its
-              client id, the installation's id, the key's ARN and the parameter's name),
-              the client documents for the issuer to list, and the page's origin to set
-              at the issuer and at each broker. End users register nothing.
+  setup       Sets up the GitHub App. A new one is registered at the issuer, which its
+              first deploy lets register it (the Issuer's setting gitHubAppSetup): you
+              approve the App at GitHub and install it, and the issuer puts its client
+              secret into a SecureString parameter and its private key into a KMS key
+              that only signs, so nothing is copied, typed or downloaded. For an App that
+              exists already, it asks for the App's ids, the client secret, typed here and
+              shown nowhere, and the private key downloaded from GitHub, which it imports
+              into a KMS key, then deletes. It ends by printing what the issuer's stack is
+              given (the Issuer's setting gitHubApp: the App's id, its client id, the
+              installation's id, the key's ARN and the parameter's name), the client
+              documents for the issuer to list, and the page's origin to set at the issuer
+              and at each broker. End users register nothing.
   rotate-key  Imports a new private key of the App into a new KMS key, has you deploy
               the issuer with it and check a sign-in, and retires the old key after the
               overlap you choose. Nothing about rotation without downtime has been
@@ -233,11 +237,12 @@ the broker.
 Run it on a terminal, once the issuer is deployed and its stack's output IssuerUrl is
 known, with the AWS CLI's credentials for the issuer's account and region (AWS_PROFILE,
 AWS_REGION) that may make a KMS key, import key material into it and sign with it, and
-put a parameter. It needs bash, the AWS CLI v2, OpenSSL 3 and jq, and opens GitHub's
-pages in your browser.
+put a parameter; for a new App, that may read the issuer's function's configuration and
+read and write its table. It needs bash, the AWS CLI v2, OpenSSL 3 and jq, and opens
+GitHub's and the issuer's pages in your browser.
 
-No value it keeps is a secret: the ids, the issuer's address, the key's ARN, the
-parameter's name and the broker's team go into ./zae-tunnel-github-app.env, or the file that
+No value it keeps is a secret: the ids, the App's name in GitHub's addresses, the issuer's
+address and function, the key's ARN, the parameter's name and the broker's team go into ./zae-tunnel-github-app.env, or the file that
 ZAE_TUNNEL_GITHUB_APP_FILE names. Stop it at any time and run it again: it reads what is
 done from that file and from AWS, and goes on from the first step that is not.
 
@@ -250,6 +255,10 @@ run_wizard() {
 # The command line's client document, which every issuer of ours lists (decision 56).
 COMMAND_LINE_DOCUMENT="https://zeroae.github.io/zae-tunnel/oauth/cli.json"
 DEFAULT_PARAMETER="/zae-tunnel/github-app-client-secret"
+# The issuer's Lambda and table, as the construct names them for the example's id, github.
+DEFAULT_ISSUER_FUNCTION="zae-tunnel-github-issuer"
+# Whether this run has opened the registration's page.
+SETUP_PAGE_OPEN=0
 # The values that are no secret, kept for the next run: what is done is read from it and
 # from AWS, and skipped.
 ENV_FILE="${ZAE_TUNNEL_GITHUB_APP_FILE:-zae-tunnel-github-app.env}"
@@ -411,6 +420,221 @@ take_app_key() {
   esac
 }
 
+# ── the App ───────────────────────────────────────────────────────────────
+
+# app_settings: the App's page at GitHub.
+app_settings() {
+  printf 'https://github.com/organizations/%s/settings/apps/%s' "$ORGANIZATION" "$APP_SLUG"
+}
+
+# existing_app: an App a person registered before, checked by them and named by its ids.
+existing_app() {
+  say "The App must be as the issuer needs it. On its settings page, check:"
+  open_url "https://github.com/organizations/$ORGANIZATION/settings/apps"
+  step "Callback URL: $CALLBACK, and nothing else."
+  step "Webhook: Active is off."
+  step "Permissions: Organization permissions → Members: Read-only, and no other permission."
+  step "Where can this GitHub App be installed? Only on this account."
+  step "The App's page shows its App ID and its Client ID. Neither is a secret."
+  ask_id APP_ID "The App ID:" '^[1-9][0-9]*$'
+  ask_id APP_CLIENT_ID "The Client ID:" '^[A-Za-z0-9._-]+$'
+}
+
+# ── a new App, registered at the issuer ───────────────────────────────────
+
+# The issuer registers a new App for the deploy before its App, with gitHubAppSetup (#418,
+# ADR 0014). The wizard writes a one-time link into the issuer's table, opens it, and reads
+# what became of it there, so no credential of the App passes this machine.
+
+base64url() { openssl base64 -A | tr '+/' '-_' | tr -d '='; }
+
+# digest KEY: as the issuer's table names a record by KEY
+# (crates/zae-tunnel-issuer/src/store.rs).
+digest() { printf '%s' "$1" | openssl dgst -sha256 -binary | base64url; }
+
+# read_setup: the table, the App's key and its secret's parameter of the issuer's
+# registration, from its function's configuration. It fails where the issuer registers none.
+read_setup() {
+  local variables address organization
+  if ! variables=$(aws lambda get-function-configuration --function-name "$ISSUER_FUNCTION" \
+    --query Environment.Variables --output json); then
+    warn "AWS did not give the configuration of the function $ISSUER_FUNCTION."
+    exit 2
+  fi
+  SETUP_TABLE=$(printf '%s' "$variables" | jq -r '.ZAE_TUNNEL_ISSUER_TABLE // empty')
+  SETUP_KEY=$(printf '%s' "$variables" | jq -r '.ZAE_TUNNEL_ISSUER_SETUP_KEY // empty')
+  SETUP_PARAMETER=$(printf '%s' "$variables" | jq -r '.ZAE_TUNNEL_ISSUER_SETUP_SECRET_PARAMETER // empty')
+  [[ -n "$SETUP_KEY" ]] || return 1
+  address=$(printf '%s' "$variables" | jq -r '.ZAE_TUNNEL_ISSUER // empty')
+  organization=$(printf '%s' "$variables" | jq -r '.ZAE_TUNNEL_ISSUER_SETUP_ORGANIZATION // empty')
+  if [[ "$address" != "$ISSUER_URL" || "${organization,,}" != "${ORGANIZATION,,}" ]]; then
+    warn "The function $ISSUER_FUNCTION serves $address for the organisation $organization,"
+    say "not $ISSUER_URL for $ORGANIZATION."
+    exit 2
+  fi
+}
+
+# setup_result: what the issuer recorded of the registration into this key, as JSON, or
+# nothing. A record of another key is of an issuer set up before. While the issuer may still
+# be writing the App's credentials, its status is "writing", and nothing is taken of it.
+setup_result() {
+  local item
+  item=$(aws dynamodb get-item --table-name "$SETUP_TABLE" --consistent-read \
+    --key "{\"pk\":{\"S\":\"setup-result#$(digest app)\"}}" --output json) || return 2
+  printf '%s' "$item" | jq -r --arg key "$SETUP_KEY" --argjson now "$(date +%s)" \
+    '(.Item // empty) | select((.expires.N | tonumber) > $now) | .data.S | fromjson
+      | select(.key == $key)
+      | if (.writingUntil // 0) > $now then .status = "writing" else . end | tojson'
+}
+
+# result_field FILTER: a part of RESULT, or nothing.
+result_field() { printf '%s' "$RESULT" | jq -r "($1) // empty"; }
+
+# open_setup_page AGAIN: writes a link that opens once, within the hour, and opens it.
+# AGAIN, true or false, lets it offer a registration though an App may exist from before.
+open_setup_page() {
+  local token item
+  token=$(openssl rand -hex 32)
+  item=$(jq -nc --arg pk "setup-link#$(digest "$token")" --argjson again "$1" \
+    --arg ends "$(($(date +%s) + 3600))" \
+    '{pk: {S: $pk}, data: {S: ({again: $again} | tojson)}, expires: {N: $ends}}')
+  aws dynamodb put-item --table-name "$SETUP_TABLE" --item "$item"
+  open_url "$ISSUER_URL/setup/github?link=$token"
+}
+
+# register_app: a new App, registered at the issuer, which puts its two credentials into
+# AWS. What AWS refuses is found before the operator goes to GitHub, which gives each once.
+register_app() {
+  local again=false status state
+  if ! known ISSUER_FUNCTION; then
+    ask ISSUER_FUNCTION "The issuer's function [Enter for $DEFAULT_ISSUER_FUNCTION]:"
+    ISSUER_FUNCTION="${ISSUER_FUNCTION:-$DEFAULT_ISSUER_FUNCTION}"
+  fi
+  if ! read_setup; then
+    warn "The issuer does not register an App: its function has no registration's settings."
+    say "Deploy it with gitHubAppSetup first, as with -c setupOrganization=$ORGANIZATION,"
+    say "or, for an App that exists, run this again and answer y. Nothing was changed."
+    exit 1
+  fi
+  # Kept once it has answered, so that a name mistyped is asked for again.
+  write_env ISSUER_FUNCTION "$ISSUER_FUNCTION"
+  write_env APP_KEY_ARN "$SETUP_KEY"
+  write_env CLIENT_SECRET_PARAMETER "$SETUP_PARAMETER"
+
+  RESULT=$(setup_result) || exit 2
+  status=$(result_field .status)
+  case "$status" in
+    registered | incomplete)
+      say "The issuer has registered an App already."
+      take_result
+      return
+      ;;
+    writing)
+      warn "The issuer is still storing the App's credentials. Run setup again in a minute."
+      exit 2
+      ;;
+    opened | lost | refused)
+      warn "A registration began before, and GitHub may have made its App."
+      say "$(result_field .problem)"
+      note "Look for it at https://github.com/organizations/$ORGANIZATION/settings/apps"
+      say "Answer y to go on with that App, or n to register another, once none is there."
+      if yes_or_no "Is there an App from that run to go on with?"; then
+        existing_app
+        return
+      fi
+      again=true
+      ;;
+  esac
+
+  if parameter_exists "$CLIENT_SECRET_PARAMETER"; then
+    warn "The parameter $CLIENT_SECRET_PARAMETER is there already: a new App's secret is never"
+    say "written over it. Delete it once nothing uses it, or deploy the issuer with another"
+    say "gitHubAppSetup.clientSecretParameter."
+    exit 1
+  fi
+  state=$(key_state "$APP_KEY_ARN")
+  if [[ "$state" != PendingImport ]]; then
+    warn "The KMS key $APP_KEY_ARN is $state: a new App's key cannot go into it."
+    exit 1
+  fi
+  say "The issuer registers the App. You approve it at GitHub, and nothing else passes here."
+  open_setup_page "$again"
+  SETUP_PAGE_OPEN=1
+  step "On the page: Continue to GitHub, then Create GitHub App, then Install the App."
+  while :; do
+    printf '  %sPress Enter once the page says the App is registered%s ' "$DIM" "$RESET"
+    read -r _ || exit 2
+    RESULT=$(setup_result) || exit 2
+    case "$(result_field .status)" in
+      registered | incomplete) break ;;
+      lost | refused)
+        warn "$(result_field .problem)"
+        say "Nothing was written to AWS. Run setup again: it asks before another App is registered."
+        exit 2
+        ;;
+      writing)
+        warn "The issuer is still storing the App's credentials."
+        continue
+        ;;
+    esac
+    warn "GitHub's answer has not reached the issuer yet."
+    say "If the page cannot go on, or its link no longer works, stop with Ctrl-C and run"
+    say "setup again."
+  done
+  take_result
+}
+
+# take_result: the App's ids, and what of its credentials did not reach AWS, from RESULT.
+take_result() {
+  local installation
+  write_env APP_ID "$(result_field .appId)"
+  write_env APP_CLIENT_ID "$(result_field .clientId)"
+  write_env APP_SLUG "$(result_field .slug)"
+  if [[ "$(result_field '.secretStored | tostring')" != true ]]; then
+    write_env SECRET_MISSING yes
+  fi
+  if [[ "$(result_field '.keyImported | tostring')" != true ]]; then
+    write_env KEY_UNCHECKED yes
+  fi
+  installation=$(result_field .installationId)
+  [[ -z "$installation" ]] || write_env INSTALLATION_ID "$installation"
+}
+
+# install_app: the operator installs the App on the issuer's page, and the issuer, which
+# signs as the App, records which installation it is.
+install_app() {
+  local id
+  if ! known ISSUER_FUNCTION || ! read_setup; then
+    ask_installation
+    return
+  fi
+  while :; do
+    RESULT=$(setup_result) || exit 2
+    id=$(result_field .installationId)
+    [[ -z "$id" ]] || break
+    if [[ "$SETUP_PAGE_OPEN" != 1 ]]; then open_setup_page false; fi
+    SETUP_PAGE_OPEN=0
+    step "On the page: Install the App, choose $ORGANIZATION, then \"I have installed it\"."
+    printf '  %sPress Enter once the page says the App is installed%s ' "$DIM" "$RESET"
+    read -r _ || exit 2
+    RESULT=$(setup_result) || exit 2
+    id=$(result_field .installationId)
+    [[ -z "$id" ]] || break
+    warn "No installation yet, by the issuer's record."
+  done
+  write_env INSTALLATION_ID "$id"
+  # The issuer asked GitHub as the App, so GitHub took what the key signed.
+  if known KEY_UNCHECKED; then write_env KEY_UNCHECKED ""; fi
+}
+
+ask_installation() {
+  step "On the App's page: Install App, then Install beside $ORGANIZATION."
+  step "The App asks for no repository, so give it the fewest repositories GitHub allows."
+  step "GitHub then shows the installation at an address that ends in"
+  note "    /organizations/$ORGANIZATION/settings/installations/<its id>"
+  ask_id INSTALLATION_ID "The installation's id:" '^[1-9][0-9]*$'
+}
+
 # ── setup ─────────────────────────────────────────────────────────────────
 
 setup() {
@@ -437,32 +661,17 @@ else
 fi
 CALLBACK="$ISSUER_URL/github/callback"
 
-stage "GitHub: register the App"
+stage "GitHub: the App"
 if known APP_ID && known APP_CLIENT_ID; then
   say "Done already: the App $APP_ID, client id $APP_CLIENT_ID."
 else
-  say "The App signs people in at GitHub, and asks GitHub who is on a team. GitHub's form"
-  say "opens filled in (GitHub's \"Registering a GitHub App using URL parameters\"):"
-  open_url "$(new_app_form)"
-  step "GitHub App name: zae-tunnel-$ORGANIZATION. Change it if GitHub says it is taken."
-  step "Callback URL: $CALLBACK, and nothing else."
-  step "Webhook: Active is off."
-  step "Permissions: Organization permissions → Members: Read-only, and no other permission."
-  step "Where can this GitHub App be installed? Only on this account. Then Create GitHub App."
-  step "The App's page shows its App ID and its Client ID. Neither is a secret."
-  ask_id APP_ID "The App ID:" '^[1-9][0-9]*$'
-  ask_id APP_CLIENT_ID "The Client ID:" '^[A-Za-z0-9._-]+$'
-fi
-
-stage "GitHub: install the App on $ORGANIZATION"
-if known INSTALLATION_ID; then
-  say "Done already: the installation $INSTALLATION_ID."
-else
-  step "On the App's page: Install App, then Install beside $ORGANIZATION."
-  step "The App asks for no repository, so give it the fewest repositories GitHub allows."
-  step "GitHub then shows the installation at an address that ends in"
-  note "    /organizations/$ORGANIZATION/settings/installations/<its id>"
-  ask_id INSTALLATION_ID "The installation's id:" '^[1-9][0-9]*$'
+  say "The App signs people in at GitHub, and asks GitHub who is on a team. With none yet,"
+  say "the issuer registers it, and you approve it at GitHub."
+  if yes_or_no "Is a GitHub App for this issuer registered already?"; then
+    existing_app
+  else
+    register_app
+  fi
 fi
 
 stage "GitHub: the App's client secret, into a parameter"
@@ -480,8 +689,19 @@ known CLIENT_SECRET_PARAMETER || {
   write_env CLIENT_SECRET_PARAMETER "$CLIENT_SECRET_PARAMETER"
 }
 if parameter_exists "$CLIENT_SECRET_PARAMETER"; then
+  if known SECRET_MISSING; then
+    warn "The parameter $CLIENT_SECRET_PARAMETER holds a secret that the issuer did not record"
+    say "as this App's, and the wizard writes over no parameter. Delete it, once nothing"
+    say "uses it, and run setup again."
+    exit 1
+  fi
   say "Done already: the parameter $CLIENT_SECRET_PARAMETER holds the secret."
 else
+  if known APP_SLUG; then
+    warn "The client secret GitHub made at registration is not stored, and GitHub gives it"
+    say "once: generate another, and delete the first on the App's page, which nothing holds."
+    note "  $(app_settings)"
+  fi
   step "On the App's page: General → Client secrets → Generate a new client secret."
   step "GitHub shows it once. Copy it, and paste it here: it is not shown as you paste it,"
   step "and goes from here to the parameter alone, in no file and on no command line."
@@ -497,12 +717,34 @@ else
       --value file:///dev/stdin >/dev/null
   APP_CLIENT_SECRET=""
   printf '  %s✓ wrote%s the secret → the parameter %s\n' "$GREEN" "$RESET" "$CLIENT_SECRET_PARAMETER"
+  if known SECRET_MISSING; then write_env SECRET_MISSING ""; fi
   note "If the App lists an older client secret, delete it on the same page."
 fi
 
 stage "GitHub: the App's private key, into KMS"
 known APP_KEY_ARN || make_app_key APP_KEY_ARN
-take_app_key APP_KEY_ARN
+if known APP_SLUG && known KEY_UNCHECKED && [[ "$(key_state "$APP_KEY_ARN")" == Enabled ]]; then
+  warn "The issuer put the App's key into KMS and could not check that KMS signs as the App."
+  say "Installing the App, next, checks it: GitHub answers only to the App's key."
+else
+  if known APP_SLUG && [[ "$(key_state "$APP_KEY_ARN")" == PendingImport ]]; then
+    warn "The key GitHub made at registration did not reach KMS, and GitHub gives it once:"
+    say "generate another, then delete the first on the App's page, which nothing holds."
+    note "  $(app_settings)"
+  fi
+  take_app_key APP_KEY_ARN
+  # Imported here, where the signature was checked.
+  if known KEY_UNCHECKED; then write_env KEY_UNCHECKED ""; fi
+fi
+
+stage "GitHub: install the App on $ORGANIZATION"
+if known INSTALLATION_ID; then
+  say "Done already: the installation $INSTALLATION_ID."
+elif known APP_SLUG; then
+  install_app
+else
+  ask_installation
+fi
 
 stage "The clients the issuer takes"
 if known PAGE_DOCUMENT; then
@@ -640,17 +882,6 @@ example_context() {
     say "with this context and -c organization=$ORGANIZATION -c team=<the team it admits>."
     say "Once a broker is deployed, run this again and say so, for the context that keeps it."
   fi
-}
-
-# new_app_form: GitHub's form for a new App of the organisation, filled in. A permission is
-# a parameter of its own name, as GitHub's REST API names it ("members"), and the operator
-# checks the form, since GitHub's documentation of these parameters shows no "members".
-new_app_form() {
-  jq -rn --arg org "$ORGANIZATION" --arg name "zae-tunnel-$ORGANIZATION" \
-    --arg url "$ISSUER_URL" --arg callback "$CALLBACK" \
-    '"https://github.com/organizations/\($org | @uri)/settings/apps/new?" + ([
-       "name=\($name | @uri)", "url=\($url | @uri)", "callback_urls[]=\($callback | @uri)",
-       "webhook_active=false", "public=false", "members=read"] | join("&"))'
 }
 
 # ask_id KEY PROMPT PATTERN: asks until the answer has the shape of the value, and keeps it.

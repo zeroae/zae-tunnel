@@ -12,11 +12,11 @@ You need a CDK app of your own with `@zeroae/zae-tunnel-cdk` ([Reference: constr
 
 Nothing of the issuer runs all month. It is a Lambda that runs when it is called, a DynamoDB table billed by request, and KMS keys. An idle deployment with an issuer of its own has three customer managed KMS keys, each at AWS's price for a key, about $1 a month:
 
-| The key                                                 | What makes it                                                    |
-| ------------------------------------------------------- | ---------------------------------------------------------------- |
-| The broker's, which signs its grants                    | The `Broker`                                                     |
-| The issuer's token key, which signs its tokens          | The `Issuer`                                                     |
-| The App's key, which holds the GitHub App's private key | The setup script, in [Make the GitHub App](#make-the-github-app) |
+| The key                                                 | What makes it                                                |
+| ------------------------------------------------------- | ------------------------------------------------------------ |
+| The broker's, which signs its grants                    | The `Broker`                                                 |
+| The issuer's token key, which signs its tokens          | The `Issuer`                                                 |
+| The App's key, which holds the GitHub App's private key | The first deploy, or the setup script for an App that exists |
 
 That is about $3.00 a month at list price in `us-east-1`. The figure is computed from the resources the constructs deploy and AWS's price for a key, and not measured: we have read no bill of such a deployment. Each further broker on the same issuer adds its own key, and nothing for the issuer. While you [replace the App's key](#replacing-the-apps-key), a fourth key bills for as long as the old and the new overlap.
 
@@ -26,18 +26,23 @@ Everything else bills by use, at AWS's prices for each service: the API's calls,
 
 API Gateway reads an issuer's OpenID configuration as it makes a broker's authorizer that names it, so the issuer has to answer before any broker is deployed ([measured](https://github.com/zeroae/zae-tunnel/blob/main/docs/research/2026-12-04-aws-session-behaviour.md#12-api-gateway-reads-an-issuers-openid-configuration-as-it-makes-a-jwt-authorizer-that-names-it)): a deploy of everything at once rolled back. So a deployment comes up in three deploys of one CDK app, each with more given to it:
 
-1. The issuer alone. It serves its metadata and its keys, and signs nobody in.
+1. The issuer alone. It serves its metadata and its keys, and signs nobody in. For a new GitHub App, it also registers it.
 2. The issuer with its GitHub App. Still no broker.
 3. The brokers, each at the issuer's address, and each admitted there.
 
 Each construct keeps its id through the three, so nothing that was made is replaced. Nothing is made for the order itself, so nothing bills while a stage waits for the next. A single deploy of an issuer and a broker with a dependency between them was not tried.
 
-The example is one app for all three, which takes what each deploy adds as context, `-c`. With no context it makes the issuer alone:
+The example is one app for all three, which takes what each deploy adds as context, `-c`. With no `appId` it makes the issuer alone, which registers a new App where it is given the organisation as `setupOrganization`:
 
 ```ts title="examples/cdk/github-issuer.ts"
 const appId = context("appId");
+const setupOrganization = context("setupOrganization");
 const issuer = new Issuer(stack, "github", {
   clientDocuments: ["https://zeroae.github.io/zae-tunnel/oauth/cli.json"],
+  gitHubAppSetup:
+    setupOrganization === undefined
+      ? undefined
+      : { organization: setupOrganization },
   gitHubApp:
     appId === undefined
       ? undefined
@@ -54,10 +59,12 @@ new CfnOutput(stack, "GitHubCallback", { value: issuer.gitHubCallback });
 ```
 
 ```sh
-npx cdk deploy zae-tunnel-home
+npx cdk deploy zae-tunnel-home -c setupOrganization=<login>
 ```
 
-The deploy creates the issuer's HTTP API, its Lambda, its table and the key that signs its tokens ([The issuer](../reference/construct.md#the-issuer)), and prints two addresses:
+Leave `setupOrganization` out for [an App that exists already](#an-app-that-exists-already).
+
+The deploy creates the issuer's HTTP API, its Lambda, its table and the key that signs its tokens ([The issuer](../reference/construct.md#the-issuer)), and, with [`gitHubAppSetup`](../reference/construct.md#githubappsetup), the App's empty KMS key, and prints two addresses:
 
 - `IssuerUrl`, the issuer's URL: AWS's own hostname for the issuer's API. It needs no domain name of yours. It is kept for the deployment's life, and [What depends on the issuer's URL](#what-depends-on-the-issuers-url) says why.
 - `GitHubCallback`, the address the GitHub App is registered with, which is the issuer's URL and `/github/callback`.
@@ -70,26 +77,54 @@ This issuer has no GitHub App yet, and signs nobody in until its operator sets o
 
 ## Make the GitHub App
 
-The issuer signs people in at GitHub as a GitHub App of your organisation, and asks GitHub who is on a team as that App's installation. The App is registered after the first deploy because its callback is the issuer's address. The steps are ones that only you can take, at GitHub and in your AWS account, and a script walks you through them. It is in the repository and in no package: run [`scripts/github-app-wizard.sh`](https://github.com/zeroae/zae-tunnel/blob/main/scripts/github-app-wizard.sh) from a checkout of the repository at your release's tag, on a terminal:
+The issuer signs people in at GitHub as a GitHub App of your organisation, and asks GitHub who is on a team as that App's installation. The App is registered after the first deploy because its callback is the issuer's address. The issuer registers it from [a manifest](https://docs.github.com/en/apps/sharing-github-apps/registering-a-github-app-from-a-manifest): you approve the App at GitHub and install it, and you copy, type and download no credential. A script starts it. It is in the repository and in no package: run [`scripts/github-app-wizard.sh`](https://github.com/zeroae/zae-tunnel/blob/main/scripts/github-app-wizard.sh) from a checkout of the repository at your release's tag, on a terminal:
 
 ```sh
 scripts/github-app-wizard.sh setup
 ```
 
-It needs bash, the AWS CLI v2, OpenSSL 3 and `jq`, and the AWS CLI's credentials for the issuer's account and region, which may make a KMS key, import key material into it and sign with it, and put a parameter. It opens GitHub's pages in your browser, tells you what to do on each, and takes back what you copy:
+It needs bash, the AWS CLI v2, OpenSSL 3 and `jq`, and the AWS CLI's credentials for the issuer's account and region, which may read the issuer's function's configuration, read and write its table, and describe the App's key and the parameters; for [an App that exists already](#an-app-that-exists-already), they may make a KMS key, import key material into it and sign with it, and put a parameter. It opens pages in your browser:
 
 1. It shows the account and region the AWS CLI reaches, and goes on once you say they are the issuer's.
 2. It asks for the issuer's address, `IssuerUrl`, and the organisation's login.
-3. It opens GitHub's form for a new App of the organisation, filled in. Check the form before you create the App, since GitHub's documentation of a form filled in by its address names no permission: the callback is `GitHubCallback` and nothing else, the webhook is off, the one permission is Organization permissions → Members: Read-only, and the App can be installed only on this account. You copy back the App ID and the Client ID.
-4. It has you install the App on the organisation, and asks for the installation's id.
-5. It has you generate a client secret at GitHub and paste it, which shows nothing. The secret goes into a standard `SecureString` parameter, `/zae-tunnel/github-app-client-secret` unless you name another, and is in no file and on no command line.
-6. It makes a KMS key that only signs, RSA 2048, whose material is imported. It has you generate the App's private key at GitHub, imports the `.pem` file your browser downloads, checks that KMS signs as that key, and deletes the file. KMS gives no imported key back, so from then on nothing but KMS holds the App's key.
-7. It asks for the client document of your page, where a page signs people in to this deployment.
-8. It asks whether a broker of the deployment is deployed already, and if one is, the team the example's broker admits. At this first setup there is none.
+3. It asks whether an App for this issuer is registered already. For a new one, answer `n`, and give the issuer's function, `zae-tunnel-github-issuer` in the example. The script checks that the issuer registers an App, and reads from its configuration the key and the parameter's name.
+4. It writes a link into the issuer's table that works once, within an hour, and opens it. The page shows what will be asked of GitHub: the callback is `GitHubCallback` and no other, the webhook is off, the one permission is Organization → Members, read-only, and only your organisation can install the App. Choose **Continue to GitHub**, then **Create GitHub App** there. GitHub's page lets you change the App's name, `zae-tunnel-<organization>` cut to the 34 characters it takes, if it says that the name is taken. GitHub then sends your browser back to the issuer.
+5. The issuer exchanges GitHub's code once and checks what GitHub says it made: an App of your organisation, with Members read (and the metadata read GitHub adds by itself) and no other permission, no event, and the issuer's address as its homepage. An App that is otherwise is refused with nothing written. Then the client secret goes into the standard `SecureString` parameter, `/zae-tunnel/github-app-client-secret` unless you name another, and the private key into the KMS key, and it checks that KMS signs as that key. Neither is shown, logged or kept anywhere else. KMS gives no imported key back, so from then on nothing but KMS holds the App's key.
+6. On the same page, **Install the App**: choose your organisation, then **Install**, and give the App the fewest repositories GitHub allows, since it asks for none. Then **I have installed it**, and the issuer asks GitHub which installation it is, as the App.
+7. Back at the terminal press Enter. The script reads the App's ids and the installation's from the issuer's table.
+8. It asks for the client document of your page, where a page signs people in to this deployment.
+9. It asks whether a broker of the deployment is deployed already, and if one is, the team the example's broker admits. At this first setup there is none.
+
+No answer of GitHub's gives an App's callback URL, so the issuer cannot read it back. It is the one the registration's page shows and sends to GitHub.
 
 It ends by printing what the issuer is given: the five values of [`gitHubApp`](../reference/construct.md#githubapp), also as the example's context, the addresses for [`clientDocuments`](../reference/construct.md#clientdocuments), and the page's origin for the issuer's and each broker's `pageOrigins`. None of those is a secret. It keeps them in `./zae-tunnel-github-app.env`, so stop it at any time and run it again: it goes on from the first step that is not done. With no broker, the context it prints is the App's five values alone, and it says that this is the issuer-only deploy. Run again once a broker is deployed, it prints the example's whole context, the broker's `-c organization` and `-c team` with the App's values, and says that a deploy of the App's values alone removes the broker.
 
-No secret passes through a chat, an issue or a log. The client secret is typed at the terminal into the parameter, the private key goes from GitHub's download into KMS, and neither is in the template: the construct is given the key's ARN and the parameter's name.
+A registration at the issuer passes neither secret through your machine, a chat, an issue or a log, and neither is in the template: the construct is given the key's ARN and the parameter's name.
+
+### If setup stops part way
+
+Run `setup` again, from the same folder. The issuer records the App's ids before it writes to AWS, so a later run registers no second App unless you ask it to. A page that shows the registration's form a second time says that GitHub may have made the App from it: do not make another there. GitHub hands the client secret and the key over once, so what did not reach AWS is made again on the App's page.
+
+| Where it stopped                                                                    | What there is                                   | What the next run does                                                                                                                                    |
+| ----------------------------------------------------------------------------------- | ----------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Before GitHub handed the App over: the page was closed, the answer was lost or late | The App's empty key, and maybe an App at GitHub | It asks whether an App from that run is there, and registers another only if you answer `n`. With one there, answer `y`, and go on as for one that exists |
+| The App was not as asked                                                            | That App at GitHub, and nothing else in AWS     | As above. Delete the App at GitHub and answer `n`                                                                                                         |
+| GitHub handed the App over, and AWS is being written                                | The App, and its ids                            | It says so and takes nothing: run it again in a minute                                                                                                    |
+| The App is made, one credential or both are not written                             | The App, and its ids                            | It asks for a new client secret, or a new private key, made on the App's page, for that one alone. Delete the first of each there, which nothing holds    |
+| The key is in KMS, and the issuer could not check it                                | The App, its ids and the key                    | It says so, and does not count the step as done. Installing the App checks the key, since GitHub answers only to it                                       |
+| The parameter holds a secret not recorded as the App's                              | The App, and its ids                            | It writes over no parameter: delete it, once nothing uses it, and run `setup` again                                                                       |
+| The App is not installed                                                            | Both credentials, in AWS                        | It opens a new link to the registration's page, where you install it                                                                                      |
+
+The deploy that gives the issuer its App ends the registration: its paths answer `404`, and the issuer's role loses its grants to import into the key, to write the parameter and to encrypt its value. A link opens nothing from then on.
+
+### An App that exists already
+
+Answer `y` to the question whether the App is registered already, for an App you registered before, or one a registration made and did not finish. Deploy such an issuer without `setupOrganization`. The script asks you to check on the App's settings page that its callback is `GitHubCallback` and nothing else, its webhook off, its one permission Organization permissions → Members: Read-only, and that it can be installed only on this account, and then for what you copy:
+
+1. The App ID and the Client ID.
+2. A client secret, which you generate on the App's page and paste at the terminal, where it is not shown. It goes into a standard `SecureString` parameter, in no file and on no command line.
+3. A private key, which you generate on the App's page. The script makes a KMS key that only signs for it, or uses the one a registration left, imports the `.pem` file your browser downloads, checks that KMS signs as that key, and deletes the file.
+4. The installation's id, after you install the App on your organisation.
 
 Then deploy the issuer again, with its App. This is an update, so use the command that keeps the issuer's URL ([Updating](../operate.md#updating)), with the context the script printed:
 
@@ -239,7 +274,7 @@ The issuer's URL, `IssuerUrl`, is AWS's own hostname for the issuer's API, which
 
 So the URL is kept for the deployment's life, and it stays as long as the API does. Update the stack with `npx zae-tunnel-cdk-update`, as this page does from the second deploy on: it stops an update that would replace the API or remove it, with nothing applied, where `npx cdk deploy` checks none of this. The issuer's table and its token key stay when the stack is deleted, unless the issuer is [`disposable`](../reference/construct.md#disposable_1), and keeping them does not bring a lost URL back. [An issuer's URL](../operate.md#an-issuers-url) says what each of the four needs where the API is lost all the same.
 
-The App's key and the parameter that holds its client secret are not the stack's. The setup script made them, so they stay, and the key bills, until you delete them yourself.
+The App's key and the parameter that holds its client secret are not the stack's once the issuer has its App: they stay, and the key bills, until you delete them yourself.
 
 ## Replacing the App's key
 
@@ -300,6 +335,6 @@ The issuer's metadata lists no endpoint for the first two, and a broker at it li
 The decisions behind this page are in [ADR 0013](https://github.com/zeroae/zae-tunnel/blob/main/docs/adr/0013-an-issuer-of-ours-admits-a-person-to-a-broker-by-github-team.md), which ends with its own list of what was seen, and, for what holds under every issuer, in [ADR 0012](https://github.com/zeroae/zae-tunnel/blob/main/docs/adr/0012-a-broker-takes-the-tokens-of-one-issuer-which-a-client-finds-from-the-broker-s-host-by-the-standards.md).
 
 - **Seen live**, on 2026-12-11, in our sandbox, for one organisation, one team and one person. What ran was a prototype of this issuer, and the issuer that ships was built from the same decisions after it. Seen: a sign-in at GitHub from the broker's host alone, from the command line and from a page; a token taken at its own broker and refused at another broker of the same issuer; a renewal refused after the person was taken off the team; KMS signing as the GitHub App with a key of imported material, and the client secret read from a parameter; a client document that is not listed refused with `invalid_client`; and the deployment coming up in stages, where a deploy of everything at once rolled back.
-- **Held by tests against stand-ins alone**, which are AWS's emulator and a stand-in for GitHub on loopback, and not seen live: a person outside the organisation; a member who is on no team of the policy; a renamed login; a renamed and a deleted team; a whole organisation admitted; a broker with several addresses under one policy; GitHub that cannot be asked, and a token key that does not sign; a person taken off the team before their code is exchanged; a sign-in ending by its life; a renewal tried again within 30 seconds of a removal; a client registered beforehand; both commands of the setup script; an update that would replace the issuer's API being stopped; signing out; and the agent of release 0.1.1 at a broker of this issuer.
+- **Held by tests against stand-ins alone**, which are AWS's emulator and a stand-in for GitHub on loopback, and not seen live: a person outside the organisation; a member who is on no team of the policy; a renamed login; a renamed and a deleted team; a whole organisation admitted; a broker with several addresses under one policy; GitHub that cannot be asked, and a token key that does not sign; a person taken off the team before their code is exchanged; a sign-in ending by its life; a renewal tried again within 30 seconds of a removal; a client registered beforehand; both commands of the setup script, a registration at the issuer among them, against a stand-in for GitHub; an update that would replace the issuer's API being stopped; signing out; and the agent of release 0.1.1 at a broker of this issuer.
 - **Computed, and not measured**: the $3 a month of an idle deployment, the $0.03 a month of one person who signs in daily, and what two keys cost by the day while the App's key is replaced. Each is from AWS's list prices.
-- **Verified by nobody**: what a person meets where the organisation enforces SAML single sign-on; whether a child team's members count; replacing the App's key at GitHub and AWS, that it needs no downtime, and that GitHub lets an App hold two private keys at once, which is from its documentation; a single deploy of the issuer and a broker; what a client of 0.1.x prints at such a broker; that an open session stops within the bound after a removal; and the issuer fetching the command line's published client document. The library that the issuer's side of OAuth is built on, `oauth-as`, is young, has one maintainer and has had no outside audit, and the issuer takes it at one exact version.
+- **Verified by nobody**: what a person meets where the organisation enforces SAML single sign-on; whether a child team's members count; replacing the App's key at GitHub and AWS, that it needs no downtime, and that GitHub lets an App hold two private keys at once, which is from its documentation; a registration from a manifest at GitHub, the issuer's role writing the secret, with its grant of `kms:Encrypt` for that parameter, and importing the key at AWS, all of which follow their documentation and were never run there; a single deploy of the issuer and a broker; what a client of 0.1.x prints at such a broker; that an open session stops within the bound after a removal; and the issuer fetching the command line's published client document. The library that the issuer's side of OAuth is built on, `oauth-as`, is young, has one maintainer and has had no outside audit, and the issuer takes it at one exact version.

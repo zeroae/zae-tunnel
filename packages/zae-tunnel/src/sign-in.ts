@@ -366,13 +366,14 @@ export class PageSignIn {
       });
     } catch (error) {
       const refused = tokenEndpointError(error, server, true);
-      // A refresh token that the issuer refuses is forgotten, unless the tab has another
-      // one now.
+      // The page uses signedIn to offer sign-in again. Forget both tokens together
+      // unless the tab has a newer sign-in.
       if (
         refused.name === "sign-in needed" &&
         this.#kept().signedIn?.refreshToken === signedIn.refreshToken
       ) {
         const { signedIn: _, ...rest } = this.#kept();
+        this.#held = undefined;
         this.#keep(rest);
       }
       throw refused;
