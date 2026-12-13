@@ -907,6 +907,62 @@ test("in a page, the issuer is another origin: the sign-in, a renewal and the si
   assert.deepEqual(deployment.logouts, []);
 });
 
+test("in a page, a renewal reads the broker's document again, and not from the browser's cache", async (t) => {
+  const deployment = await Deployment.start();
+  const issuer = await Issuer.start();
+  deployment.resource = (broker) => issuer.resource(broker);
+  deployment.oldDocument = false;
+  // As a proxy in front of a broker may serve it.
+  deployment.cacheControl = "max-age=3600";
+  issuer.lasts = 0;
+  const origin = await servePage(t);
+  deployment.pageOrigins.push(origin);
+  t.after(async () => {
+    await deployment.stop();
+    await issuer.stop();
+  });
+  const page = await openPage(t, origin);
+  const ends = {
+    broker: deployment.url,
+    clientDocument: `${origin}/client.json`,
+  };
+
+  await Promise.all([
+    page.waitForURL((url) => url.searchParams.has("code")),
+    page
+      .evaluate(async ({ broker, clientDocument }) => {
+        const { PageSignIn } = await import("@zeroae/zae-tunnel");
+        await new PageSignIn(broker, { clientDocument }).signIn();
+      }, ends)
+      // The page goes away meanwhile.
+      .catch(() => {}),
+  ]);
+  await page.evaluate(async ({ broker, clientDocument }) => {
+    const { PageSignIn } = await import("@zeroae/zae-tunnel");
+    window.signIn = new PageSignIn(broker, { clientDocument });
+    await window.signIn.complete();
+  }, ends);
+  // The page stays open, and the broker's operator registers a client of their own.
+  deployment.resource = (broker) => {
+    const document = issuer.resource(broker);
+    document.zae_tunnel.client_id = "the-operators-registration";
+    return document;
+  };
+
+  const renewal = await page.evaluate(() =>
+    window.signIn.accessToken().then(
+      () => "renewed",
+      (error) => error.message,
+    ),
+  );
+
+  assert.equal(renewal, "the broker's sign-in is another one now");
+  assert.deepEqual(
+    issuer.tokenRequests.map((form) => form.grant_type),
+    ["authorization_code"],
+  );
+});
+
 test("in a page, a revocation that the page's origin may not call leaves the sign-out incomplete, and says so", async (t) => {
   const deployment = await Deployment.start();
   const issuer = await Issuer.start();
