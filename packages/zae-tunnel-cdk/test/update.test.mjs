@@ -482,6 +482,73 @@ test("the execute step is given no approval policy where the operator gave none"
   assert.deepEqual(deploys.map(policies), [[], []]);
 });
 
+// Ticket #409: CDK's `--yes` answers each of its questions, a rollback's among them, and
+// given to the command it would reach the first step alone. So the command refuses each
+// word CDK's command line reads as it, before it calls either command line, and passes on
+// the rest. Each row is a word of the table of
+// docs/research/2026-12-12-the-yes-option-of-cdk.md, which says how CDK 2.1149.0 read it:
+// a few that it read as no are refused all the same, such as `--yes=false` and `-e.y`.
+const YES_WORDS = [
+  ["--yes", "refused"],
+  ["-y", "refused"],
+  ["--y", "refused"],
+  ["--yes=true", "refused"],
+  ["--yes=false", "refused"],
+  ["-y=false", "refused"],
+  ["-ey", "refused"],
+  ["-ye", "refused"],
+  ["-cy", "refused"],
+  ["-fey", "refused"],
+  ["-e5y", "refused"],
+  ["-y.", "refused"],
+  ["-y_", "refused"],
+  ["-e_y", "refused"],
+  ["-ey.", "refused"],
+  ["--yes.x", "refused"],
+  ["--y.x", "refused"],
+  ["--no-yes.x", "refused"],
+  ["--no-y.x", "refused"],
+  ["-e.y", "refused"],
+  ["-e-y", "refused"],
+  ["-e/y", "refused"],
+  ["-e:y", "refused"],
+  ["-y-", "refused"],
+  ["--no-yes", "passed on"],
+  ["--no-y", "passed on"],
+  ["-c=y", "passed on"],
+  ["--no-yes=true", "passed on"],
+  ["--no-y=x", "passed on"],
+  ["-Y", "passed on"],
+  ["--Yes", "passed on"],
+  ["-e", "passed on"],
+];
+
+test("the command refuses each word CDK may read as --yes before it runs CDK or calls AWS, and passes on the rest", (t) => {
+  const wrong = [];
+  for (const [word, expected] of YES_WORDS) {
+    const ran = update(t, {
+      changeSet: recorded("keeps"),
+      args: ["-c", "team=tunnel-people", word, "--profile", "operator"],
+    });
+    const [prepared] = ran.calls.filter(([c]) => c === "cdk");
+    const got =
+      ran.status === 2 &&
+      ran.calls.length === 0 &&
+      ran.stdout === "" &&
+      ran.stderr.startsWith(
+        `zae-tunnel-cdk-update: ${word} is not an option of this command, which refuses each word that CDK's command line may read as --yes.`,
+      ) &&
+      ran.stderr.includes("--require-approval never") &&
+      ran.stderr.includes("IAM")
+        ? "refused"
+        : ran.status === 0 && prepared?.includes(word)
+          ? "passed on"
+          : `exit ${ran.status}: ${ran.stderr.trim()}`;
+    if (got !== expected) wrong.push(`${word}: ${got}, expected ${expected}`);
+  }
+  assert.deepEqual(wrong, []);
+});
+
 // A construct whose API is given another id removes the one there and adds another, and
 // CloudFormation says `Conditional` where it cannot tell before it applies the change.
 // No recording holds `Conditional`: AWS's reference for ResourceChange gives it for a
