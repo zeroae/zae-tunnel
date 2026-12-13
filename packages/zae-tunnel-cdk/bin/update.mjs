@@ -40,6 +40,26 @@ if (stack === undefined || stack.startsWith("-")) {
   process.exit(2);
 }
 
+// CDK's `--yes` answers each of its questions with the recommended answer, among them
+// whether to roll back a stack that a failed deployment left paused, and given here it
+// would reach the first of the two steps alone, which would leave the second to ask (#409).
+// So each word that CDK's command line may read as it is refused, and not passed on:
+// `--yes` and `--y`, alone, with a value after `=`, or with a key after `.`, which gives
+// it an object, as `--no-yes` and `--no-y` with a key do too, though the object holds
+// `false`; and a word of one dash with a `y` before any `=`, which CDK reads as a group of
+// short options with `-y` among them, or at times as one with a value, such as `-e.y`.
+// To refuse such a word too costs nothing a deployment needs.
+// docs/research/2026-12-12-the-yes-option-of-cdk.md has how CDK read each word, and why
+// `CDK_YES` and `CDK_Y`, which it reads too, are left alone.
+const YES = /^(--y(es)?([=.].*)?|--no-y(es)?\..*|-(?!-)[^=]*y.*)$/;
+const yes = options.find((given) => YES.test(given));
+if (yes !== undefined) {
+  console.error(
+    `${PROGRAM}: ${yes} is not an option of this command, which refuses each word that CDK's command line may read as --yes. CDK's --yes answers each of CDK's questions with the recommended answer, a rollback's among them, and given here would reach only the first of the two steps. To apply a change that broadens IAM with no question from CDK, give --require-approval never, which holds at both steps, and read what the update changes in IAM first, with npx cdk diff.`,
+  );
+  process.exit(2);
+}
+
 /** The value of an option of CDK's that AWS's command line takes too. */
 function option(name) {
   for (const [at, given] of options.entries()) {
