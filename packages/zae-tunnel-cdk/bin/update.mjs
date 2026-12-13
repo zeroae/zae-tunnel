@@ -40,6 +40,7 @@ function option(name) {
   return undefined;
 }
 const profile = option("--profile");
+const approval = option("--require-approval");
 
 /** Runs a command, with what it says shown, and stops where it fails. */
 function run(command, args) {
@@ -202,7 +203,9 @@ if (stopped.length > 0) {
   );
 }
 
-// The change set that was read, from the app as it was synthesised for it.
+// The change set that was read, from the app as it was synthesised for it, under the
+// approval policy the operator gave: CDK's command line asks to approve a change to IAM at
+// this step as well as at the first, and stops where it has no terminal to ask on.
 run("cdk", [
   "deploy",
   stack,
@@ -212,6 +215,7 @@ run("cdk", [
   CHANGE_SET,
   "--app",
   assembly,
+  ...(approval ? ["--require-approval", approval] : []),
   ...(profile ? ["--profile", profile] : []),
 ]);
 
