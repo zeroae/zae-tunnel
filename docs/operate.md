@@ -201,7 +201,15 @@ npx zae-tunnel-cdk-update zae-tunnel-home
 
 It takes `cdk deploy`'s options after the stack's name, such as `-c` and `--profile`, and needs AWS's command line, `aws`, besides CDK's, signed in as for `cdk deploy`. It has CDK make a CloudFormation change set and not apply it, reads the change set, and applies it only where it replaces and removes nothing that owns a URL the deployment cannot change, which is an [issuer's API](#an-issuers-url) or a [broker's](#a-brokers-address). Where it would, it deletes the change set, says what depends on the URL, and stops with nothing applied. `npx cdk deploy` updates a stack too, and checks none of this.
 
-What CloudFormation answers for the change set, as the command reads it, was recorded on a live run, and the command's tests replay it ([the recording](https://github.com/zeroae/zae-tunnel/blob/main/packages/zae-tunnel-cdk/test/recorded/README.md)). The run made each change set and executed none. Whether CDK's command line asks you to approve a change to IAM again when the command executes the change set it read (`cdk deploy --method=execute-change-set`), once it has made it, is unverified: no run has shown it.
+What CloudFormation answers for the change set, as the command reads it, was recorded on a live run, and the command's tests replay it ([the recording](https://github.com/zeroae/zae-tunnel/blob/main/packages/zae-tunnel-cdk/test/recorded/README.md)). The run made each change set and executed none.
+
+CDK's command line may ask you to approve a change to IAM. The command runs it twice, to make the change set and then to apply the one it read, and both steps use the approval policy you gave with `--require-approval`, or CDK's own when you gave none: `broadening`, unless your app's `cdk.json` sets `requireApproval`. A live run with CDK's command line 2.1149.0 showed what a change that broadens IAM meets ([the recording](https://github.com/zeroae/zae-tunnel/blob/main/packages/zae-tunnel-cdk/test/recorded/README.md#approvals)):
+
+- **At a terminal,** with no policy given, CDK asks at each of the two steps, so you approve the same change twice.
+- **With no terminal,** as in CI, and no policy given, CDK cannot ask, so it stops at the first step, with nothing applied.
+- **With no terminal and `--require-approval never`,** it asks nothing and the change is applied. Read what the update changes in IAM first, with `npx cdk diff`.
+
+`--require-approval never` turns off CDK's question alone: the command still stops an update that would replace or remove an issuer's API or a broker's.
 
 The table, the signing key and the user pool are kept, so tunnels, people and sign-ins stay, and the broker's Lambda is replaced with the one in the package. An issuer keeps its API, its table and its keys, so its URL, its owners and their tunnels stay, and its Lambda is replaced with the one in the package.
 

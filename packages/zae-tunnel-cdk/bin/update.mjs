@@ -204,8 +204,9 @@ if (stopped.length > 0) {
 }
 
 // The change set that was read, from the app as it was synthesised for it, under the
-// approval policy the operator gave: CDK's command line asks to approve a change to IAM at
-// this step as well as at the first, and stops where it has no terminal to ask on.
+// approval policy the operator gave: CDK's command line asks to approve a change that
+// broadens IAM at this step as well as at the first, and stops where it has no terminal to
+// ask on, as a live run showed (test/recorded/approval.json).
 run("cdk", [
   "deploy",
   stack,

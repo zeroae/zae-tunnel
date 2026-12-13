@@ -445,6 +445,18 @@ test("the approval policy the operator gave is the execute step's too, in either
   }
 });
 
+// The policy is for CDK's question alone: what this command stops, it stops under any.
+test("an update that would replace the issuer's API is stopped though the operator gave the policy never", (t) => {
+  const ran = update(t, {
+    changeSet: recorded("replaces"),
+    args: ["--require-approval", "never"],
+  });
+
+  assert.equal(ran.status, 1, ran.stderr);
+  assert.deepEqual(ran.calls.filter(executes), []);
+  assert.match(ran.stderr, /Nothing was applied/);
+});
+
 // Ticket #406: with no policy of the operator's, CDK's own holds at both steps.
 test("the execute step is given no approval policy where the operator gave none", (t) => {
   const ran = update(t, {
