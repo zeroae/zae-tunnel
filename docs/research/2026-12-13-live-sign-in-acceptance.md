@@ -75,7 +75,7 @@ The [proof's answer](https://github.com/zeroae/zae-tunnel/issues/352#issuecommen
 | 2. Issuer first | Met. The staged deployment above served both discovery documents and public keys before either JWT authorizer existed. |
 | 3. Upgrade guidance and agent discovery | Met. The 0.1.1 executable results above match the guidance in `docs/sign-in/github.md`. The default agent floor check passed at 0.2.0. The new agent kept the second address. Its standard discovery document was available and the legacy path returned 404. |
 | 4. Security review coverage | Met. The sign-in rule in `scripts/ci/security-paths.sh` covers the entire issuer crate, including the renewal check, client document fetch, GitHub callback with its cookie and state, and rejection of requests missing a resource. |
-| 5. Live acceptance | The live cases ran. Re-entry after expiry required the reload described above. [Bug #419](https://github.com/zeroae/zae-tunnel/issues/419) tracks the defect in this candidate. |
+| 5. Live acceptance | Met across both runs. The first run covered the live cases. The follow-up confirmed that [#420](https://github.com/zeroae/zae-tunnel/pull/420) fixed re-entry after expiry and verified browser sign-out against the issuer's records. |
 | 6. Accurate metadata | Met. The live OAuth and OpenID discovery documents agreed. They listed code and refresh grants, the code response type, public client authentication, S256, revocation and client document support. They advertised neither a device grant, client credentials, secret-based authentication nor a registration endpoint. The key set exposed one public RSA key. |
 
 ## Limits of the evidence
@@ -109,3 +109,15 @@ We added one broker for the test team. The stack contained no Cognito resources.
 At 18:49:46 the issuer admitted the member at GitHub sign-in and at 18:49:47 it admitted the member again at the code exchange. The owner saw a successful request with zero tunnels, as expected on the new broker. This exercised the App's sign-in callback and client secret end to end.
 
 The test page called the broker again automatically. The issuer logged an admitted renewal at 18:51:09. The four-minute window measured from the first exchange ended at 18:53:47.
+
+After that window, the owner used the same tab to sign in again without reloading and saw zero tunnels. The issuer recorded admission at 19:38:40 and a new code exchange at 19:38:41. This confirms the fix for [#419](https://github.com/zeroae/zae-tunnel/issues/419) on a phone. The follow-up logs contain no explicit expiry refusal. The earlier run at 06:16:10 provides that evidence.
+
+### Checking sign-out
+
+At 19:40:02 the issuer admitted the test page's automatic renewal after the second sign-in. The owner confirmed that **Sign out** was still enabled. At 19:42:58 the issuer's table held two refresh records, both past their 19:42:42 expiry time, and no revocation marker for the token family.
+
+The owner tapped **Sign out** and saw **Signed out of the tunnel**. The issuer handled a request at 19:43:13. At 19:43:36 a consistent read of the table showed a family revocation marker and no refresh records. We checked record counts and expiry times without reading or replaying the tokens. This verifies sign-out after expiry. To check revocation before expiry, we ran `node --test test/production-issuer.test.mjs` in `packages/zae-tunnel` at the same commit. All four tests passed in Chromium with the release issuer, a GitHub fixture and a local AWS emulator. The sign-out test verified that the issuer accepted the revocation and then refused the revoked refresh token.
+
+### Cleanup of the follow-up deployment
+
+At 19:47 we confirmed that CloudFormation had deleted the test stack and that the site bucket and secret parameter were gone. All three test KMS keys were pending deletion. The imported App key was scheduled for 20 December 2026 and the two stack keys for 12 January 2027. We left the private GitHub App installed for its owner to retire separately.
