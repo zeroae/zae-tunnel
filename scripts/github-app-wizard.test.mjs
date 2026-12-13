@@ -1600,7 +1600,10 @@ test("rotate-key tells nobody to delete a key unless the issuer's function says 
     { folder },
   );
   refused(stale, 1);
-  assert.match(stale.said, /is configured with arn:aws:kms:\S+, not arn:aws:kms:/);
+  assert.match(
+    stale.said,
+    /is configured with arn:aws:kms:\S+, not arn:aws:kms:/,
+  );
   const fresh = printedDeploy(stale.said);
   issuerSignsWith(t, account, fresh);
   const again = (answers, env) =>
