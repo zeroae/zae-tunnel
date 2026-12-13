@@ -225,14 +225,19 @@ take, between the issuer's first deploy and the deploy that gives the issuer its
               overlap you choose. Nothing about rotation without downtime has been
               verified.
 
+Each asks whether a broker of the deployment is deployed already. With none, the deploy
+it prints is the issuer alone. With one, it prints the example's context with the
+broker's -c organization and -c team, since a deploy of the App's values alone removes
+the broker.
+
 Run it on a terminal, once the issuer is deployed and its stack's output IssuerUrl is
 known, with the AWS CLI's credentials for the issuer's account and region (AWS_PROFILE,
 AWS_REGION) that may make a KMS key, import key material into it and sign with it, and
 put a parameter. It needs bash, the AWS CLI v2, OpenSSL 3 and jq, and opens GitHub's
 pages in your browser.
 
-No value it keeps is a secret: the ids, the issuer's address, the key's ARN and the
-parameter's name go into ./zae-tunnel-github-app.env, or the file that
+No value it keeps is a secret: the ids, the issuer's address, the key's ARN, the
+parameter's name and the broker's team go into ./zae-tunnel-github-app.env, or the file that
 ZAE_TUNNEL_GITHUB_APP_FILE names. Stop it at any time and run it again: it reads what is
 done from that file and from AWS, and goes on from the first step that is not.
 
@@ -409,7 +414,7 @@ take_app_key() {
 # ── setup ─────────────────────────────────────────────────────────────────
 
 setup() {
-TOTAL_STAGES=7
+TOTAL_STAGES=8
 banner "zae-tunnel: the GitHub App of an issuer"
 
 stage "AWS: the issuer's account and region"
@@ -518,11 +523,52 @@ else
   write_env PAGE_DOCUMENT "$PAGE_DOCUMENT"
 fi
 
+stage "The deployment's brokers"
+deployment_brokers
+
 stack_values
 }
 
-# stack_values: what the issuer's stack is given, as the Issuer's gitHubApp setting and as
-# the context of examples/cdk/github-issuer.ts. None of it is a secret (decision 30).
+# deployment_brokers: whether a broker of this deployment is deployed already, into
+# BROKER_DEPLOYED (yes or no), asked at every run, since a deployment gains its brokers between
+# runs; and, when one is, the team the example's broker admits, kept as TEAM. A deploy of
+# the example without its broker's context removes the broker (#400), so what the wizard
+# prints for the next deploy depends on it.
+deployment_brokers() {
+  say "The next deploy gives the issuer its App, or the App's new key. With no broker yet, as"
+  say "at a first setup, it is the issuer alone. Once a broker is deployed it is an update of"
+  say "the whole deployment, and is given the broker's context too, or it removes the broker."
+  # Asked until answered: Enter is no answer, since taken as no it would print the deploy
+  # that removes a broker.
+  if yes_or_no "Is a broker of this deployment deployed already?"; then
+    BROKER_DEPLOYED=yes
+    say "The example's broker admits one team of $ORGANIZATION, its -c team, written as in"
+    note "    https://github.com/orgs/$ORGANIZATION/teams/<name>"
+    ask_id TEAM "The team it admits:" '^[A-Za-z0-9._-]+$'
+  else
+    BROKER_DEPLOYED=no
+  fi
+}
+
+# yes_or_no QUESTION: asks until the answer is y or n, and succeeds on y. Unlike confirm, it
+# takes no answer as neither, and stops at the end of input as a step that failed.
+yes_or_no() {
+  local reply
+  printf '  %s? %s [y/n]%s ' "$YELLOW" "$1" "$RESET"
+  while :; do
+    read -r reply || exit 2
+    case "$reply" in
+      [Yy] | [Yy][Ee][Ss]) return 0 ;;
+      [Nn] | [Nn][Oo]) return 1 ;;
+    esac
+    printf '  Answer y or n: '
+  done
+}
+
+# stack_values [switched]: what the issuer's stack is given, as the Issuer's gitHubApp
+# setting and as the context of examples/cdk/github-issuer.ts, and the deploy that gives it;
+# with "switched", from rotate-key, that deploy was made at the switch. None of it is a
+# secret (decision 30).
 stack_values() {
   _clear
   printf '\n%s%s  ✓ The App is ready for the issuer%s\n\n' "$BOLD" "$GREEN" "$RESET"
@@ -536,10 +582,7 @@ stack_values() {
   note "    clientSecretParameter: \"$CLIENT_SECRET_PARAMETER\","
   note "  },"
   printf '\n'
-  say "or, to examples/cdk/github-issuer.ts, as its context:"
-  printf '\n'
-  note "  -c appId=$APP_ID -c appClientId=$APP_CLIENT_ID -c installationId=$INSTALLATION_ID -c appKeyArn=$APP_KEY_ARN -c clientSecretParameter=$CLIENT_SECRET_PARAMETER"
-  printf '\n'
+  example_context "$APP_KEY_ARN"
   printf '\n'
   local documents="\"$COMMAND_LINE_DOCUMENT\""
   if [[ "$PAGE_DOCUMENT" != none ]]; then documents+=", \"$PAGE_DOCUMENT\""; fi
@@ -558,7 +601,45 @@ stack_values() {
   say "exact address in clientDocuments once, and, if it runs in a browser, its origin in"
   say "both settings pageOrigins."
   printf '\n'
-  say "Then deploy the issuer again. It reads the secret from the parameter as it starts."
+  if [[ "${1:-}" == switched ]]; then
+    say "The issuer was deployed with this key at the switch. A later deploy is given this"
+    say "context, with npx zae-tunnel-cdk-update <stack>, where <stack> is zae-tunnel-home in"
+    say "the example."
+    return
+  fi
+  if [[ "$BROKER_DEPLOYED" == yes ]]; then
+    say "Then deploy the whole deployment: npx zae-tunnel-cdk-update <stack> and this context,"
+  else
+    say "Then deploy the issuer again: npx zae-tunnel-cdk-update <stack> and this context,"
+  fi
+  say "where <stack> is zae-tunnel-home in the example. That keeps the issuer's URL, and the"
+  say "issuer reads the secret from the parameter as it starts."
+}
+
+# example_context KEY-ARN: the context of examples/cdk/github-issuer.ts for the next deploy,
+# with the App's key KEY-ARN, and what that deploy is. With no broker yet it is the issuer
+# alone; once one is deployed it keeps the broker's context, since the example makes no
+# broker without -c organization, and a deploy of the App's values alone removes it.
+example_context() {
+  local app="-c appId=$APP_ID -c appClientId=$APP_CLIENT_ID -c installationId=$INSTALLATION_ID -c appKeyArn=$1 -c clientSecretParameter=$CLIENT_SECRET_PARAMETER"
+  if [[ "$BROKER_DEPLOYED" == yes ]]; then
+    say "or, to examples/cdk/github-issuer.ts, as its whole context, the broker's with the App's:"
+    printf '\n'
+    note "  $app -c organization=$ORGANIZATION -c team=$TEAM"
+    printf '\n'
+    say "This deployment has a broker, so the deploy is given the whole context of its last"
+    say "one, with the App's values. The example makes no broker without -c organization, so a"
+    say "deploy with the App's values alone removes the broker. An app of your own is given all"
+    say "of its context in the same way."
+  else
+    say "or, to examples/cdk/github-issuer.ts, as its context:"
+    printf '\n'
+    note "  $app"
+    printf '\n'
+    say "That is the issuer-only deploy: it makes no broker. A later deploy adds the broker,"
+    say "with this context and -c organization=$ORGANIZATION -c team=<the team it admits>."
+    say "Once a broker is deployed, run this again and say so, for the context that keeps it."
+  fi
 }
 
 # new_app_form: GitHub's form for a new App of the organisation, filled in. A permission is
@@ -597,7 +678,7 @@ key_fingerprint() {
 # overlap. KMS takes no other material into a key that holds some, so the new key is a
 # new KMS key. GitHub's App takes either private key meanwhile.
 rotate_key() {
-TOTAL_STAGES=5
+TOTAL_STAGES=6
 banner "zae-tunnel: a new private key for the issuer's GitHub App"
 
 stage "AWS: the issuer's account and region"
@@ -611,6 +692,9 @@ done
 known OLD_APP_KEY_ARN || true
 known NEW_APP_KEY_ARN || true
 check_account
+
+stage "The deployment's brokers"
+deployment_brokers
 
 stage "KMS: a new key for the App's new private key"
 if [[ -n "$OLD_APP_KEY_ARN" ]]; then
@@ -636,9 +720,13 @@ else
   warn "Nothing about rotation without downtime has been verified: no run has shown that"
   warn "sign-ins and renewals go on while the issuer moves to the new key (spec #360,"
   warn "decision 31). Switch when few people sign in, and keep the old key to switch back."
-  say "Deploy the issuer with its setting gitHubApp.keyArn, or the example's context, now:"
+  if [[ "$BROKER_DEPLOYED" == yes ]]; then
+    say "Deploy the whole deployment now, with the issuer's setting gitHubApp.keyArn:"
+  else
+    say "Deploy the issuer now, with its setting gitHubApp.keyArn:"
+  fi
   note "  keyArn: \"$NEW_APP_KEY_ARN\","
-  note "  -c appId=$APP_ID -c appClientId=$APP_CLIENT_ID -c installationId=$INSTALLATION_ID -c appKeyArn=$NEW_APP_KEY_ARN -c clientSecretParameter=$CLIENT_SECRET_PARAMETER"
+  example_context "$NEW_APP_KEY_ARN"
   say "Then have a member of an admitted team sign in, with zae-tunnel auth login <the broker's"
   say "host>: the issuer reads the team as the App's installation, with a token it gets by"
   say "signing with the new key, so a sign-in that works is that check."
@@ -672,7 +760,7 @@ else
   note "  aws kms cancel-key-deletion --key-id $OLD_APP_KEY_ARN brings it back."
   write_env OLD_APP_KEY_ARN ""
 fi
-stack_values
+stack_values switched
 }
 
 # page_origin DOCUMENT: the origin of a client document's https address, as a browser

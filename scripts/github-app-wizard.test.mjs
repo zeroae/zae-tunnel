@@ -238,8 +238,11 @@ function downloaded(folder, pem) {
   return path;
 }
 
-/** A first run of setup, every screen answered. */
-const setupAnswers = (pem) => [
+/**
+ * A first run of setup, every screen answered: by default for a deployment with no broker
+ * yet, as at the issuer's first deploy.
+ */
+const setupAnswers = (pem, { page = PAGE, brokerAnswers = ["n"] } = {}) => [
   "", // ready
   "y", // the account and region are the issuer's
   ISSUER,
@@ -250,8 +253,21 @@ const setupAnswers = (pem) => [
   "", // the parameter's name, as offered
   SECRET,
   pem,
-  PAGE,
+  page,
+  ...brokerAnswers, // whether a broker is deployed, and its team
 ];
+
+/** The example's context, the last line the wizard printed for it. */
+const printedContext = (said) =>
+  said
+    .split(/\r?\n/)
+    .filter((line) => line.includes("-c appId="))
+    .at(-1)
+    .trim();
+
+/** The App's five values, as the example's context names them. */
+const appContext = (keyArn) =>
+  `-c appId=${APP_ID} -c appClientId=${CLIENT_ID} -c installationId=${INSTALLATION} -c appKeyArn=${keyArn} -c clientSecretParameter=${PARAMETER}`;
 
 /** A folder for a run, made before it, so the key can be downloaded into it. */
 function aFolder(t) {
@@ -405,6 +421,87 @@ test("setup ends by printing what the stack is then given: the App's id, its cli
   );
 });
 
+test("at a first setup, with no broker yet, the deploy it prints is the issuer alone, and it says that it is", async (t) => {
+  const account = await anAccount(t);
+  const folder = aFolder(t);
+  const path = downloaded(folder, aGitHubKey());
+
+  const { status, said, unused } = await runWizard(
+    t,
+    account,
+    "setup",
+    setupAnswers(path),
+    { folder },
+  );
+
+  assert.equal(status, 0, said);
+  assert.equal(unused, 0, said);
+  assert.match(said, /Is a broker of this deployment deployed already\?/);
+  assert.equal(printedContext(said), appContext(printedKeyArn(said)));
+  const summary = said.slice(said.lastIndexOf("gitHubApp"));
+  assert.match(summary, /That is the issuer-only deploy: it makes no broker\./);
+  assert.ok(
+    summary.includes(
+      "Then deploy the issuer again: npx zae-tunnel-cdk-update <stack> and this context,",
+    ),
+    summary,
+  );
+  assert.ok(
+    summary.includes(
+      `with this context and -c organization=${ORGANIZATION} -c team=<the team it admits>.`,
+    ),
+    summary,
+  );
+});
+
+test("setup, run again once a broker is deployed, prints the App's values with the broker's context, and says what a deploy without it removes", async (t) => {
+  const TEAM = "tunnel-users";
+  const account = await anAccount(t);
+  const folder = aFolder(t);
+  const first = await runWizard(
+    t,
+    account,
+    "setup",
+    setupAnswers(downloaded(folder, aGitHubKey())),
+    { folder },
+  );
+  assert.equal(first.status, 0, first.said);
+  const keyArn = printedKeyArn(first.said);
+
+  // Start, the account, Enter at the broker's question, which is no answer to it, then
+  // a broker is deployed, and the team it admits.
+  const again = await runWizard(t, account, "setup", ["", "y", "", "y", TEAM], {
+    folder,
+  });
+
+  assert.equal(again.status, 0, again.said);
+  assert.equal(again.unused, 0, again.said);
+  assert.match(again.said, /Answer y or n:/);
+  const whole = `${appContext(keyArn)} -c organization=${ORGANIZATION} -c team=${TEAM}`;
+  assert.equal(printedContext(again.said), whole);
+  const summary = again.said.slice(again.said.lastIndexOf("gitHubApp"));
+  assert.doesNotMatch(summary, /That is the issuer-only deploy/);
+  assert.ok(
+    summary.includes(
+      "Then deploy the whole deployment: npx zae-tunnel-cdk-update <stack> and this context,",
+    ),
+    summary,
+  );
+  assert.doesNotMatch(summary, /Then deploy the issuer again/);
+  assert.match(
+    summary,
+    /The example makes no broker without -c organization, so a\s+deploy with the App's values alone removes the broker\./,
+  );
+
+  // The team is kept: a later run offers it, and Enter keeps it.
+  const later = await runWizard(t, account, "setup", ["", "y", "y", ""], {
+    folder,
+  });
+  assert.equal(later.status, 0, later.said);
+  assert.equal(later.unused, 0, later.said);
+  assert.equal(printedContext(later.said), whole);
+});
+
 test("setup names the client documents for the issuer to list and the page's origin for the issuer and the broker, and says that end users register nothing", async (t) => {
   const CLI = "https://zeroae.github.io/zae-tunnel/oauth/cli.json";
   for (const [page, documents, origins] of [
@@ -414,12 +511,13 @@ test("setup names the client documents for the issuer to list and the page's ori
     const account = await anAccount(t);
     const folder = aFolder(t);
     const path = downloaded(folder, aGitHubKey());
-    const answers = setupAnswers(path);
-    answers[answers.length - 1] = page;
-
-    const { status, said } = await runWizard(t, account, "setup", answers, {
-      folder,
-    });
+    const { status, said } = await runWizard(
+      t,
+      account,
+      "setup",
+      setupAnswers(path, { page }),
+      { folder },
+    );
 
     assert.equal(status, 0, said);
     const summary = said.slice(said.lastIndexOf("gitHubApp"));
@@ -513,12 +611,17 @@ test("run again after a step failed, setup goes on from that step and repeats no
     account.aws("ssm", "get-parameter", "--name", PARAMETER).Parameter.Version;
   assert.equal(version(), 1);
 
-  // Again, with the App's key: start, the account, the key's file, the page.
+  // Again, with the App's key: start, the account, the key's file, the page, and no
+  // broker yet.
   const pem = aGitHubKey();
   const path = downloaded(folder, pem);
-  const second = await runWizard(t, account, "setup", ["", "y", path, PAGE], {
-    folder,
-  });
+  const second = await runWizard(
+    t,
+    account,
+    "setup",
+    ["", "y", path, PAGE, "n"],
+    { folder },
+  );
 
   assert.equal(second.status, 0, second.said);
   assert.equal(second.unused, 0, "the wizard asked for less than it was given");
@@ -538,9 +641,11 @@ test("run again after a step failed, setup goes on from that step and repeats no
   assert.ok(signsAs(account, made.Arn, pem));
   assert.equal(printedKeyArn(second.said), made.Arn);
 
-  // And once more, with everything done: nothing is asked but the account, and the
-  // values are printed again.
-  const third = await runWizard(t, account, "setup", ["", "y"], { folder });
+  // And once more, with everything done: nothing is asked but the account and whether a
+  // broker is deployed, and the values are printed again.
+  const third = await runWizard(t, account, "setup", ["", "y", "n"], {
+    folder,
+  });
   assert.equal(third.status, 0, third.said);
   assert.equal(third.unused, 0);
   assert.equal(printedKeyArn(third.said), made.Arn);
@@ -561,15 +666,15 @@ test("rotate-key imports a new key into a new KMS key, switches the stack to it,
   assert.equal(setup.status, 0, setup.said);
   const old = printedKeyArn(setup.said);
 
-  // Start, the account, the new key's file, the issuer is deployed with it and a member
-  // signed in, and not yet the end of the overlap.
+  // Start, the account, no broker yet, the new key's file, the issuer is deployed with it
+  // and a member signed in, and not yet the end of the overlap.
   const second = aGitHubKey();
   const path = downloaded(folder, second);
   const switched = await runWizard(
     t,
     account,
     "rotate-key",
-    ["", "y", path, "y", "n"],
+    ["", "y", "n", path, "y", "n"],
     { folder },
   );
 
@@ -584,15 +689,25 @@ test("rotate-key imports a new key into a new KMS key, switches the stack to it,
   assert.equal(state(fresh).KeyState, "Enabled");
   assert.ok(signsAs(account, fresh, second));
   assert.ok(!existsSync(path), "the new key's file is still there");
-  assert.ok(switched.said.includes(`-c appKeyArn=${fresh}`));
+  // With no broker, the deploy it prints is the issuer alone, and it says so.
+  assert.match(
+    switched.said,
+    /Deploy the issuer now, with its setting gitHubApp\.keyArn:/,
+  );
+  assert.equal(printedContext(switched.said), appContext(fresh));
+  assert.match(switched.said, /That is the issuer-only deploy/);
   // The old key signs on through the overlap.
   assert.equal(state(old).KeyState, "Enabled");
   assert.ok(signsAs(account, old, first));
 
-  // Once the overlap is over: start, the account, retire the old key.
-  const retired = await runWizard(t, account, "rotate-key", ["", "y", "y"], {
-    folder,
-  });
+  // Once the overlap is over: start, the account, no broker, retire the old key.
+  const retired = await runWizard(
+    t,
+    account,
+    "rotate-key",
+    ["", "y", "n", "y"],
+    { folder },
+  );
 
   assert.equal(retired.status, 0, retired.said);
   assert.equal(retired.unused, 0);
@@ -609,9 +724,67 @@ test("rotate-key imports a new key into a new KMS key, switches the stack to it,
   );
 
   // Setup, run again, gives the stack the new key.
-  const after = await runWizard(t, account, "setup", ["", "y"], { folder });
+  const after = await runWizard(t, account, "setup", ["", "y", "n"], {
+    folder,
+  });
   assert.equal(after.status, 0, after.said);
   assert.equal(printedKeyArn(after.said), fresh);
+});
+
+test("rotate-key, at a deployment with a broker, prints the new key's deploy with the broker's context, at the switch and at its end", async (t) => {
+  const TEAM = "tunnel-users";
+  const account = await anAccount(t);
+  const folder = aFolder(t);
+  const setup = await runWizard(
+    t,
+    account,
+    "setup",
+    setupAnswers(downloaded(folder, aGitHubKey()), {
+      brokerAnswers: ["y", TEAM],
+    }),
+    { folder },
+  );
+  assert.equal(setup.status, 0, setup.said);
+
+  // Start, the account, a broker is deployed and its team kept, the new key's file, the
+  // issuer is deployed with it, and not yet the end of the overlap.
+  const switched = await runWizard(
+    t,
+    account,
+    "rotate-key",
+    ["", "y", "y", "", downloaded(folder, aGitHubKey()), "y", "n"],
+    { folder },
+  );
+
+  assert.equal(switched.status, 1, switched.said);
+  assert.equal(switched.unused, 0, switched.said);
+  const fresh = printedKeyArn(switched.said);
+  const whole = `${appContext(fresh)} -c organization=${ORGANIZATION} -c team=${TEAM}`;
+  assert.equal(printedContext(switched.said), whole);
+  assert.match(
+    switched.said,
+    /Deploy the whole deployment now, with the issuer's setting gitHubApp\.keyArn:/,
+  );
+  assert.match(
+    switched.said,
+    /a\s+deploy with the App's values alone removes the broker\./,
+  );
+
+  // Once the overlap is over: start, the account, the broker, retire the old key.
+  const retired = await runWizard(
+    t,
+    account,
+    "rotate-key",
+    ["", "y", "y", "", "y"],
+    { folder },
+  );
+  assert.equal(retired.status, 0, retired.said);
+  assert.equal(retired.unused, 0, retired.said);
+  assert.equal(printedContext(retired.said), whole);
+  // The deploy was made at the switch: the end asks for none.
+  const end = retired.said.slice(retired.said.lastIndexOf("gitHubApp"));
+  assert.match(end, /The issuer was deployed with this key at the switch\./);
+  assert.doesNotMatch(end, /Then deploy/);
 });
 
 // Whether the parameter is there is read with describe-parameters, inside an `if`, where
@@ -642,7 +815,7 @@ test("setup asks again for a page's document given as a site with no document's 
   const folder = aFolder(t);
   const path = downloaded(folder, aGitHubKey());
   const answers = setupAnswers(path);
-  answers.splice(answers.length - 1, 0, "https://tunnels.example.com/");
+  answers.splice(answers.indexOf(PAGE), 0, "https://tunnels.example.com/");
 
   const { status, said } = await runWizard(t, account, "setup", answers, {
     folder,

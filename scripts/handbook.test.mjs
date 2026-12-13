@@ -1959,6 +1959,31 @@ test("the GitHub page's deploy after a new App key gives the example's whole con
   );
 });
 
+test("the GitHub page says what the setup script prints for the next deploy: the issuer alone with no broker, and the broker's context with the App's values once one is deployed, as the script does (#400)", () => {
+  const wizard = read("scripts/github-app-wizard.sh");
+  // The script's two cases, as it prints them.
+  assert.match(wizard, /That is the issuer-only deploy: it makes no broker\./);
+  assert.match(wizard, /-c organization=\$ORGANIZATION -c team=\$TEAM"/);
+  assert.match(
+    wizard.replace(/"\n *say "/g, " "),
+    /a deploy with the App's values alone removes the broker\./,
+  );
+  const made = section(GITHUB_PAGE, "Make the GitHub App").replace(/\s+/g, " ");
+  assert.match(made, /it says that this is the issuer-only deploy/);
+  assert.match(
+    made,
+    /the broker's `-c organization` and `-c team` with the App's values, and says that a deploy of the App's values alone removes the broker/,
+  );
+  const replacing = section(GITHUB_PAGE, "Replacing the App's key").replace(
+    /\s+/g,
+    " ",
+  );
+  assert.match(
+    replacing,
+    /where one is, the example's context it prints is the whole of it, the broker's `-c organization` and `-c team` with the App's five values/,
+  );
+});
+
 test("the GitHub page's figures that the code sets are the code's: the seconds a refused renewal may be tried again, the parameter's and the kept file's default names, and the days before the old key is deleted (#383)", () => {
   const page = read(GITHUB_PAGE);
   const retry =
