@@ -1,0 +1,81 @@
+# GitHub team access and client compatibility in 0.2.0
+
+On 13 December 2026 we ran [#384](https://github.com/zeroae/zae-tunnel/issues/384) against [6a769e4](https://github.com/zeroae/zae-tunnel/commit/6a769e4463b8df1183c807381803694216ca669b03aad946c0b39855d9f39454) on Linux arm64. We built the CLI, browser package, CDK constructs and Lambda packages from that commit. The old executable came from the published 0.1.1 Linux arm64 archive and matched the release checksum. All times below are UTC.
+
+## What we deployed
+
+We used isolated stacks in us-east-1, a private GitHub App with read-only organisation membership access, one test team and one consenting member. The CI deployment and the earlier proof were left alone. The shortened lifetimes for this run were two minutes for access tokens, two minutes for grants and twelve minutes for a sign-in.
+
+1. We deployed the issuer without an App or brokers, along with a private bucket and CloudFront for the test page. At 05:46 both discovery documents and the public keys answered successfully. The issuer Lambda package hash matched the build.
+2. The owner registered and installed the App. We supplied its IDs, client secret and signing key to the release wizard. It wrote a SecureString and verified an RS256 signature from KMS against the App's public key. [#418](https://github.com/zeroae/zae-tunnel/issues/418) tracks removing the manual handoff for new Apps.
+3. We configured the issuer with the App. At 05:58 both discovery documents and the keys still answered at the same address. We then deployed two brokers with that issuer and no Cognito pool. A admitted the test team. B admitted nobody. At 06:00 both protected resource documents identified their own broker and the same issuer.
+4. We served the shipping browser package on a separate origin. The published client document, HTML, JavaScript and WebAssembly matched the local files byte for byte. We added a temporary second hostname to A so the device could check another address. A device trusts its registered hostname without fetching a document for it.
+
+## Sign-in and isolation
+
+The 0.2.0 CLI started from A's hostname. The issuer logged admission at sign-in and again at the code exchange at 06:03:13. The CLI listed tunnels. The page signed in separately and the owner saw a successful tunnel list. Its exchange completed at 06:03:38.
+
+The CLI used the [published client document](https://zeroae.github.io/zae-tunnel/oauth/cli.json). We checked the public file separately. The CLI request and the issued token both named that URL. The deployed issuer must fetch and validate that document before starting GitHub sign-in, as implemented in `crates/zae-tunnel-issuer/src/sign_in.rs` and `documents.rs` in the same directory. This is end-to-end evidence of the fetch. We had no access log from the hosting service.
+
+At 06:03:14 the same access token sent to `GET /tunnels` returned HTTP 200 at A and HTTP 401 at B. This checks the audience boundary independently of B's admission policy.
+
+## Client and device compatibility
+
+- In a separate deployment with the construct's own Cognito pool, we created one disposable account with email delivery suppressed. Each CLI used a fresh browser session and configuration. At 05:56:14 the 0.1.1 CLI signed in and listed tunnels. At 05:56:15–16 the 0.2.0 CLI did the same. We deleted the account and confirmed its absence at 05:56:18.
+- At A, the 0.1.1 CLI exited 1 before opening a browser. With the host redacted, it printed `broker unreachable: https://<broker-A>/.well-known/zae-tunnel answered 404`. The handbook tells operators to have users upgrade.
+- The new CLI created a tunnel. The 0.1.1 executable registered it by one-use code in a separate device configuration, added a loopback echo service and ran the foreground agent. It logged `a newer zae-tunnel is needed: this one is 0.1.1, and its broker accepts 0.2.0 or newer` once. Its address file held only A's original hostname. A session from the new CLI through that hostname returned three different challenges intact at 06:03:38–40.
+- We stopped the old agent and started the 0.2.0 agent on the same registration. It saved both addresses without an upgrade notice. Both names served the same list at `/.well-known/oauth-protected-resource`. The second name was freshly created and the system resolver had cached its earlier absence, so we used a separate resolver for the new agent. We left system DNS settings alone.
+
+## How long a removed member could still use the tunnel
+
+We opened one encrypted session from the 0.2.0 CLI to the 0.2.0 device agent. We sent a fresh random challenge about once a second on one TCP stream and compared the replies byte for byte. A separate process kept the access token from the last successful renewal in memory and called A with it about every two seconds. Neither client signed in again during this measurement.
+
+| Time | Observation |
+| --- | --- |
+| 06:04:14.943 | The session opened. |
+| 06:04:25.417 | Renewal succeeded and the access token returned HTTP 200. |
+| 06:04:25.824 | GitHub acknowledged removal. We used this as time zero and confirmed the membership was absent. |
+| 06:04:26.722 | The next renewal failed with `sign-in needed` after 0.898 seconds. The issuer logged a refusal. |
+| 06:04:26.847 | The previously issued token still returned HTTP 200. |
+| 06:06:06.918 | The first sampled HTTP 401 arrived about 101 seconds after removal. |
+| 06:06:12.630 | The last valid echo arrived after 106.806 seconds. We verified 117 echoes in all. |
+| 06:06:18.635 | The next read timed out after five seconds. We stopped sending challenges. |
+| 06:06:27.834 | We verified that GitHub had restored the same member to the original maintainer role. |
+| 06:07:13.647 | The CLI log recorded `refused: grant expired` about 168 seconds after removal. |
+
+With these settings the upper bound was 240 seconds. Both the last successful response and the later grant refusal fell within it. The timeout alone cannot establish the instant the session ended. We measured one removal, so the first refused renewal is an observation, not a guaranteed propagation delay.
+
+The foreground process kept listening locally after reporting the refusal. We stopped it and the agent manually at 06:08:30–32. We removed the temporary hostname, then verified that Route 53 and API Gateway no longer listed it, that A again advertised only its original address and that the stack outputs matched those from before the alias.
+
+## Signing back in and signing out
+
+After membership was restored, the owner signed the CLI back in at 06:09:03. The CLI listed tunnels successfully. Again the same token returned 200 at A and 401 at B. At 06:09:29 the CLI signed out and reported that the browser's sign-in was left alone. A subsequent CLI token request failed with `sign-in needed`.
+
+In the same browser tab, the owner chose **Check access** and saw one tunnel. The issuer recorded a successful renewal at 06:10:45, seven minutes into the twelve-minute window that started with the first page exchange at 06:03:38.
+
+At 06:16:10 the issuer refused that tab's next renewal and logged `the sign-in's life is over`. The intermediate renewal had not restarted the window.
+
+The page reported `sign-in needed` but left **Sign in with GitHub** disabled. The owner reloaded the tab, signed in again and saw one tunnel. The issuer logged admission at 06:17:46 and a successful exchange at 06:17:47. The owner then signed out of the page. These observations cover the sign-out actions and their visible results. We did not replay a revoked browser credential or sign the person out of GitHub.
+
+### A page that stays open needs a reload to sign in again
+
+The issuer refused the expired grant correctly. In the same `PageSignIn` instance, a refused renewal cleared the stored sign-in but left the previous access token in memory. The `signedIn` getter still returned true, so the page disabled its sign-in button. After a reload, the new instance correctly reported that the user was signed out.
+
+We reproduced this with the existing issuer fixture. Give the access token a one-second lifetime, complete sign-in, return `invalid_grant` on renewal and inspect `signedIn` on the same object immediately after the rejection. The expected value is false. The release candidate returned true even with empty storage. The existing refusal test creates a fresh instance before the refusal, so it misses the retained token. Clearing the held token when the matching saved sign-in is discarded passed this check and all 27 tests from `packages/zae-tunnel/test/issuer.test.mjs` in an isolated experiment. The live run used the unchanged candidate.
+
+## The six release gates
+
+The [proof's answer](https://github.com/zeroae/zae-tunnel/issues/352#issuecomment-7626715041) lists the gates. We used the scope agreed in [#384](https://github.com/zeroae/zae-tunnel/issues/384) for the live cases.
+
+| Gate | Result and evidence |
+| --- | --- |
+| 1. A retry cannot bypass membership | Met. The release checks a spent token that still carries a retry response. The removed-member replay test in `crates/zae-tunnel-issuer/tests/renewal.rs` passed locally, along with 25 other issuer tests across exchange, metadata, refusals and renewal. We did not replay a real credential. |
+| 2. Issuer first | Met. The staged deployment above served both discovery documents and public keys before either JWT authorizer existed. |
+| 3. Upgrade guidance and agent discovery | Met. The 0.1.1 executable results above match the guidance in `docs/sign-in/github.md`. The default agent floor check passed at 0.2.0. The new agent kept the second address. Its standard discovery document was available and the legacy path returned 404. |
+| 4. Security review coverage | Met. The sign-in rule in `scripts/ci/security-paths.sh` covers the entire issuer crate, including the renewal check, client document fetch, GitHub callback with its cookie and state, and rejection of requests missing a resource. |
+| 5. Live acceptance | The live cases ran. Re-entry after expiry required the reload described above. The browser defect remains open on this candidate. |
+| 6. Accurate metadata | Met. The live OAuth and OpenID discovery documents agreed. They listed code and refresh grants, the code response type, public client authentication, S256, revocation and client document support. They advertised neither a device grant, client credentials, secret-based authentication nor a registration endpoint. The key set exposed one public RSA key. |
+
+## Limits of the evidence
+
+Fixtures alone cover a person outside the organisation, an organisation member outside the team, a changed GitHub login, a renamed team, an unreachable GitHub API and a token signing failure. We make no claim about enterprise single sign-on, membership through a child team or rotating the App's key. We used one team, one person and one region. The run did not change a deployment's sign-in provider.
