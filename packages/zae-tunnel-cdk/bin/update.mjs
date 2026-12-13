@@ -45,12 +45,13 @@ if (stack === undefined || stack.startsWith("-")) {
 // would reach the first of the two steps alone, which would leave the second to ask (#409).
 // So each word that CDK's command line may read as it is refused, and not passed on:
 // `--yes` and `--y`, alone, with a value after `=`, or with a key after `.`, which gives it
-// an object, and a word of one dash with a `y` before any `=`, which CDK reads as a group
+// an object, as `--no-yes` with a key does too, though the object holds `false`, and a
+// word of one dash with a `y` before any `=`, which CDK reads as a group
 // of short options with `-y` among them, or at times as one with a value, such as `-e.y`.
 // To refuse that one too costs nothing a deployment needs.
 // docs/research/2026-12-12-the-yes-option-of-cdk.md has how CDK read each word, and why
 // `CDK_YES` and `CDK_Y`, which it reads too, are left alone.
-const YES = /^(--y(es)?([=.].*)?|-(?!-)[^=]*y.*)$/;
+const YES = /^(--y(es)?([=.].*)?|--no-y(es)?\..*|-(?!-)[^=]*y.*)$/;
 const yes = options.find((given) => YES.test(given));
 if (yes !== undefined) {
   console.error(
