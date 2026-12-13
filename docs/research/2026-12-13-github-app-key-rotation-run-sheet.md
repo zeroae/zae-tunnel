@@ -72,7 +72,7 @@ Take the events whose `userIdentity` is the issuer's role and whose `resources` 
 
 1. **Overlap and import.** `scripts/github-app-wizard.sh rotate-key`, up to the question whether the issuer is deployed with the new key. It makes key B's KMS key, has you generate a private key at GitHub, imports it and deletes the file. The App now lists two keys: note the new fingerprint. **Check:** `app_status` gives `200` for A and for B, and the KMS key of B is of origin `EXTERNAL` and `Enabled`. The issuer still signs with A: sign in once.
 2. **Switch.** Deploy the whole deployment with key B's ARN, with `npx zae-tunnel-cdk-update`, as the script prints. While it runs, try `zae-tunnel auth login` about every 30 seconds, and write down the time and outcome of each, the failed ones with their message and the issuer's log line. The deploy changes what the role may sign with and what the function is told, and the old settings serve until the function's update completes, so a failure in between is possible. Do not answer the script yet. **Check:** the function is configured with B, the deploy kept `IssuerUrl` and the broker, a sign-in works, and after the access token runs out a renewal works; CloudTrail shows the issuer's `Sign` with B after the deploy, and none with A after it.
-3. Answer that a member has signed in with the new key. The script goes on to retiring the old key: answer **no** to its question, so that A stays.
+3. Answer that a member has signed in with the new key. The script reads the function, records the switch and goes on to retiring the old key: answer **no** to its question, so that A stays.
 4. **Way back, before anything is deleted.** `scripts/github-app-wizard.sh rotate-key --back`. Deploy what it prints, sign in, then answer it. **Check:** the script records the way back, the function has A, a sign-in and a renewal work, CloudTrail shows `Sign` with A, and `app_status` gives `200` for both.
 5. **Forward again.** `rotate-key` once more: it has B's key already. Deploy B, check as in step 2, answer that a member has signed in, and answer **no** to the retirement until the overlap chosen for the run is over.
 6. **Retire A, and A alone.** `rotate-key`. It reads the function and goes on only with B configured; also check it refuses with the function's read denied, where the runner's permissions can be narrowed for one command. Note the time, delete the key of fingerprint A on the App's page, and check, before answering: `app_status` gives `401` for A and `200` for B. Then answer the script, which reads the function again and schedules A's KMS key for deletion in 7 days.
@@ -80,12 +80,12 @@ Take the events whose `userIdentity` is the issuer's role and whose `resources` 
 
 ## Stop and go back
 
-| What goes wrong | What to do |
-| --- | --- |
-| Import fails, or `app_status` refuses B before the switch | The issuer is on A, untouched. Delete B at GitHub and schedule the deletion of B's KMS key |
-| Sign-in or renewal fails after the switch, A still at GitHub | Before the script's question is answered, deploy the old key's ARN. After it, `rotate-key --back`. A refused App shows as `GitHub refused the App` in the issuer's log |
-| Sign-in or renewal fails after A is deleted at GitHub | There is no way back to A. Generate a new key at GitHub and import it, with `rotate-key` again. Cancelling A's KMS deletion does not help, since GitHub no longer takes A |
-| The wrong key was deleted at GitHub: B's, and not A's | `aws kms cancel-key-deletion`, then `aws kms enable-key`, on A's KMS key if it was scheduled, and `rotate-key --back` while the script still keeps A, else deploy with A |
+| What goes wrong                                              | What to do                                                                                                                                                                |
+| ------------------------------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Import fails, or `app_status` refuses B before the switch    | The issuer is on A, untouched. Once the function says A's key and a finished update, delete B at GitHub and schedule the deletion of B's KMS key                          |
+| Sign-in or renewal fails after the switch, A still at GitHub | Before the script's question is answered, deploy the old key's ARN. After it, `rotate-key --back`. A refused App shows as `GitHub refused the App` in the issuer's log    |
+| Sign-in or renewal fails after A is deleted at GitHub        | There is no way back to A. Generate a new key at GitHub and import it, with `rotate-key` again. Cancelling A's KMS deletion does not help, since GitHub no longer takes A |
+| The wrong key was deleted at GitHub: B's, and not A's        | `aws kms cancel-key-deletion`, then `aws kms enable-key`, on A's KMS key if it was scheduled, and `rotate-key --back` while the script still keeps A, else deploy with A  |
 
 ## What is recorded
 

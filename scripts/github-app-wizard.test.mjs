@@ -1647,7 +1647,10 @@ test("rotate-key tells nobody to delete a key unless the issuer's function says 
   // The operator says it is deployed, and it is not: nothing is recorded.
   const stale = await run([downloaded(folder, aGitHubKey()), "y", ""]);
   refused(stale, 1);
-  assert.match(stale.said, /is configured with arn:aws:kms:\S+, not arn:aws:kms:/);
+  assert.match(
+    stale.said,
+    /is configured with arn:aws:kms:\S+, not arn:aws:kms:/,
+  );
   assert.match(stale.said, /Nothing was recorded/);
   const fresh = printedDeploy(stale.said);
   assert.deepEqual(keptKeys(folder), { issuers: old, old: "", fresh });
@@ -1815,6 +1818,24 @@ test("rotate-key --back returns the issuer to the old key, and records it only o
   assert.match(late.said, /no old key to go back to/);
   assert.deepEqual(keptKeys(folder), { issuers: fresh, old: "", fresh: "" });
 
+  // A replacement stopped before its key was imported: the way back says that the new key
+  // still waits, and nothing of it being at GitHub.
+  const stopped = await runWizard(t, account, "rotate-key", ["", "y", "n"], {
+    folder,
+  });
+  assert.equal(stopped.status, 2, stopped.said);
+  const early = await runWizard(
+    t,
+    account,
+    "rotate-key --back",
+    ["", "y", "n", "y"],
+    { folder },
+  );
+  assert.equal(early.status, 0, early.said);
+  assert.equal(early.unused, 0, early.said);
+  assert.match(early.said, /waits for its import/);
+  assert.doesNotMatch(early.said, /stays in KMS/);
+
   // A word the script does not know starts no replacement.
   const unknown = await runWizard(t, account, "rotate-key --bak", [], {
     folder,
@@ -1878,6 +1899,37 @@ test("rotate-key, after a run that stopped between its writes, never takes one k
   assert.equal(rest.status, 0, rest.said);
   assert.equal(rest.unused, 0, rest.said);
   assert.deepEqual(keptKeys(folder), { issuers: fresh, old: "", fresh: "" });
+});
+
+test("rotate-key, given the key the issuer has already for the new one, switches nothing, so that the one key in use is never named for deletion", async (t) => {
+  const account = await anAccount(t);
+  const folder = aFolder(t);
+  const only = aGitHubKey();
+  const setup = await runWizard(
+    t,
+    account,
+    "setup",
+    setupAnswers(downloaded(folder, only)),
+    { folder },
+  );
+  assert.equal(setup.status, 0, setup.said);
+  const old = printedKeyArn(setup.said);
+
+  const same = await runWizard(
+    t,
+    account,
+    "rotate-key",
+    ["", "y", "n", downloaded(folder, only)],
+    { folder },
+  );
+  assert.equal(same.status, 1, same.said);
+  assert.equal(same.unused, 0, same.said);
+  assert.match(same.said, /the same private key/);
+  assert.doesNotMatch(
+    same.said,
+    /Is the issuer deployed|delete the key SHA256/,
+  );
+  assert.deepEqual(keptKeys(folder), { issuers: old, old: "", fresh: "" });
 });
 
 test("rotate-key, at a deployment with a broker, prints the new key's deploy with the broker's context, at the switch and at its end", async (t) => {

@@ -1863,6 +1863,13 @@ test("the GitHub page gives the replacing of the App's key as a written procedur
     text,
     /two private keys at once[^.]*is from GitHub's documentation/,
   );
+  // The command that says which key the issuer has asks for the variable the construct
+  // gives it.
+  const variable = replacing.match(/Environment\.Variables\.(\w+)/)?.[1];
+  assert.match(
+    read("packages/zae-tunnel-cdk/src/issuer.ts"),
+    new RegExp(`${variable}: app\\.keyArn`),
+  );
 });
 
 test("the GitHub page lists the seven site assumptions an operator checks, each with our answer and what it means for theirs, and says that single sign-on and a child team are claimed nowhere (#383; spec #360, site assumptions)", () => {
