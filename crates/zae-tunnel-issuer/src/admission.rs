@@ -1,6 +1,6 @@
 //! Whether a person is admitted to a broker, by its policy: one organisation and its
 //! teams, or the whole organisation where the policy says so (spec #360, decision 19).
-//! Asked of GitHub at sign-in and before every renewal.
+//! Asked of GitHub at sign-in, when the code is exchanged and before every renewal.
 //!
 //! A policy names an organisation and its teams, and GitHub is asked by their ids (spec
 //! #360, decision 20). The first time a name resolves, the issuer keeps the id it
@@ -21,6 +21,39 @@ fn unread(error: StorageError) -> Failed {
 }
 
 impl Issuer {
+    /// The login of the person `subject` names where they are admitted, now, to the broker
+    /// a grant is for, or why not: what a grant holds of them is their GitHub id.
+    pub(crate) async fn admitted_now(
+        &self,
+        subject: &str,
+        resource: &[String],
+    ) -> Result<Result<String, String>, Failed> {
+        let Some(id) = subject
+            .strip_prefix("github:")
+            .and_then(|id| id.parse().ok())
+        else {
+            return Ok(Err("the subject is no GitHub account".into()));
+        };
+        let [resource] = resource else {
+            return Ok(Err("the sign-in is for more than one broker".into()));
+        };
+        // A broker the issuer no longer has a policy for is refused before GitHub is asked.
+        if self.admission(resource).is_none() {
+            return Ok(Err("the broker has no policy".into()));
+        }
+        let Some(github) = self.github.as_ref() else {
+            return Ok(Err("the issuer has no GitHub App".into()));
+        };
+        // GitHub asks membership by login, and a login can change.
+        let Some(login) = github.login(id).await? else {
+            return Ok(Err("GitHub has no such account".into()));
+        };
+        match self.admits(github, resource, &login).await? {
+            Ok(()) => Ok(Ok(login)),
+            Err(why) => Ok(Err(format!("{login}: {why}"))),
+        }
+    }
+
     /// `Ok(())` where the person `login` is admitted to the broker that has the address
     /// `resource`, or why not. A team its policy names and GitHub does not have admits
     /// nobody through it, and a member of another team the policy lists is still

@@ -265,7 +265,7 @@ The permissions boundary of both roles, a managed policy.
 
 ## The issuer
 
-`Issuer` deploys an issuer of zae-tunnel's own. It signs the tokens a broker takes, and admits people to each broker by GitHub organisation and team, asking GitHub at sign-in and before every renewal. A broker is given its address, `BrokerIssuer.at(issuer.url)`, and nothing else of it. Several brokers may name one issuer, and each is admitted there by a policy of its own: a broker with no policy gets no token. The construct's id, in lower case, is in the names of everything it creates, `zae-tunnel-<id>-issuer`.
+`Issuer` deploys an issuer of zae-tunnel's own. It signs the tokens a broker takes, and admits people to each broker by GitHub organisation and team, asking GitHub at sign-in, at the exchange of its code and before every renewal. A broker is given its address, `BrokerIssuer.at(issuer.url)`, and nothing else of it. Several brokers may name one issuer, and each is admitted there by a policy of its own: a broker with no policy gets no token. The construct's id, in lower case, is in the names of everything it creates, `zae-tunnel-<id>-issuer`.
 
 It creates:
 
