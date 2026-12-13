@@ -65,8 +65,9 @@ const COOKIE: &str = "zae_tunnel_setup";
 /// How long a browser has from its link, which is as long as GitHub gives the whole of
 /// the manifest flow.
 const PATIENCE: Duration = Duration::from_hours(1);
-/// How long what became of a registration is kept, for a wizard run again.
-const REMEMBERED: Duration = Duration::from_hours(30 * 24);
+/// How long what became of a registration is kept, which is what stops another being
+/// offered unasked: as long as the deployment may be.
+const REMEMBERED: Duration = Duration::from_hours(3650 * 24);
 /// How long GitHub has to answer.
 const ANSWER: Duration = Duration::from_secs(10);
 
@@ -739,13 +740,10 @@ impl Issuer {
             );
         }
         let registration = match self.registration(registering).await {
-            // Once an App is made here, this return registers none.
-            Ok(Some(registration))
-                if matches!(registration.status, Status::Incomplete | Status::Registered) =>
-            {
-                return onward(None);
-            }
-            Ok(Some(registration)) => registration,
+            Ok(Some(registration)) if registration.status == Status::Opened => registration,
+            // Another form's return came first, whatever became of it: this one registers
+            // nothing, and the page says what did.
+            Ok(Some(_)) => return onward(None),
             // The form this answers was never recorded.
             Ok(None) => return gone(),
             Err(()) => return later(),
@@ -790,7 +788,14 @@ impl Issuer {
             return later();
         }
         match registering.store_secret(&made.client_secret).await {
-            Ok(()) => registration.secret_stored = true,
+            Ok(()) => {
+                registration.secret_stored = true;
+                // Recorded at once, so that a program that stops in the import leaves the
+                // secret known to be the App's.
+                if self.remember(&registration).await.is_err() {
+                    return later();
+                }
+            }
             Err(why) => tracing::error!(why, "the App's client secret was not stored"),
         }
         match registering.import_key(&made.pem).await {

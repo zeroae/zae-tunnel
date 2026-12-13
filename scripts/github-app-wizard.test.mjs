@@ -813,7 +813,7 @@ test("where one credential did not reach AWS, the next run asks for that one alo
     env: hub.env,
   });
   assert.equal(first.status, 1, first.said);
-  assert.match(first.said, /holds another secret/);
+  assert.match(first.said, /did not record/);
   assert.equal(secretOf(account).Value, "another-app-s-secret");
   assert.ok(
     signsAs(account, key, hub.pem),
@@ -833,6 +833,39 @@ test("where one credential did not reach AWS, the next run asks for that one alo
   assert.equal(second.unused, 0, second.said);
   assert.equal(secretOf(account).Value, SECRET);
   assert.doesNotMatch(second.said, /downloaded \.pem/);
+  assert.equal(hub.manifests.length, 1);
+});
+
+test("where the key did not reach KMS, the run asks for a new one alone, into the stack's key, and finds the installation with it", async (t) => {
+  const account = await anAccount(t);
+  const folder = aFolder(t);
+  // GitHub hands over a key that KMS cannot take, so its import fails.
+  const hub = await aGitHub(t, { app: { pem: aGitHubKey(3072) } });
+  const { key } = await deployed(t, account, hub);
+  const pem = aGitHubKey();
+  hub.keys.push(pem);
+  const run = await runWizard(
+    t,
+    account,
+    "setup",
+    [
+      ...newAnswers().slice(0, 7),
+      downloaded(folder, pem),
+      "", // the page's status, before the App is installed with its new key
+      "", // and after, on a page the run opens
+      PAGE,
+      "n",
+    ],
+    { folder, env: hub.env },
+  );
+
+  assert.equal(run.status, 0, run.said);
+  assert.equal(run.unused, 0, run.said);
+  assert.match(run.said, /did not reach KMS/);
+  assert.doesNotMatch(run.said, /Paste the client secret/);
+  assert.equal(secretOf(account).Value, CLIENT_SECRET);
+  assert.ok(signsAs(account, key, pem));
+  assert.match(run.said, new RegExp(`installationId: "${INSTALLATION}"`));
   assert.equal(hub.manifests.length, 1);
 });
 

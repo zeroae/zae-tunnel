@@ -83,7 +83,7 @@ The issuer signs people in at GitHub as a GitHub App of your organisation, and a
 scripts/github-app-wizard.sh setup
 ```
 
-It needs bash, the AWS CLI v2, OpenSSL 3 and `jq`, and the AWS CLI's credentials for the issuer's account and region, which may read the issuer's function's configuration, read and write its table, describe the App's key and read a parameter; for [an App that exists already](#an-app-that-exists-already), they may make a KMS key, import key material into it and sign with it, and put a parameter. It opens pages in your browser:
+It needs bash, the AWS CLI v2, OpenSSL 3 and `jq`, and the AWS CLI's credentials for the issuer's account and region, which may read the issuer's function's configuration, read and write its table, and describe the App's key and the parameters; for [an App that exists already](#an-app-that-exists-already), they may make a KMS key, import key material into it and sign with it, and put a parameter. It opens pages in your browser:
 
 1. It shows the account and region the AWS CLI reaches, and goes on once you say they are the issuer's.
 2. It asks for the issuer's address, `IssuerUrl`, and the organisation's login.
@@ -99,7 +99,7 @@ No answer of GitHub's gives an App's callback URL, so the issuer cannot read it 
 
 It ends by printing what the issuer is given: the five values of [`gitHubApp`](../reference/construct.md#githubapp), also as the example's context, the addresses for [`clientDocuments`](../reference/construct.md#clientdocuments), and the page's origin for the issuer's and each broker's `pageOrigins`. None of those is a secret. It keeps them in `./zae-tunnel-github-app.env`, so stop it at any time and run it again: it goes on from the first step that is not done. With no broker, the context it prints is the App's five values alone, and it says that this is the issuer-only deploy. Run again once a broker is deployed, it prints the example's whole context, the broker's `-c organization` and `-c team` with the App's values, and says that a deploy of the App's values alone removes the broker.
 
-No secret passes through your machine, a chat, an issue or a log, and neither is in the template: the construct is given the key's ARN and the parameter's name.
+A registration at the issuer passes neither secret through your machine, a chat, an issue or a log, and neither is in the template: the construct is given the key's ARN and the parameter's name.
 
 ### If setup stops part way
 
@@ -110,7 +110,7 @@ Run `setup` again, from the same folder. The issuer records the App's ids before
 | Before GitHub handed the App over: the page was closed, the answer was lost or late | The App's empty key, and maybe an App at GitHub | It asks whether an App from that run is there, and registers another only if you answer `n`. With one there, answer `y`, and go on as for one that exists |
 | The App was not as asked                                                            | That App at GitHub, and nothing else in AWS     | As above. Delete the App at GitHub and answer `n`                                                                                                         |
 | The App is made, one credential or both are not written                             | The App, and its ids                            | It asks for a new client secret, or a new private key, made on the App's page, for that one alone. Delete the first of each there, which nothing holds    |
-| The parameter holds another App's secret                                            | The App, and its ids                            | It writes over no parameter: delete it, once nothing uses it, and run `setup` again                                                                       |
+| The parameter holds a secret not recorded as the App's                              | The App, and its ids                            | It writes over no parameter: delete it, once nothing uses it, and run `setup` again                                                                       |
 | The App is not installed                                                            | Both credentials, in AWS                        | It opens a new link to the registration's page, where you install it                                                                                      |
 
 The deploy that gives the issuer its App ends the registration: its paths answer `404`, and the issuer's role loses its grants to import into the key and to write the parameter. A link opens nothing from then on.

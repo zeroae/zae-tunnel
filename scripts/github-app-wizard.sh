@@ -671,8 +671,8 @@ known CLIENT_SECRET_PARAMETER || {
 }
 if parameter_exists "$CLIENT_SECRET_PARAMETER"; then
   if known SECRET_MISSING; then
-    warn "The parameter $CLIENT_SECRET_PARAMETER holds another secret, not this App's: GitHub's"
-    say "did not reach it, and the wizard writes over no parameter. Delete it, once nothing"
+    warn "The parameter $CLIENT_SECRET_PARAMETER holds a secret that the issuer did not record"
+    say "as this App's, and the wizard writes over no parameter. Delete it, once nothing"
     say "uses it, and run setup again."
     exit 1
   fi
