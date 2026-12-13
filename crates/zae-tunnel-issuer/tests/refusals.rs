@@ -156,7 +156,9 @@ async fn with_no_github_app_no_token_is_issued_for_any_client_or_resource() {
 /// without one the library signs a token for any address a client names. With no broker
 /// admitted yet the list is empty, and `oauth-as` 1.2.0 then refuses every resource with
 /// `invalid_target`, at the token endpoint before it looks for the client. The client is
-/// listed, since the issuer refuses any other before the library sees it.
+/// listed, since the issuer refuses any other before the library sees it. A code the issuer
+/// finds nothing of does not reach the library: the check before an exchange refuses it
+/// (tests/exchange.rs).
 #[tokio::test(flavor = "multi_thread")]
 async fn the_library_refuses_every_resource_while_the_issuer_admits_none() {
     let mut issuer = Running::start().await;
@@ -168,12 +170,18 @@ async fn the_library_refuses_every_resource_while_the_issuer_admits_none() {
         .configure(|settings| settings.clients.registered = vec![client])
         .await;
     for resource in ["https://broker.example.test", &issuer.address] {
-        for grant in [
-            [("grant_type", "authorization_code"), ("code", "a-code")],
-            [
-                ("grant_type", "refresh_token"),
-                ("refresh_token", "a-token"),
-            ],
+        for (grant, error) in [
+            (
+                [("grant_type", "authorization_code"), ("code", "a-code")],
+                "invalid_grant",
+            ),
+            (
+                [
+                    ("grant_type", "refresh_token"),
+                    ("refresh_token", "a-token"),
+                ],
+                "invalid_target",
+            ),
         ] {
             let mut form = grant.to_vec();
             form.extend([("client_id", "a-client"), ("resource", resource)]);
@@ -182,7 +190,8 @@ async fn the_library_refuses_every_resource_while_the_issuer_admits_none() {
             let body: Value = answer.json().await.unwrap();
             println!("{} {resource}: {status} {body}", grant[0].1);
             assert_eq!(status, StatusCode::BAD_REQUEST);
-            assert_eq!(body["error"], "invalid_target");
+            assert_eq!(body["error"], error);
+            assert!(body.get("access_token").is_none(), "{body}");
         }
     }
 }

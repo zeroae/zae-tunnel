@@ -36,27 +36,24 @@ pub(crate) fn unavailable(why: &str) -> Response<Body> {
     answer
 }
 
-/// The answer where GitHub gave none to `asked`, a renewal or a code exchange: nobody is
-/// refused for it, and nothing is spent.
+/// The answer where GitHub gave none to a renewal or a code exchange: nobody is refused
+/// for it, and nothing is spent. `unreachable` and `refused` are the log's lines, which
+/// the handbook quotes.
 pub(crate) fn unanswered(
     failed: Failed,
     resource: &str,
     subject: &str,
-    asked: &str,
+    unreachable: &str,
+    refused: &str,
 ) -> Response<Body> {
     match failed {
         Failed::Unreachable(why) => {
-            tracing::error!(
-                resource,
-                subject,
-                why,
-                "GitHub could not be asked at {asked}"
-            );
+            tracing::error!(resource, subject, why, "{unreachable}");
             unavailable("GitHub could not be asked; try again")
         }
         // GitHub refuses the App itself: only its operator can put that right.
         Failed::Refused(why) => {
-            tracing::error!(resource, subject, why, "GitHub refused the App at {asked}");
+            tracing::error!(resource, subject, why, "{refused}");
             let status = StatusCode::INTERNAL_SERVER_ERROR;
             let why = "GitHub refused this issuer; tell its operator";
             token_error(status, "server_error", why)
@@ -107,7 +104,13 @@ impl Issuer {
                 let why = "the sign-in has ended; sign in again";
                 Some(token_error(StatusCode::BAD_REQUEST, "invalid_grant", why))
             }
-            Err(failed) => Some(unanswered(failed, &resource, subject, "a renewal")),
+            Err(failed) => Some(unanswered(
+                failed,
+                &resource,
+                subject,
+                "GitHub could not be asked at a renewal",
+                "GitHub refused the App at a renewal",
+            )),
         }
     }
 

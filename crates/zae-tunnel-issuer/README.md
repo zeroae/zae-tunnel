@@ -14,7 +14,7 @@ Each broker has a policy of its own at the issuer: one of the `Issuer` construct
 - `wholeOrganization: true` (`Teams::WholeOrganization`) admits every member of the organisation. Nothing else does: leaving the teams out is never read as everyone.
 - A broker with no policy gets no token.
 
-The issuer asks GitHub at sign-in and before every renewal, and it asks by GitHub's ids, not by names. The first time an organisation's login or a team's name resolves, the issuer keeps the id in its table and asks by that id from then on:
+The issuer asks GitHub at sign-in, when a client exchanges its code and before every renewal, and it asks by GitHub's ids, not by names. The first time an organisation's login or a team's name resolves, the issuer keeps the id in its table and asks by that id from then on:
 
 - A team that is renamed keeps its members.
 - A team that is deleted admits nobody through it, and the issuer keeps its id: its old name, taken by another team, admits nobody new. A member of another team the policy lists is still admitted.

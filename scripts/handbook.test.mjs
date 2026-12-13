@@ -1788,6 +1788,22 @@ test("the GitHub page quotes what a refused or removed person reads and what the
         "the sign-in has ended; sign in again",
       ],
     ],
+    "crates/zae-tunnel-issuer/src/exchange.rs": [
+      ['"refused at a code exchange"', "refused at a code exchange"],
+      ['"admitted at a code exchange"', "admitted at a code exchange"],
+      [
+        '"GitHub could not be asked at a code exchange"',
+        "GitHub could not be asked at a code exchange",
+      ],
+      [
+        '"GitHub refused the App at a code exchange"',
+        "GitHub refused the App at a code exchange",
+      ],
+      [
+        '"the sign-in has ended; sign in again"',
+        "the sign-in has ended; sign in again",
+      ],
+    ],
     "crates/zae-tunnel-client/src/sign_in/server.rs": [
       [
         "could not renew the sign-in, which is kept",

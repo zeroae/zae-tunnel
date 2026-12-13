@@ -64,7 +64,13 @@ impl Issuer {
                 }
                 Some(invalid_grant())
             }
-            Err(failed) => Some(unanswered(failed, &resource, subject, "a code exchange")),
+            Err(failed) => Some(unanswered(
+                failed,
+                &resource,
+                subject,
+                "GitHub could not be asked at a code exchange",
+                "GitHub refused the App at a code exchange",
+            )),
         }
     }
 }
