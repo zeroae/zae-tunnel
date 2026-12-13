@@ -1863,6 +1863,9 @@ test("the GitHub page gives the replacing of the App's key as a written procedur
     text,
     /two private keys at once[^.]*is from GitHub's documentation/,
   );
+  // Replacing the key is emergency recovery, and a key someone else may hold is told apart.
+  assert.match(text, /does not require[^.]*on a schedule/);
+  assert.match(text, /someone else may hold[^|]*there is no going back/);
   // The command that says which key the issuer has asks for the variable the construct
   // gives it.
   const variable = replacing.match(/Environment\.Variables\.(\w+)/)?.[1];

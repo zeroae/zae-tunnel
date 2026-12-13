@@ -1484,6 +1484,12 @@ test("rotate-key imports a new key into a new KMS key, switches the stack to it,
   assert.equal(switched.status, 1, switched.said);
   assert.equal(switched.unused, 0, switched.said);
   assert.match(switched.said, /without downtime has been verified/);
+  // A key that someone else may hold is replaced at once, with no overlap.
+  assert.match(switched.said, /someone else may hold the old key, switch now/);
+  assert.match(
+    switched.said,
+    /someone else may hold the old key, retire it now/,
+  );
   const fresh = printedKeyArn(switched.said);
   assert.notEqual(fresh, old);
   const state = (arn) =>
@@ -1594,6 +1600,7 @@ test("rotate-key, told no sign-in has worked since the switch, keeps the old key
   assert.equal(run.unused, 0, run.said);
   // The deploy it asks for is made with the update command, which keeps the issuer's URL.
   assert.match(run.said, /npx zae-tunnel-cdk-update <stack>/);
+  assert.match(run.said, /nobody else may hold the old one, go back/);
   // It does not say what the issuer signs with, which it cannot know once a deploy was
   // asked for, and the last deploy it prints is the one with the old key.
   assert.doesNotMatch(run.said, /the issuer still signs with/);
@@ -1612,6 +1619,7 @@ test("rotate-key, told no sign-in has worked since the switch, keeps the old key
   assert.equal(back.status, 0, back.said);
   assert.equal(back.unused, 0, back.said);
   assert.equal(printedContext(back.said), appContext(old));
+  assert.match(back.said, /Never go back to a key that someone else may hold/);
   assert.deepEqual(keptKeys(folder), before);
   assert.equal(before.issuers, old);
   assert.notEqual(before.fresh, "");
@@ -1967,6 +1975,140 @@ test("rotate-key, given the key the issuer has already for the new one, switches
     /the same private key|schedule its deletion/,
   );
   assert.deepEqual(keptKeys(folder), { issuers: old, old: "", fresh });
+});
+
+test("the setup script's help says that replacing the App's key is emergency recovery, on no schedule, and that there is no going back to a key someone else may hold", () => {
+  const help = spawnSync(
+    "bash",
+    [join(root, "scripts/github-app-wizard.sh"), "--help"],
+    { encoding: "utf8" },
+  );
+  assert.equal(help.status, 0, help.stderr);
+  const text = help.stdout.replace(/\s+/g, " ");
+  assert.match(text, /Emergency recovery/);
+  assert.match(text, /no rotation on a schedule/);
+  assert.match(text, /Never for a key that someone else may hold/);
+});
+
+// An emergency is when the old KMS key may be of no use any more. Each row is a state it
+// can be in, met by one replacement after another on one deployment.
+test("rotate-key replaces a key whose KMS key is disabled, scheduled for deletion or gone, and names for deletion no key it cannot tell from the new one", async (t) => {
+  const account = await anAccount(t);
+  const folder = aFolder(t);
+  const first = aGitHubKey();
+  const setup = await runWizard(
+    t,
+    account,
+    "setup",
+    setupAnswers(downloaded(folder, first)),
+    { folder },
+  );
+  assert.equal(setup.status, 0, setup.said);
+  const state = (arn) =>
+    account.aws("kms", "describe-key", "--key-id", arn).KeyMetadata.KeyState;
+  const print = (pem) =>
+    `SHA256:${createHash("sha256")
+      .update(createPublicKey(pem).export({ type: "spki", format: "der" }))
+      .digest("base64")}`;
+  const schedule = (arn) =>
+    account.aws(
+      ...["kms", "schedule-key-deletion", "--key-id", arn],
+      ...["--pending-window-in-days", "7"],
+    );
+  const run = (answers) =>
+    runWizard(t, account, "rotate-key", ["", "y", "n", ...answers], { folder });
+  const done = (result, status = 0) => {
+    assert.equal(result.status, status, result.said);
+    assert.equal(result.unused, 0, result.said);
+  };
+
+  // Disabled, as an operator may leave a key they distrust: KMS still gives its public
+  // half, so the run is the usual one.
+  const one = keptKeys(folder).issuers;
+  account.aws("kms", "disable-key", "--key-id", one);
+  const second = aGitHubKey();
+  const disabled = await run([
+    downloaded(folder, second),
+    deploys(t, account),
+    "",
+    "y",
+  ]);
+  done(disabled);
+  assert.ok(disabled.said.includes(`delete the key ${print(first)}`));
+  assert.equal(state(one), "PendingDeletion");
+
+  // Scheduled for deletion: its public half cannot be read. Told that the new key is not
+  // the one just made, the script switches nothing.
+  const two = keptKeys(folder).issuers;
+  schedule(two);
+  const third = aGitHubKey();
+  const refused = await run([downloaded(folder, third), "n"]);
+  done(refused, 1);
+  assert.match(refused.said, /does not give the public half of the old key/);
+  assert.doesNotMatch(refused.said, /Is the issuer deployed|delete the/);
+  assert.deepEqual(keptKeys(folder), { issuers: two, old: "", fresh: "" });
+
+  // Told that it is, it goes on to the end, naming the key to keep, and schedules no
+  // deletion a second time.
+  const pending = await run([
+    downloaded(folder, third),
+    "y",
+    deploys(t, account),
+    "y",
+  ]);
+  done(pending);
+  assert.ok(
+    pending.said.includes(`delete the old key, and not ${print(third)}`),
+    pending.said,
+  );
+  assert.doesNotMatch(
+    pending.said,
+    /delete the key SHA256|cancel-key-deletion/,
+  );
+  assert.equal(state(two), "PendingDeletion");
+  const three = keptKeys(folder).issuers;
+  assert.notEqual(three, two);
+  assert.equal(state(three), "Enabled");
+
+  // Gone: KMS has no key of the ARN that is kept.
+  const gone = three.replace(/[0-9a-f]{12}$/, "000000000000");
+  writeFileSync(
+    envFile(folder),
+    `${readFileSync(envFile(folder), "utf8")}APP_KEY_ARN='${gone}'\n`,
+  );
+  const fourth = aGitHubKey();
+  const missing = await run([
+    downloaded(folder, fourth),
+    "y",
+    deploys(t, account),
+    "y",
+  ]);
+  done(missing);
+  assert.ok(
+    missing.said.includes(`delete the old key, and not ${print(fourth)}`),
+    missing.said,
+  );
+  const four = keptKeys(folder).issuers;
+  assert.deepEqual(keptKeys(folder), { issuers: four, old: "", fresh: "" });
+
+  // The old file was given again, and confirmed by mistake. Once KMS gives the old key's
+  // public half again, the two are found the same, and no key is named for deletion.
+  schedule(four);
+  const again = await run([
+    downloaded(folder, fourth),
+    "y",
+    deploys(t, account),
+    "n",
+  ]);
+  done(again, 1);
+  account.aws("kms", "cancel-key-deletion", "--key-id", four);
+  account.aws("kms", "enable-key", "--key-id", four);
+  const same = await run([]);
+  done(same, 1);
+  assert.match(same.said, /hold the same private key/);
+  assert.doesNotMatch(same.said, /delete the key SHA256|delete the old key/);
+  assert.equal(state(four), "Enabled");
+  assert.equal(keptKeys(folder).old, "");
 });
 
 test("rotate-key, at a deployment with a broker, prints the new key's deploy with the broker's context, at the switch and at its end", async (t) => {

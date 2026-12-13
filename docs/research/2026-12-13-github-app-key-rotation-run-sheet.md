@@ -2,9 +2,14 @@
 
 **Not run.** Nothing below has been done at GitHub or at AWS. This is the plan for the live part of [#426](https://github.com/zeroae/zae-tunnel/issues/426), of the procedure the handbook gives in [Replacing the App's key](../sign-in/github.md#replacing-the-apps-key). The owner approves each change to a GitHub organisation, team or App, and to an AWS account, before it is made. A result goes into this file, under [What is recorded](#what-is-recorded), from the run and from nothing else.
 
+Replacing the key is emergency recovery: zae-tunnel requires no rotation on a schedule, and nothing here sets one up. The run rehearses that recovery on a disposable deployment.
+
 ## From documentation
 
-- GitHub, [Managing private keys for GitHub Apps](https://docs.github.com/en/apps/creating-github-apps/authenticating-with-a-github-app/managing-private-keys-for-github-apps): an App may hold up to 25 private keys, GitHub keeps only the public half of each, a key is deleted only once another exists, and a key's fingerprint is the SHA-256 of its public half in base64.
+- GitHub, [Managing private keys for GitHub Apps](https://docs.github.com/en/apps/creating-github-apps/authenticating-with-a-github-app/managing-private-keys-for-github-apps): an App may hold up to 25 private keys, GitHub keeps only the public half of each, a key is deleted only once another exists, and a key's fingerprint is the SHA-256 of its public half in base64. A private key does not expire.
+- GitHub, [Best practices for creating a GitHub App](https://docs.github.com/en/apps/creating-github-apps/about-creating-github-apps/best-practices-for-creating-a-github-app): for a compromised key, generate a new one, update the app to use it, and delete the old one.
+- GitHub, [Generating an installation access token](https://docs.github.com/en/apps/creating-github-apps/authenticating-with-a-github-app/generating-an-installation-access-token-for-a-github-app): a token expires after 1 hour. None of the pages read says that deleting a private key ends a token already made with it.
+- AWS, [Key states of AWS KMS keys](https://docs.aws.amazon.com/kms/latest/developerguide/key-state.html): `GetPublicKey` and `ScheduleKeyDeletion` are refused of a key pending deletion, and `DescribeKey` is not. The table gives `GetPublicKey` of a disabled key as working, where [the call's own page](https://docs.aws.amazon.com/kms/latest/APIReference/API_GetPublicKey.html) lists `DisabledException`, so the script assumes neither. The local emulator, 1.0.1020 on 2026-12-13, read a disabled key, refused one pending deletion with `KMSInvalidStateException`, and answered `NotFoundException` for an ARN it had no key of.
 - AWS, [CancelKeyDeletion](https://docs.aws.amazon.com/kms/latest/APIReference/API_CancelKeyDeletion.html): the key's state is then `Disabled`, until `EnableKey`. The local emulator does the same.
 - AWS, [Lambda function states](https://docs.aws.amazon.com/lambda/latest/dg/functions-states.html): invocations use the previous configuration until an update completes.
 - AWS, [Logging AWS KMS API calls with CloudTrail](https://docs.aws.amazon.com/kms/latest/developerguide/logging-using-cloudtrail.html): cryptographic operations are logged, as `Sign`.
@@ -98,7 +103,7 @@ Sanitised: no account id, App id, key ARN, fingerprint in full, token or secret.
 
 ## Limits of the measurement
 
-One person, one region, one team, one short window, sign-ins sampled by hand about every 30 seconds: an interruption shorter than the gap between two attempts is not seen. A run with no failure does not show that the change needs no downtime, and nothing may say so. An overlap of hours is not the overlap of weeks that an operator may keep. SAML single sign-on and a child team are not tried.
+One person, one region, one team, one short window, sign-ins sampled by hand about every 30 seconds: an interruption shorter than the gap between two attempts is not seen. A run with no failure does not show that the change needs no downtime, and nothing may say so. An overlap of hours is not the overlap of weeks that an operator may keep. The run replaces a key that is still trusted and usable: the order for a key that someone else may hold, with no overlap and no way back, is not run, and neither is replacing a key whose KMS key is disabled, pending deletion or gone, which the script's tests try on the emulator alone. SAML single sign-on and a child team are not tried.
 
 ## Cleanup
 
