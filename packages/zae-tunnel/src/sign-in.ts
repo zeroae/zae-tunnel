@@ -317,10 +317,13 @@ export class PageSignIn {
 
   /**
    * A current access token: the one held, or a renewed one when that is about to
-   * expire. Nobody is asked anything; with no sign-in it fails with `sign-in needed`. A
-   * renewal that the issuer could not answer fails with `broker unreachable` and keeps
-   * the sign-in, so that it can be tried again; only one the issuer refuses as
-   * `invalid_grant` ends the sign-in, with `sign-in needed`.
+   * expire. Nobody is asked anything; with no sign-in it fails with `sign-in needed`.
+   * A renewal first reads what the broker and its issuer say again, and fails with
+   * `sign-in needed`, sending nothing, where the issuer or the client is another one
+   * than the sign-in was made with. A renewal that could not read them, or that the
+   * issuer could not answer, fails with `broker unreachable` and keeps the sign-in, so
+   * that it can be tried again; only one the issuer refuses as `invalid_grant` ends the
+   * sign-in, with `sign-in needed`.
    */
   readonly accessToken = (): string | Promise<string> => {
     const held = this.#held;
@@ -336,15 +339,14 @@ export class PageSignIn {
 
   async #renew(): Promise<string> {
     const signOuts = this.#signOuts;
-    const signedIn = this.#kept().signedIn;
-    if (signedIn === undefined) {
-      this.#held = undefined;
-      throw new TunnelError(
-        "sign-in needed",
-        "nobody is signed in on this tab",
-      );
-    }
-    const server = await this.#serverOf();
+    // With no sign-in, nothing is read.
+    this.#toRenew();
+    // Read anew, since a page that stays open may have read it long ago. A read that
+    // fails leaves what the page had read.
+    const server = await readServer(new URL(this.broker), this.#clientDocument);
+    this.#server = Promise.resolve(server);
+    // Taken after that read: a sign-out meanwhile has forgotten it, and nothing is sent.
+    const signedIn = this.#toRenew();
     // The client id is worked out again, and is the one the refresh token was given to,
     // at the issuer that gave it, or nothing is sent.
     if (
@@ -383,6 +385,19 @@ export class PageSignIn {
       });
     }
     return tokens.access_token;
+  }
+
+  /** The sign-in that the tab keeps now, to renew from, or `sign-in needed`. */
+  #toRenew(): NonNullable<Kept["signedIn"]> {
+    const signedIn = this.#kept().signedIn;
+    if (signedIn === undefined) {
+      this.#held = undefined;
+      throw new TunnelError(
+        "sign-in needed",
+        "nobody is signed in on this tab",
+      );
+    }
+    return signedIn;
   }
 
   /**
