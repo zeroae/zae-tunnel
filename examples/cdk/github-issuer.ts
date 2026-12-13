@@ -3,14 +3,15 @@
 // broker's authorizer, so the issuer answers first, and the stack comes up in three
 // deploys of this one app, each given more context:
 //
-//   1. cdk deploy
-//        The issuer alone. It serves its metadata and its keys, and signs nobody in.
-//        GitHubCallback is the callback to register the GitHub App with.
+//   1. cdk deploy -c setupOrganization=<login>
+//        The issuer alone, which registers a new GitHub App: it serves its metadata, its
+//        keys and the App's registration, and signs nobody in. Leave the context out for
+//        an App that exists already. GitHubCallback is the App's callback.
 //   2. cdk deploy -c appId=<id> -c appClientId=<id> -c installationId=<id> \
 //        -c appKeyArn=<the key's ARN> -c clientSecretParameter=<the parameter's name>
 //        The issuer with its App. Still no broker. Between the two, the operator runs
 //        scripts/github-app-wizard.sh setup, which registers the App and ends by
-//        printing this context.
+//        printing this context. It takes the registration away.
 //   3. The second's context, and -c organization=<login> -c team=<name>
 //        Adds the broker, which the issuer admits the team's members to.
 //
@@ -32,8 +33,13 @@ const required = (name: string): string => {
 };
 
 const appId = context("appId");
+const setupOrganization = context("setupOrganization");
 const issuer = new Issuer(stack, "github", {
   clientDocuments: ["https://zeroae.github.io/zae-tunnel/oauth/cli.json"],
+  gitHubAppSetup:
+    setupOrganization === undefined
+      ? undefined
+      : { organization: setupOrganization },
   gitHubApp:
     appId === undefined
       ? undefined

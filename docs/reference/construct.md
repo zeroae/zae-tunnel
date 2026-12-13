@@ -272,13 +272,14 @@ It creates:
 - An HTTP API with no authorizer, `zae-tunnel-<id>-issuer`, since everyone who calls an issuer has no token yet, and the issuer's Lambda behind it, `zae-tunnel-<id>-issuer`, with its log group, which keeps logs for a month. The API answers no preflight itself: the issuer answers a page of an origin it lists ([`pageOrigins`](#issuer-settings)).
 - A DynamoDB table, `zae-tunnel-<id>-issuer`, billed by request, with an index `families`.
 - A KMS key that signs its tokens, RSA 2048, with the alias `zae-tunnel-<id>-issuer`: about $1 a month.
-- Its role, which is the Lambda's own, with a managed policy. It may write its log, use its table, sign with the token key and read the key's public half. With a GitHub App it may also sign with the App's key and do nothing else with it, and read the one parameter that holds the App's client secret.
+- Its role, which is the Lambda's own, with a managed policy. It may write its log, use its table, sign with the token key and read the key's public half. With a GitHub App it may also sign with the App's key and do nothing else with it, and read the one parameter that holds the App's client secret. With [`gitHubAppSetup`](#githubappsetup) and no App it may instead import a private key into the App's key, and put and read the parameter.
+- With `gitHubAppSetup` and no App, the App's KMS key: RSA 2048, whose use is to sign, made with no material. It stays when the deploy that gives the issuer its App drops it from the stack.
 
-It creates no GitHub App, no key for the App and no parameter. The App's private key is imported into a KMS key that only signs, and its client secret is typed into a standard `SecureString` parameter of AWS's own key for Systems Manager; the construct is given the key's ARN and the parameter's name, and no secret is in the template. Nothing of it runs all month: an idle deployment with an issuer of its own has three KMS keys, the broker's, the issuer's and the App's, about $3 a month.
+It creates no GitHub App and no parameter, and, without `gitHubAppSetup`, no key for the App. The App's private key is imported into a KMS key that only signs, and its client secret is put into a standard `SecureString` parameter of AWS's own key for Systems Manager; the construct is given the key's ARN and the parameter's name, and no secret is in the template. Nothing of it runs all month: an idle deployment with an issuer of its own has three KMS keys, the broker's, the issuer's and the App's, about $3 a month.
 
 **The order.** API Gateway reads an issuer's OpenID configuration as it makes a broker's authorizer that names it, so the issuer has to answer first ([measured](https://github.com/zeroae/zae-tunnel/blob/main/docs/research/2026-12-04-aws-session-behaviour.md#12-api-gateway-reads-an-issuers-openid-configuration-as-it-makes-a-jwt-authorizer-that-names-it)). A deployment comes up in three deploys of one app, each with more given to it:
 
-1. The issuer alone. It serves its metadata and its keys, and refuses every sign-in. Its `gitHubCallback`, a property of the construct, is the address to register the GitHub App with.
+1. The issuer alone. It serves its metadata and its keys, and refuses every sign-in. With [`gitHubAppSetup`](#githubappsetup) it also registers a new GitHub App, which the setup script starts. Its `gitHubCallback`, a property of the construct, is the App's callback.
 2. The issuer with its [`gitHubApp`](#issuer-settings). Still no broker.
 3. The brokers, each at the issuer's address, and each admitted there.
 
@@ -425,6 +426,26 @@ The ARN of the KMS key that holds the App's private key as imported material: an
 The name of the standard `SecureString` parameter that holds the App's client secret, in the issuer's account and region, encrypted with AWS's own key for Systems Manager. The issuer reads it as it starts, and its role may read that one parameter and no other ([measured](https://github.com/zeroae/zae-tunnel/blob/main/docs/research/2026-12-04-aws-session-behaviour.md#13-a-role-reads-a-securestring-of-awss-own-key-for-systems-manager-with-ssmgetparameter-alone)). A parameter encrypted with a key of your own needs a grant of that key's, which the role does not hold.
 
 - **Limits:** a parameter's name as it is written, such as `/zae-tunnel/github-app-client-secret`: letters, digits, `_`, `.`, `-` and `/`, beginning with `/` where it has one.
+
+### `gitHubAppSetup`
+
+Registers a new GitHub App at this issuer, for the first deploy. The issuer then serves a registration under `/setup/github`, which a person starts with the setup script ([Admit by GitHub team](../sign-in/github.md#make-the-github-app)): it sends GitHub the App's manifest, and puts the App's client secret into its parameter and its private key into the App's KMS key, so that the operator copies neither.
+
+- **Default:** none. An App that exists already is set up by the setup script, with no setting here.
+- **With `gitHubApp`:** ignored. The deploy that gives the issuer its App takes the registration and its grants away, and the setup paths answer `404`.
+
+**`organization`**
+
+The organisation's login at GitHub, which the App is registered under.
+
+- **Limits:** a login: letters, digits and single hyphens between them, 39 at most.
+
+**`clientSecretParameter`**
+
+The name of the `SecureString` parameter the App's client secret goes into, in the issuer's account and region. It must not be there: a new App's secret is written over none.
+
+- **Default:** `/zae-tunnel/github-app-client-secret`.
+- **Limits:** as `gitHubApp`'s.
 
 ### `disposable`
 

@@ -296,6 +296,42 @@ test("github-issuer.ts comes up in three deploys, the issuer first, then its App
   }
 });
 
+// #418, ADR 0014: the first deploy may register a new App, and the second, with the App,
+// takes the registration away.
+test("github-issuer.ts registers a new App in the first deploy alone, and the second drops its grants and keeps its key and URL", (t) => {
+  const first = synthesise(t, "github-issuer.ts", "zae-tunnel-home", {
+    setupOrganization: "example",
+  });
+  const second = synthesise(t, "github-issuer.ts", "zae-tunnel-home", {
+    ...APP,
+    // Left in the context, and ignored: the App is given.
+    setupOrganization: "example",
+  });
+  assert.equal(
+    issuerVariables(first).ZAE_TUNNEL_ISSUER_SETUP_ORGANIZATION,
+    "example",
+  );
+  assert.deepEqual(
+    Object.keys(issuerVariables(second)).filter((name) =>
+      name.includes("_SETUP_"),
+    ),
+    [],
+  );
+  // Only the App's key leaves the stack, and it is kept.
+  const dropped = inventory(first).filter(
+    (each) => !inventory(second).includes(each),
+  );
+  assert.equal(dropped.length, 1, dropped.join(", "));
+  const [id, type] = dropped[0].split(" ");
+  assert.equal(type, "AWS::KMS::Key");
+  assert.equal(first.Resources[id].UpdateReplacePolicy, "Retain");
+  assert.equal(first.Resources[id].DeletionPolicy, "RetainExceptOnCreate");
+  assert.doesNotMatch(
+    JSON.stringify(second),
+    /ImportKeyMaterial|PutParameter|SETUP_/,
+  );
+});
+
 test("github-issuer.ts makes no broker before the App, which is the order's second step", () => {
   const out = mkdtempSync(join(tmpdir(), "zae-tunnel-cdk-example-"));
   try {

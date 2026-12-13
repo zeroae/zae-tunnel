@@ -1,0 +1,814 @@
+//! The registration of a new GitHub App from a manifest, at an issuer that has none yet
+//! (GitHub's "Registering a GitHub App from a manifest"; #418, ADR 0014). The construct
+//! gives the issuer this for the first deploy alone, with the grants it needs for it, and
+//! the next deploy, which gives the issuer its App, takes both away. Without it, or with an
+//! App, the issuer's setup paths are not found.
+//!
+//! The operator starts it: their wizard writes a one-time link into the issuer's table,
+//! which only someone who may write there can do, and opens it in their browser. The link
+//! works once and ties the flow to that browser by a cookie. The browser sends the
+//! manifest to GitHub, the operator approves the App there, and GitHub sends the browser
+//! back with a code, which the issuer exchanges once. The App's client secret goes into
+//! its parameter and its private key into its KMS key, and neither is kept anywhere else,
+//! logged or shown. What became of the App is kept in the table, where the wizard reads
+//! it.
+
+use std::time::{Duration, SystemTime, UNIX_EPOCH};
+
+use aes_kw::{KeyInit, KwpAes256};
+use aws_sdk_kms::{
+    Client as Kms,
+    primitives::Blob,
+    types::{AlgorithmSpec, ExpirationModelType, KeyState, WrappingKeySpec},
+};
+use aws_sdk_ssm::{Client as Ssm, types::ParameterType};
+use aws_types::SdkConfig;
+use base64::{Engine, engine::general_purpose::URL_SAFE_NO_PAD};
+use http::{HeaderValue, Method, Request, StatusCode, header};
+use lambda_http::{Body, Response};
+use rsa::{
+    Oaep, PrivateKey, PublicKey,
+    pkcs1::DecodeRsaPrivateKey,
+    pkcs1v15::{Signature, VerifyingKey},
+    pkcs8::{DecodePrivateKey, DecodePublicKey, EncodePrivateKey},
+    signature::Verifier,
+    traits::PublicKeyParts,
+};
+use serde::{Deserialize, Serialize};
+use serde_json::{Value, json};
+use sha2::{Digest, Sha256};
+use url::{Url, form_urlencoded};
+use zae_tunnel_native::Http;
+
+use crate::{Issuer, keys::Key, sign_in};
+
+/// The page of a registration: a link opens here, and the browser stays here.
+pub const PAGE: &str = "/setup/github";
+/// Where GitHub sends the browser back to, which is not where it sends a person who signs
+/// in ([`sign_in::CALLBACK`]).
+pub const CALLBACK: &str = "/setup/github/callback";
+
+/// The record of a one-time link, which the operator's wizard writes, found by the link's
+/// token. Its value is `{"again": <bool>}`.
+pub const LINK: &str = "setup-link";
+/// The one record of what became of the registration, which the wizard reads.
+pub const RESULT: &str = "setup-result";
+/// The key of [`RESULT`].
+pub const APP: &str = "app";
+/// The browser a link opened, by its cookie.
+const BROWSER: &str = "setup-browser";
+/// A registration form's `state`, which GitHub sends back.
+const STATE: &str = "setup-state";
+
+const COOKIE: &str = "zae_tunnel_setup";
+
+/// How long a browser has from its link, which is as long as GitHub gives the whole of
+/// the manifest flow.
+const PATIENCE: Duration = Duration::from_hours(1);
+/// How long what became of a registration is kept, for a wizard run again.
+const REMEMBERED: Duration = Duration::from_hours(30 * 24);
+/// How long GitHub has to answer.
+const ANSWER: Duration = Duration::from_secs(10);
+
+/// What the construct gives an issuer that registers its App.
+#[derive(Clone, Debug)]
+pub struct Setup {
+    /// GitHub's site: `https://github.com/`.
+    pub web: Url,
+    /// GitHub's API: `https://api.github.com/`.
+    pub api: Url,
+    /// The organisation the App is registered under.
+    pub organization: String,
+    /// The ARN of the empty KMS key the App's private key goes into.
+    pub key: String,
+    /// The name of the parameter the App's client secret goes into.
+    pub parameter: String,
+}
+
+/// The one [`Setup`] with what asks AWS and GitHub.
+pub(crate) struct Registering {
+    setup: Setup,
+    kms: Kms,
+    ssm: Ssm,
+    http: Http,
+}
+
+#[derive(Serialize, Deserialize)]
+struct Opened {
+    /// Whether to offer a registration though an App may exist from one before.
+    again: bool,
+}
+
+#[derive(Serialize, Deserialize)]
+struct Sent {
+    /// The digest of the browser's cookie.
+    cookie: String,
+}
+
+#[derive(Clone, Copy, Debug, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+enum Status {
+    /// The form is in a browser: GitHub may make the App from it.
+    Opened,
+    /// GitHub sent the browser back, and did not hand the App over: it may exist.
+    Lost,
+    /// GitHub made an App that is not as asked. Nothing was written.
+    Refused,
+    /// The App is made, and a credential of its did not reach AWS.
+    Incomplete,
+    /// The App is made, and both its credentials are in AWS.
+    Registered,
+}
+
+#[derive(Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct Registration {
+    status: Status,
+    key: String,
+    parameter: String,
+    /// The digest of the cookie of the browser the form is in.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    browser: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    app_id: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    client_id: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    slug: Option<String>,
+    secret_stored: bool,
+    key_imported: bool,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    installation_id: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    problem: Option<String>,
+}
+
+/// The App as GitHub hands it over. No `Debug`: it holds both credentials.
+struct Made {
+    id: String,
+    client_id: String,
+    slug: String,
+    client_secret: String,
+    pem: String,
+}
+
+fn random() -> String {
+    let mut bytes = [0; 32];
+    getrandom::fill(&mut bytes).expect("the system has randomness");
+    URL_SAFE_NO_PAD.encode(bytes)
+}
+
+fn digest(secret: &str) -> String {
+    URL_SAFE_NO_PAD.encode(Sha256::digest(secret.as_bytes()))
+}
+
+fn escape(text: &str) -> String {
+    text.replace('&', "&amp;")
+        .replace('<', "&lt;")
+        .replace('>', "&gt;")
+        .replace('"', "&quot;")
+}
+
+fn document(status: StatusCode, heading: &str, body: &str) -> Response<Body> {
+    let page = format!(
+        "<!doctype html><meta charset=\"utf-8\"><title>zae-tunnel: the GitHub App</title>\n<h1>{}</h1>\n{body}\n",
+        escape(heading)
+    );
+    let mut answer = Response::new(Body::Text(page));
+    *answer.status_mut() = status;
+    let headers = answer.headers_mut();
+    let set = [
+        (header::CONTENT_TYPE, "text/html; charset=utf-8"),
+        (header::CACHE_CONTROL, "no-store"),
+        (header::REFERRER_POLICY, "no-referrer"),
+        (header::CONTENT_SECURITY_POLICY, "default-src 'none'"),
+    ];
+    for (name, value) in set {
+        headers.insert(name, HeaderValue::from_static(value));
+    }
+    answer
+}
+
+fn paragraph(text: &str) -> String {
+    format!("<p>{}</p>\n", escape(text))
+}
+
+fn told(status: StatusCode, heading: &str, text: &str) -> Response<Body> {
+    document(status, heading, &paragraph(text))
+}
+
+fn gone() -> Response<Body> {
+    told(
+        StatusCode::GONE,
+        "This link no longer works",
+        "It was used, or an hour has passed. Run the setup wizard again for a new one.",
+    )
+}
+
+fn later() -> Response<Body> {
+    told(
+        StatusCode::SERVICE_UNAVAILABLE,
+        "Try again",
+        "AWS did not answer. Run the setup wizard again in a moment.",
+    )
+}
+
+/// Back to the page, away from an address that holds a token or a code.
+fn onward(cookie: Option<&str>) -> Response<Body> {
+    let mut answer = Response::new(Body::Empty);
+    *answer.status_mut() = StatusCode::SEE_OTHER;
+    let headers = answer.headers_mut();
+    headers.insert(header::LOCATION, HeaderValue::from_static(PAGE));
+    headers.insert(header::CACHE_CONTROL, HeaderValue::from_static("no-store"));
+    if let Some(cookie) = cookie {
+        let set = format!(
+            "{COOKIE}={cookie}; Path={PAGE}; Max-Age={}; Secure; HttpOnly; SameSite=Lax",
+            PATIENCE.as_secs()
+        );
+        if let Ok(set) = HeaderValue::from_str(&set) {
+            headers.insert(header::SET_COOKIE, set);
+        }
+    }
+    answer
+}
+
+/// The one value of `name`, or `None` where there is none or more than one.
+fn one<'a>(pairs: &'a [(String, String)], name: &str) -> Option<&'a str> {
+    let mut found = pairs.iter().filter(|(key, _)| key == name);
+    let first = found.next()?;
+    found.next().is_none().then_some(first.1.as_str())
+}
+
+fn pairs(query: &str) -> Vec<(String, String)> {
+    let pairs = form_urlencoded::parse(query.as_bytes());
+    pairs.into_owned().collect()
+}
+
+fn cookie(headers: &str) -> Option<&str> {
+    headers.split(';').find_map(|cookie| {
+        let (name, value) = cookie.trim().split_once('=')?;
+        (name == COOKIE).then_some(value)
+    })
+}
+
+fn members_read_alone(permissions: &Value) -> bool {
+    let read = |value: &Value| value.as_str() == Some("read");
+    read(&permissions["members"])
+        && permissions.as_object().is_some_and(|all| {
+            all.iter()
+                .all(|(name, access)| (name == "members" || name == "metadata") && read(access))
+        })
+}
+
+fn same_login(login: &Value, organization: &str) -> bool {
+    login
+        .as_str()
+        .is_some_and(|login| login.eq_ignore_ascii_case(organization))
+}
+
+/// The App, where what GitHub says of it is what was asked for, and why not where not. No
+/// answer of GitHub's gives an App's callback URLs, so that one is not here: it is the
+/// manifest's, and GitHub's page lets the operator change nothing of it but the name.
+fn made(app: &Value, organization: &str, address: &str) -> Result<Made, String> {
+    let mut wrong = Vec::new();
+    let owner = &app["owner"];
+    if owner["type"] != "Organization" || !same_login(&owner["login"], organization) {
+        wrong.push(format!(
+            "it belongs to {}, not to the organisation {organization}",
+            owner["login"]
+        ));
+    }
+    if !members_read_alone(&app["permissions"]) {
+        wrong.push(format!(
+            "its permissions are {}, not Members read alone",
+            app["permissions"]
+        ));
+    }
+    if !app["events"].as_array().is_some_and(Vec::is_empty) {
+        wrong.push("it subscribes to events".to_owned());
+    }
+    let homepage = app["external_url"].as_str().unwrap_or_default();
+    if homepage.trim_end_matches('/') != address {
+        wrong.push("its homepage is not the issuer's address".to_owned());
+    }
+    let text = |name: &str, allowed: fn(u8) -> bool| {
+        let value = app[name].as_str().filter(|value| !value.is_empty())?;
+        value.bytes().all(allowed).then(|| value.to_owned())
+    };
+    let id = app["id"].as_u64();
+    let slug = text("slug", |b| b.is_ascii_alphanumeric() || b == b'-');
+    let client_id = text("client_id", |b| {
+        b.is_ascii_alphanumeric() || b"._-".contains(&b)
+    });
+    let client_secret = text("client_secret", |b| b.is_ascii_graphic());
+    let pem = app["pem"]
+        .as_str()
+        .filter(|pem| pem.starts_with("-----BEGIN "));
+    let (Some(id), Some(slug), Some(client_id), Some(client_secret), Some(pem)) =
+        (id, slug, client_id, client_secret, pem)
+    else {
+        wrong.push("GitHub gave no id, slug, client id, client secret or key for it".to_owned());
+        return Err(wrong.join("; "));
+    };
+    if !wrong.is_empty() {
+        return Err(wrong.join("; "));
+    }
+    Ok(Made {
+        id: id.to_string(),
+        client_id,
+        slug,
+        client_secret,
+        pem: pem.to_owned(),
+    })
+}
+
+impl Registering {
+    pub(crate) fn new(aws: &SdkConfig, setup: Setup) -> Result<Registering, String> {
+        let http = Http::new(concat!("zae-tunnel-issuer/", env!("CARGO_PKG_VERSION")));
+        Ok(Registering {
+            setup,
+            kms: Kms::new(aws),
+            ssm: Ssm::new(aws),
+            http: http.map_err(|error| format!("GitHub: {error}"))?,
+        })
+    }
+
+    /// GitHub's answer. Nothing of the request is in an error, whose path can hold a code.
+    async fn github(&self, request: Request<Vec<u8>>) -> Result<(StatusCode, Value), String> {
+        let answer = tokio::time::timeout(ANSWER, self.http.exchange(request)).await;
+        let answer = answer.map_err(|_| "GitHub did not answer in time".to_owned())?;
+        let answer = answer.map_err(|_| "GitHub could not be reached".to_owned())?;
+        let body = serde_json::from_slice(answer.body()).unwrap_or(Value::Null);
+        Ok((answer.status(), body))
+    }
+
+    fn api(&self, method: Method, path: &str) -> http::request::Builder {
+        let url = self.setup.api.join(path).expect("a path");
+        Request::builder()
+            .method(method)
+            .uri(url.as_str())
+            .header(header::ACCEPT, "application/vnd.github+json")
+            .header("x-github-api-version", "2022-11-28")
+    }
+
+    /// The App GitHub made from the manifest, for the code it sent back, which GitHub
+    /// takes once.
+    async fn exchange(&self, code: &str) -> Result<Value, String> {
+        let path = format!("app-manifests/{code}/conversions");
+        let request = self.api(Method::POST, &path).body(Vec::new());
+        let (status, app) = self.github(request.expect("a request")).await?;
+        if status != StatusCode::CREATED {
+            return Err(format!("GitHub answered {}", status.as_u16()));
+        }
+        Ok(app)
+    }
+
+    /// Why the App's two places cannot take a new App's credentials, if they cannot.
+    async fn taken(&self) -> Result<Option<String>, String> {
+        let read = self.ssm.get_parameter().name(&self.setup.parameter);
+        match read.send().await {
+            Ok(_) => {
+                return Ok(Some(format!(
+                    "The parameter {} is there already, and a new App's secret is never written over it.",
+                    self.setup.parameter
+                )));
+            }
+            Err(error) => {
+                let error = error.into_service_error();
+                if !error.is_parameter_not_found() {
+                    return Err(format!("{error:?}"));
+                }
+            }
+        }
+        let described = self.kms.describe_key().key_id(&self.setup.key).send().await;
+        let described = described.map_err(|error| format!("{error:?}"))?;
+        let state = described.key_metadata.and_then(|key| key.key_state);
+        Ok((state != Some(KeyState::PendingImport))
+            .then(|| "The App's KMS key holds a key already, or cannot take one.".to_owned()))
+    }
+
+    /// Puts the client secret into its parameter, and never over one that is there.
+    async fn store_secret(&self, secret: &str) -> Result<(), String> {
+        let put = self.ssm.put_parameter().name(&self.setup.parameter);
+        let put = put.value(secret).r#type(ParameterType::SecureString);
+        put.overwrite(false)
+            .send()
+            .await
+            .map(drop)
+            // The error's kind alone: nothing of the request.
+            .map_err(|error| {
+                let error = error.into_service_error();
+                error.meta().code().unwrap_or("an error").to_owned()
+            })
+    }
+
+    /// Imports the private key into the KMS key, as AWS's steps for asymmetric material
+    /// say: the key, as PKCS#8 in DER, wrapped with a one-time AES key, which is wrapped
+    /// with the public key KMS gives (RSA_AES_KEY_WRAP_SHA_256). Then KMS signs with it,
+    /// and the key's public half verifies the signature.
+    async fn import_key(&self, pem: &str) -> Result<(), String> {
+        let private = PrivateKey::from_pkcs1_pem(pem)
+            .or_else(|_| PrivateKey::from_pkcs8_pem(pem).map_err(|error| error.to_string()))
+            .map_err(|_| "GitHub's key is not an RSA private key".to_owned())?;
+        if private.n().bit_width_vartime() != 2048 {
+            return Err("GitHub's key is not an RSA key of 2048 bits".to_owned());
+        }
+        let parameters = self.kms.get_parameters_for_import();
+        let parameters = parameters
+            .key_id(&self.setup.key)
+            .wrapping_algorithm(AlgorithmSpec::RsaAesKeyWrapSha256)
+            .wrapping_key_spec(WrappingKeySpec::Rsa4096)
+            .send()
+            .await
+            .map_err(|error| format!("{error:?}"))?;
+        let wrapping = parameters.public_key.ok_or("KMS gave no wrapping key")?;
+        let token = parameters.import_token.ok_or("KMS gave no import token")?;
+        let wrapping = PublicKey::from_public_key_der(wrapping.as_ref())
+            .map_err(|error| format!("KMS's wrapping key: {error}"))?;
+
+        let mut aes = [0; 32];
+        getrandom::fill(&mut aes).expect("the system has randomness");
+        let der = private.to_pkcs8_der().map_err(|error| error.to_string())?;
+        let der = der.as_bytes();
+        let mut material = vec![0; (der.len().div_ceil(8) + 1) * 8];
+        KwpAes256::new(&aes.into())
+            .wrap_key(der, &mut material)
+            .map_err(|_| "the key could not be wrapped")?;
+        let mut wrapped = wrapping
+            .encrypt(
+                &mut rsa::rand_core::UnwrapErr(getrandom::SysRng),
+                Oaep::<Sha256>::new(),
+                &aes,
+            )
+            .map_err(|_| "the key could not be wrapped")?;
+        wrapped.extend_from_slice(&material);
+
+        let imported = self.kms.import_key_material();
+        imported
+            .key_id(&self.setup.key)
+            .encrypted_key_material(Blob::new(wrapped))
+            .import_token(token)
+            .expiration_model(ExpirationModelType::KeyMaterialDoesNotExpire)
+            .send()
+            .await
+            .map_err(|error| format!("{error:?}"))?;
+
+        // The proof that it took.
+        let message = b"zae-tunnel: the GitHub App's key";
+        let kms = Key::new(self.kms.clone(), &self.setup.key);
+        let signature = kms.sign(message).await?;
+        let signature = Signature::try_from(&signature[..]).map_err(|_| "no signature")?;
+        VerifyingKey::<Sha256>::new(private.to_public_key())
+            .verify(message, &signature)
+            .map_err(|_| "KMS signs with another key than the App's".to_owned())
+    }
+
+    /// The id of the App's installation on the organisation, as GitHub says it, asked as
+    /// the App: `None` where there is none yet.
+    async fn installation(&self, app_id: &str) -> Result<Option<String>, String> {
+        let now = SystemTime::now().duration_since(UNIX_EPOCH);
+        let seconds = now.unwrap_or_default().as_secs();
+        let claims = json!({"iss": app_id, "iat": seconds - 60, "exp": seconds + 540});
+        let key = Key::new(self.kms.clone(), &self.setup.key);
+        let proof = key.jwt(&claims).await;
+        let proof = proof.map_err(|_| "The App's private key is not in KMS yet.".to_owned())?;
+        let path = format!("orgs/{}/installation", self.setup.organization);
+        let request = self
+            .api(Method::GET, &path)
+            .header(header::AUTHORIZATION, format!("Bearer {proof}"))
+            .body(Vec::new());
+        let (status, found) = self.github(request.expect("a request")).await?;
+        match status {
+            StatusCode::NOT_FOUND => Ok(None),
+            StatusCode::OK
+                if found["app_id"].as_u64().map(|id| id.to_string()).as_deref() == Some(app_id)
+                    && found["target_type"] == "Organization"
+                    && same_login(&found["account"]["login"], &self.setup.organization)
+                    && members_read_alone(&found["permissions"]) =>
+            {
+                Ok(found["id"].as_u64().map(|id| id.to_string()))
+            }
+            StatusCode::OK => Err(
+                "The installation GitHub named is not this App's, on the organisation, with Members read alone."
+                    .to_owned(),
+            ),
+            status => Err(format!("GitHub answered {}", status.as_u16())),
+        }
+    }
+}
+
+impl Issuer {
+    /// The registration's page: a link opens it, and the browser of a link sees what is
+    /// to do there.
+    pub(crate) async fn setup_page(
+        &self,
+        registering: &Registering,
+        query: &str,
+        cookies: &str,
+    ) -> Response<Body> {
+        let asked = pairs(query);
+        if let Some(token) = one(&asked, "link") {
+            let taken = self.store.take_kept::<Opened>(LINK, token).await;
+            let opened = match taken {
+                Ok(Some(opened)) => opened,
+                Ok(None) => return gone(),
+                Err(error) => {
+                    tracing::error!(%error, "a setup link could not be read");
+                    return later();
+                }
+            };
+            let cookie = random();
+            let kept = self.store.keep(BROWSER, &cookie, &opened, PATIENCE).await;
+            if let Err(error) = kept {
+                tracing::error!(%error, "a setup link could not be opened");
+                return later();
+            }
+            return onward(Some(&cookie));
+        }
+        let Some(cookie) = cookie(cookies) else {
+            return gone();
+        };
+        let opened = self.store.kept::<Opened>(BROWSER, cookie).await;
+        let registration = self.registration(registering).await;
+        let (Ok(opened), Ok(registration)) = (opened, registration) else {
+            return later();
+        };
+        let Some(opened) = opened else {
+            return gone();
+        };
+        match registration {
+            Some(registration)
+                if matches!(registration.status, Status::Incomplete | Status::Registered) =>
+            {
+                let installed = asked.iter().any(|(name, _)| name == "installed");
+                self.registered(registering, registration, installed).await
+            }
+            Some(registration) if !opened.again && registration.browser != Some(digest(cookie)) => {
+                let why = registration.problem.unwrap_or_default();
+                told(
+                    StatusCode::CONFLICT,
+                    "A GitHub App may exist already",
+                    &format!(
+                        "A registration began before, and GitHub may have made its App. {why} Run the setup wizard, which asks before another App is registered."
+                    ),
+                )
+            }
+            _ => self.form(registering, cookie).await,
+        }
+    }
+
+    /// The form that sends the manifest to GitHub.
+    async fn form(&self, registering: &Registering, cookie: &str) -> Response<Body> {
+        let setup = &registering.setup;
+        match registering.taken().await {
+            Ok(None) => {}
+            Ok(Some(why)) => return told(StatusCode::CONFLICT, "Setup cannot go on", &why),
+            Err(error) => {
+                tracing::error!(%error, "the App's places could not be read");
+                return later();
+            }
+        }
+        let state = random();
+        let sent = Sent {
+            cookie: digest(cookie),
+        };
+        let registration = Registration {
+            status: Status::Opened,
+            key: setup.key.clone(),
+            parameter: setup.parameter.clone(),
+            browser: Some(digest(cookie)),
+            app_id: None,
+            client_id: None,
+            slug: None,
+            secret_stored: false,
+            key_imported: false,
+            installation_id: None,
+            problem: None,
+        };
+        let kept = self.store.keep(STATE, &state, &sent, PATIENCE).await;
+        let recorded = self.remember(&registration).await;
+        if kept.is_err() || recorded.is_err() {
+            return later();
+        }
+        let callback = format!("{}{}", self.address, sign_in::CALLBACK);
+        let organization = &setup.organization;
+        // GitHub takes 34 characters at most.
+        let name: String = format!("zae-tunnel-{organization}")
+            .chars()
+            .take(34)
+            .collect();
+        let manifest = json!({
+            "name": name.trim_end_matches('-'),
+            "url": self.address,
+            "description": "Signs people in to a zae-tunnel issuer.",
+            "redirect_url": format!("{}{CALLBACK}", self.address),
+            "callback_urls": [callback],
+            // Off. GitHub asks for an address all the same, and sends nothing to it.
+            "hook_attributes": {"url": format!("{}/github/webhook", self.address), "active": false},
+            "public": false,
+            "default_permissions": {"members": "read"},
+            "default_events": [],
+        });
+        let mut action = setup.web.clone();
+        action
+            .path_segments_mut()
+            .expect("a site")
+            .pop_if_empty()
+            .extend(["organizations", organization, "settings", "apps", "new"]);
+        action.query_pairs_mut().append_pair("state", &state);
+        let body = format!(
+            "{}<ul>\n<li>Callback URL: {}, and no other</li>\n<li>Webhook: off</li>\n<li>Permissions: organisation Members, read-only, and no other</li>\n<li>Only {} can install it</li>\n</ul>\n<form method=\"post\" action=\"{}\">\n<input type=\"hidden\" name=\"manifest\" value=\"{}\">\n<button type=\"submit\">Continue to GitHub</button>\n</form>",
+            paragraph(&format!(
+                "This asks GitHub for a private App of the organisation {organization}. GitHub shows it to you first, and makes nothing until you choose Create GitHub App."
+            )),
+            escape(&callback),
+            escape(organization),
+            escape(action.as_str()),
+            escape(&manifest.to_string()),
+        );
+        document(
+            StatusCode::OK,
+            "Register the GitHub App of your issuer",
+            &body,
+        )
+    }
+
+    /// The page once the App is made: what is left of its setup.
+    async fn registered(
+        &self,
+        registering: &Registering,
+        mut registration: Registration,
+        installed: bool,
+    ) -> Response<Body> {
+        let (Some(app_id), Some(slug)) = (&registration.app_id, &registration.slug) else {
+            return later();
+        };
+        let mut said = String::new();
+        if !registration.secret_stored {
+            said += &paragraph(
+                "Its client secret did not reach AWS. The setup wizard asks for a new one.",
+            );
+        }
+        if !registration.key_imported {
+            said += &paragraph(
+                "Its private key did not reach AWS. The setup wizard asks for a new one.",
+            );
+        }
+        if installed && registration.installation_id.is_none() {
+            match registering.installation(app_id).await {
+                Ok(Some(id)) => {
+                    registration.installation_id = Some(id);
+                    if self.remember(&registration).await.is_err() {
+                        return later();
+                    }
+                }
+                Ok(None) => said += &paragraph("The App is not installed yet."),
+                Err(why) => said += &paragraph(&why),
+            }
+        }
+        if registration.installation_id.is_some() {
+            said += &paragraph(
+                "The App is installed. Go back to the terminal. You may close this page.",
+            );
+        } else {
+            let install = registering
+                .setup
+                .web
+                .join(&format!("apps/{slug}/installations/new"));
+            let install = install.map(String::from).unwrap_or_default();
+            said += &format!(
+                "<p><a href=\"{}\" target=\"_blank\" rel=\"noreferrer\">Install the App</a>: choose {}, then Install. It asks for no repository, so give it the fewest GitHub allows.</p>\n<p><a href=\"{PAGE}?installed\">I have installed it</a></p>",
+                escape(&install),
+                escape(&registering.setup.organization),
+            );
+        }
+        document(StatusCode::OK, "The GitHub App is registered", &said)
+    }
+
+    /// What became of a registration into this key: one into another key is of an issuer
+    /// set up before, and counts for nothing.
+    async fn registration(&self, registering: &Registering) -> Result<Option<Registration>, ()> {
+        let kept = self.store.kept::<Registration>(RESULT, APP).await;
+        let kept = kept.map_err(|error| {
+            tracing::error!(%error, "a registration could not be read");
+        })?;
+        Ok(kept.filter(|registration| registration.key == registering.setup.key))
+    }
+
+    async fn remember(&self, registration: &Registration) -> Result<(), ()> {
+        let kept = self.store.keep(RESULT, APP, registration, REMEMBERED).await;
+        kept.map_err(|error| tracing::error!(%error, "a registration could not be recorded"))
+    }
+
+    /// GitHub's return to the browser: exchanges its code, once, and puts the App's two
+    /// credentials in their places.
+    pub(crate) async fn setup_callback(
+        &self,
+        registering: &Registering,
+        query: &str,
+        cookies: &str,
+    ) -> Response<Body> {
+        let came = pairs(query);
+        let (Some(state), Some(code)) = (one(&came, "state"), one(&came, "code")) else {
+            let why = "GitHub sent nothing that this page takes.";
+            return told(StatusCode::BAD_REQUEST, "Not a return from GitHub", why);
+        };
+        let sent = match self.store.take_kept::<Sent>(STATE, state).await {
+            Ok(Some(sent)) => sent,
+            Ok(None) => return gone(),
+            Err(error) => {
+                tracing::error!(%error, "a setup could not be read");
+                return later();
+            }
+        };
+        // The state is spent whatever comes of it, so that a return with no cookie or
+        // another browser's cannot be tried again with the right one.
+        if cookie(cookies).map(digest) != Some(sent.cookie) {
+            tracing::warn!("a registration came back to a browser that did not begin it");
+            return gone();
+        }
+        if code.is_empty()
+            || !code
+                .bytes()
+                .all(|b| b.is_ascii_alphanumeric() || b == b'-' || b == b'_')
+        {
+            return told(
+                StatusCode::BAD_REQUEST,
+                "Not a return from GitHub",
+                "GitHub's code is not one.",
+            );
+        }
+        let registration = match self.registration(registering).await {
+            // Once an App is made here, this return registers none.
+            Ok(Some(registration))
+                if matches!(registration.status, Status::Incomplete | Status::Registered) =>
+            {
+                return onward(None);
+            }
+            Ok(Some(registration)) => registration,
+            // The form this answers was never recorded.
+            Ok(None) => return gone(),
+            Err(()) => return later(),
+        };
+        let mut registration = Registration {
+            browser: None,
+            ..registration
+        };
+        let app = match registering.exchange(code).await {
+            Ok(app) => app,
+            Err(why) => {
+                tracing::error!(why, "GitHub did not hand over the App");
+                registration.status = Status::Lost;
+                registration.problem = Some(why);
+                return match self.remember(&registration).await {
+                    Ok(()) => onward(None),
+                    Err(()) => later(),
+                };
+            }
+        };
+        let organization = &registering.setup.organization;
+        let made = match made(&app, organization, &self.address) {
+            Ok(made) => made,
+            Err(why) => {
+                tracing::warn!(why, "GitHub made an App that is not as asked");
+                registration.status = Status::Refused;
+                registration.problem = Some(format!(
+                    "GitHub made an App that is not as asked: {why}. Delete it at GitHub."
+                ));
+                return match self.remember(&registration).await {
+                    Ok(()) => onward(None),
+                    Err(()) => later(),
+                };
+            }
+        };
+        // Kept before AWS is written to, so that the App is known whatever happens next.
+        registration.status = Status::Incomplete;
+        registration.app_id = Some(made.id);
+        registration.client_id = Some(made.client_id);
+        registration.slug = Some(made.slug);
+        if self.remember(&registration).await.is_err() {
+            return later();
+        }
+        match registering.store_secret(&made.client_secret).await {
+            Ok(()) => registration.secret_stored = true,
+            Err(why) => tracing::error!(why, "the App's client secret was not stored"),
+        }
+        match registering.import_key(&made.pem).await {
+            Ok(()) => registration.key_imported = true,
+            Err(why) => tracing::error!(why, "the App's private key was not imported"),
+        }
+        if registration.secret_stored && registration.key_imported {
+            registration.status = Status::Registered;
+        }
+        tracing::info!(
+            app = registration.app_id,
+            secret = registration.secret_stored,
+            key = registration.key_imported,
+            "a GitHub App was registered"
+        );
+        match self.remember(&registration).await {
+            Ok(()) => onward(None),
+            Err(()) => later(),
+        }
+    }
+}

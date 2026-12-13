@@ -85,6 +85,21 @@ fn number(value: u64) -> AttributeValue {
     AttributeValue::N(value.to_string())
 }
 
+/// The record of an item whose life is not over. One with no end is not one that
+/// [`Store::keep`] wrote, and is nothing.
+fn alive<T: DeserializeOwned>(item: Option<Item>) -> Result<Option<T>, StorageError> {
+    let Some(item) = item else { return Ok(None) };
+    let ends = item.get(EXPIRES).and_then(|ends| ends.as_n().ok());
+    let ends = ends.and_then(|ends| ends.parse::<u64>().ok());
+    let now = SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .unwrap_or_default();
+    match ends {
+        Some(ends) if now.as_secs() < ends => read(Some(item)),
+        _ => Ok(None),
+    }
+}
+
 fn read<T: DeserializeOwned>(item: Option<Item>) -> Result<Option<T>, StorageError> {
     let Some(item) = item else { return Ok(None) };
     let data = item.get("data").and_then(|data| data.as_s().ok());
@@ -227,18 +242,19 @@ impl Store {
         let deleted = self.dynamodb.delete_item().table_name(&self.table);
         let deleted = deleted.set_key(Some(self.key(pk)));
         let deleted = deleted.return_values(ReturnValue::AllOld).send().await;
-        let Some(item) = deleted.map_err(failed)?.attributes else {
-            return Ok(None);
-        };
-        let ends = item.get(EXPIRES).and_then(|ends| ends.as_n().ok());
-        let ends = ends.and_then(|ends| ends.parse::<u64>().ok());
-        let now = SystemTime::now()
-            .duration_since(UNIX_EPOCH)
-            .unwrap_or_default();
-        match ends {
-            Some(ends) if now.as_secs() < ends => read(Some(item)),
-            _ => Ok(None),
-        }
+        alive(deleted.map_err(failed)?.attributes)
+    }
+
+    /// What [`Store::keep`] kept, read and left where it is, while its life lasts.
+    pub async fn kept<T: DeserializeOwned>(
+        &self,
+        kind: &str,
+        key: &str,
+    ) -> Result<Option<T>, StorageError> {
+        let pk = format!("{kind}#{}", digest(key));
+        let got = self.dynamodb.get_item().table_name(&self.table);
+        let got = got.set_key(Some(self.key(pk))).consistent_read(true);
+        alive(got.send().await.map_err(failed)?.item)
     }
 
     /// The record of an authorization code, read and left where it is.

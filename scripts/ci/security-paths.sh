@@ -66,9 +66,10 @@ CONTROLS=(access-decisions grants sign-in plain-access node-credentials iam)
 # bundle-sdk.mjs, and pinned to one version of the SDK in the package's manifest
 # (decisions 46 and 65). The issuer's construct (issuer.ts) decides who is admitted to which
 # broker and which clients the issuer takes; it and the broker's share how their roles are
-# named and bounded and which pages' origins they take (shared.ts). The GitHub App's
-# wizard puts the App's client secret into its parameter and its private key into a KMS
-# key (github-app-wizard.sh).
+# named and bounded and which pages' origins they take (shared.ts). A new GitHub App is
+# registered at the issuer, which puts its client secret into its parameter and its private
+# key into a KMS key (the crate's setup.rs); the App's wizard starts that, and does the same
+# for an App that exists (github-app-wizard.sh).
 # Plain access: what a person at the device turns on, what lets a plain session in, and
 # the reading of whether a session that may be plain speaks the tunnel layer.
 # Node credentials: the keys that prove to AWS that the device is a tunnel's node, how
