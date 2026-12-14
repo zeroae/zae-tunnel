@@ -323,6 +323,7 @@ function signsAs(account, keyArn, pem) {
 }
 
 /** The client secret GitHub hands over once, at the exchange of the manifest's code. */
+const WEBHOOK_SECRET = "webhook-secret-only-in-the-emulator";
 const CLIENT_SECRET = "manifest-secret-9f4c2a7e1b8d4c6fa3e5";
 const SLUG = "zae-tunnel-example-org";
 /** The issuer's function and table, as the construct names them for the id `github`. */
@@ -407,7 +408,7 @@ async function aGitHub(t, options = {}) {
         slug: SLUG,
         client_id: CLIENT_ID,
         client_secret: CLIENT_SECRET,
-        webhook_secret: null,
+        webhook_secret: WEBHOOK_SECRET,
         pem,
         owner: { login: ORGANIZATION, type: "Organization" },
         permissions: { ...manifest.default_permissions, metadata: "read" },
@@ -681,6 +682,7 @@ const records = (account) =>
 function assertNoCredentials(run, hub, account) {
   const secrets = [
     CLIENT_SECRET,
+    WEBHOOK_SECRET,
     ...hub.exchanged,
     ...hub.jwts,
     ...hub.pem.split("\n").filter((line) => line.length === 64),
@@ -758,10 +760,19 @@ test("a new App is registered at the issuer: its secret goes into the parameter 
     ["clientId", CLIENT_ID],
     ["installationId", INSTALLATION],
     ["clientSecretParameter", PARAMETER],
+    ["webhookSecretParameter", `${PARAMETER}-webhook`],
   ])
     assert.match(summary, new RegExp(`${name}: "${value}"`), name);
   assert.equal(secretOf(account).Type, "SecureString");
   assert.equal(secretOf(account).Value, CLIENT_SECRET);
+  const webhook = secretOf(account, `${PARAMETER}-webhook`);
+  assert.equal(webhook.Type, "SecureString");
+  assert.equal(webhook.Value, WEBHOOK_SECRET);
+  assert.ok(
+    printedContext(run.said).includes(
+      `-c webhookSecretParameter=${PARAMETER}-webhook`,
+    ),
+  );
   assert.ok(signsAs(account, key, hub.pem), "KMS does not sign as the App");
   // The one manifest, with the issuer's own callback and return.
   assert.equal(hub.manifests.length, 1);
@@ -798,6 +809,9 @@ test("rotate-key, for an App registered at the issuer, asks for the new key alon
   assert.equal(switched.status, 1, switched.said);
   assert.equal(switched.unused, 0, switched.said);
   assert.doesNotMatch(switched.said, /registration/);
+  assert.ok(
+    switched.said.includes(`-c webhookSecretParameter=${PARAMETER}-webhook`),
+  );
   const fresh = printedKeyArn(switched.said);
   assert.notEqual(fresh, old);
   assert.ok(signsAs(account, fresh, pem));
@@ -1455,7 +1469,7 @@ test("run again after a step failed, setup goes on from that step and repeats no
   assert.equal(version(), 1);
 });
 
-test("rotate-key imports a new key into a new KMS key, switches the stack to it, and retires the old after the overlap, saying that no rotation without downtime was verified", async (t) => {
+test("rotate-key imports a new key into a new KMS key, switches the stack to it, and retires the old after the overlap, warning of a possible interruption", async (t) => {
   const account = await anAccount(t);
   const folder = aFolder(t);
   const first = aGitHubKey();
@@ -1483,7 +1497,10 @@ test("rotate-key imports a new key into a new KMS key, switches the stack to it,
 
   assert.equal(switched.status, 1, switched.said);
   assert.equal(switched.unused, 0, switched.said);
-  assert.match(switched.said, /without downtime has been verified/);
+  assert.match(
+    switched.said,
+    /Sign-ins and renewals may fail during the switch/,
+  );
   // A key that someone else may hold is replaced at once, with no overlap.
   assert.match(switched.said, /someone else may hold the old key, switch now/);
   assert.match(

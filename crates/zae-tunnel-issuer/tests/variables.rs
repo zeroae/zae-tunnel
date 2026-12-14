@@ -219,3 +219,27 @@ fn an_issuer_registers_its_app_only_while_it_has_none() {
         assert!(why.starts_with(missing), "{why}");
     }
 }
+
+#[test]
+fn webhook_verification_is_optional_for_an_existing_app() {
+    let mut vars = construct();
+    assert!(
+        read(&vars)
+            .unwrap()
+            .settings
+            .webhook_secret_parameter
+            .is_none()
+    );
+    vars.insert(
+        "ZAE_TUNNEL_ISSUER_WEBHOOK_PARAMETER".into(),
+        "/app/ping".into(),
+    );
+    assert_eq!(
+        read(&vars)
+            .unwrap()
+            .settings
+            .webhook_secret_parameter
+            .as_deref(),
+        Some("/app/ping")
+    );
+}

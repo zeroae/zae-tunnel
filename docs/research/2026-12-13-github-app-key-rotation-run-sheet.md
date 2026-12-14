@@ -1,8 +1,8 @@
 # Run sheet: replacing a GitHub App's key, at GitHub and AWS
 
-**Not run.** Nothing below has been done at GitHub or at AWS. This is the plan for the live part of [#426](https://github.com/zeroae/zae-tunnel/issues/426), of the procedure the handbook gives in [Replacing the App's key](../sign-in/github.md#replacing-the-apps-key). The owner approves each change to a GitHub organisation, team or App, and to an AWS account, before it is made. A result goes into this file, under [What is recorded](#what-is-recorded), from the run and from nothing else.
+**Verified on 13–14 December 2026.** The [live results](#live-results) cover [signed GitHub pings](https://github.com/zeroae/zae-tunnel/issues/423) and [emergency key replacement](https://github.com/zeroae/zae-tunnel/issues/426). The [handbook](../sign-in/github.md#replacing-the-apps-key) gives the operator procedure. The steps below describe how to repeat the exercise on a disposable stack. Obtain the owner's approval before changing a GitHub organisation, team, App or AWS account.
 
-Replacing the key is emergency recovery: zae-tunnel requires no rotation on a schedule, and nothing here sets one up. The run rehearses that recovery on a disposable deployment.
+Use this procedure for emergency recovery. The project requires no scheduled rotation.
 
 ## From documentation
 
@@ -103,14 +103,102 @@ Sanitised: no account id, App id, key ARN, fingerprint in full, token or secret.
 
 ## Limits of the measurement
 
-One person, one region, one team, one short window, sign-ins sampled by hand about every 30 seconds: an interruption shorter than the gap between two attempts is not seen. A run with no failure does not show that the change needs no downtime, and nothing may say so. An overlap of hours is not the overlap of weeks that an operator may keep. The run replaces a key that is still trusted and usable: the order for a key that someone else may hold, with no overlap and no way back, is not run, and neither is replacing a key whose KMS key is disabled, pending deletion or gone, which the script's tests try on the emulator alone. SAML single sign-on and a child team are not tried.
+This exercise samples one member of one team in one region. An interruption between attempts can go undetected. Use two trusted, working keys for the rollback rehearsal. Never restore a key that someone else may hold.
 
 ## Cleanup
 
 Each, after the owner approves it:
 
 1. `zae-tunnel auth logout`.
-2. Delete the stack, the disposable copy.
-3. Schedule the deletion of both App KMS keys, and delete the client secret's parameter.
-4. Uninstall and delete the App at GitHub, and the team made for the run.
+2. Delete the stack, including the disposable test site after emptying its bucket.
+3. Check the deletion schedule for both App keys in KMS and schedule any still active. Delete the client secret parameter and the separate webhook secret parameter if present.
+4. Have the owner uninstall and delete the disposable App at GitHub. Remove a test team only if it was created for this run.
 5. Delete the script's `zae-tunnel-github-app.env` and any downloaded `.pem`.
+
+## Live results
+
+**Both live checks passed.** The issuer acknowledged six signed GitHub pings. After key A was retired, the issuer signed with B, admitted the member and renewed access beyond the cache window. No interruption was observed during the three updates.
+
+The run started on 13 December 2026. All times are UTC. One disposable issuer and broker in us-east-1 served one member of an existing team. The test changed no team memberships.
+
+The test combined [#428 at 680884e](https://github.com/zeroae/zae-tunnel/pull/428) and [#429 at 6d03594](https://github.com/zeroae/zae-tunnel/pull/429) over 08a70ef in a temporary directory. The only merge conflict was in the handbook. The AWS packages and issuer matched #428. The wizard included both changes. The test page used the shipping browser library, a one-minute access token and a three-hour sign-in. The issuer's Lambda hash matched the local deployment package.
+
+### Signed pings
+
+GitHub reported the initial ping and all five redeliveries as HTTP 204. The first delivery succeeded. The run does not establish that the secret will always be available in time for the first ping.
+
+| Time     | GitHub delivery | State              |
+| -------- | --------------- | ------------------ |
+| 22:54:04 | Original        | App registration   |
+| 22:55:07 | Retry           | Setup mode         |
+| 22:56:33 | Retry           | Setup disabled     |
+| 23:01:58 | Retry           | First switch to B  |
+| 23:08:49 | Retry           | Second switch to B |
+| 23:14:47 | Retry           | GitHub rejected A  |
+
+The private App installation had read-only Members permission and no event subscriptions. The webhook URL matched the issuer's endpoint. GitHub did not expose the saved active switch in the configuration response. GitHub listed the installation before the issuer recorded it. Resuming the setup page and confirming installation completed that step.
+
+The two parameters were distinct standard SecureStrings at version 1. The setup role allowed GetParameter and PutParameter on those names. The configured role allowed GetParameter on both, with the setup and import grants removed. Both setup routes returned 404. The issuer URL, broker URL, webhook parameter and team stayed the same through all key changes.
+
+### Emergency recovery
+
+The issuer imported A during registration. The operator generated B on the disposable App. The wizard imported it from a private RAM-backed directory, verified signing, and removed the file. KMS reported an enabled external RSA 2048 key. The wizard printed the webhook setting and team in each deployment context. Only the IAM signing permission and the issuer function setting changed. The update command checked each change set.
+
+| State      | Update command window | Issuer KMS Sign | Fresh sign-in | Code exchange | Renewal  |
+| ---------- | --------------------- | --------------- | ------------- | ------------- | -------- |
+| Original A | —                     | 23:00:31        | 23:00:32      | 23:00:33      | 23:00:33 |
+| B          | 23:00:45–23:01:51     | 23:02:04        | 23:04:31      | 23:04:32      | 23:04:32 |
+| Restored A | 23:05:10–23:06:16     | 23:06:04        | 23:06:59      | 23:07:00      | 23:07:01 |
+| B again    | 23:07:35–23:08:41     | 23:08:32        | 23:12:12      | 23:12:13      | 23:12:14 |
+
+CloudTrail signing events were filtered to the issuer role and the two App keys. Some occurred while the update command was finishing. The issuer logged admission at sign-in, code exchange and renewal in every row. The operator saw zero tunnels each time and reported no errors. The wizard recorded A on rollback, kept B available, and recorded B on the second switch.
+
+Direct GitHub App checks signed in KMS returned 200 for A and B at 22:59:21–22, 23:05:03 and 23:06:25–26. Both still returned 200 at 23:13:28–29. This establishes at least 14 minutes of overlap. The exact time the second key was generated is unknown. The operator deleted only A at GitHub. A returned 401 at 23:14:37 and 23:14:43. B returned 200 at 23:14:45. After the wizard rechecked the issuer, only A was pending KMS deletion, scheduled for 20 December. B remained enabled.
+
+### What the run measures
+
+The page exercised renewals about every 30 seconds during the three updates and fresh browser sign-ins after each. The client renews one minute early, so this deployment's one-minute tokens force a renewal when listing tunnels. The run used the browser in place of repeated command-line sign-ins. No interruption was observed. It cannot rule out short interruptions, especially for cold starts or a new sign-in while IAM changes propagate. Only disposable trusted keys were used. No compromise, shared App, unavailable KMS key, forced IAM denial or extended overlap was tested live.
+
+Separately, the combined code passed 17 local issuer setup tests, an emulator rehearsal of the switch, rollback and retirement with the webhook parameter, 52 handbook tests and a strict handbook build. Invalid signatures and a ping arriving before storage were tested locally.
+
+### After retiring A
+
+At 23:15:44 on 13 December, CloudTrail recorded a new Sign by the issuer with B, followed at 23:15:45 by a renewal. The test page continued to renew through 23:23:44. The last possible 50-minute cache window for credentials issued before the retirement check ended at 00:04:45 on 14 December. At 00:05:14 GitHub accepted B again on a direct App check. AWS confirmed the issuer's configuration and permission to sign with B at 00:05:24.
+
+The last browser sign-in began 77 minutes and 16 seconds after the direct retirement check. At 00:32:01 on 14 December, CloudTrail recorded the issuer role signing with **B**. The issuer admitted the test member at sign-in at 00:32:01, at code exchange at 00:32:03, and at renewal at 00:32:04. The member reported zero tunnels and confirmed sign-out. This verifies a fresh signing operation beyond the cache window. Sign-out is a browser observation. This run did not independently test a revoked token.
+
+### Observations
+
+The issuer recorded five successful sign-ins, five code exchanges and 41 renewals. The log filter found no matching warnings, errors, timeouts or runtime exits during the browser exercise. The timestamps below are in UTC and shown to the second. Each row starts a new browser sign-in. The 14 December row follows key retirement.
+
+| Date       | Sign-in  | Exchange | Renewals                                                                                                                                                       |
+| ---------- | -------- | -------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| 2026-12-13 | 23:00:32 | 23:00:33 | 23:00:33, 23:01:05, 23:01:35, 23:02:05, 23:02:35, 23:03:05, 23:03:35, 23:04:06                                                                                 |
+| 2026-12-13 | 23:04:31 | 23:04:32 | 23:04:32, 23:05:04, 23:05:34, 23:06:04, 23:06:34                                                                                                               |
+| 2026-12-13 | 23:06:59 | 23:07:00 | 23:07:01, 23:07:32, 23:08:02, 23:08:32, 23:09:02, 23:09:32, 23:10:02, 23:10:32, 23:11:02, 23:11:32, 23:12:02                                                   |
+| 2026-12-13 | 23:12:12 | 23:12:13 | 23:12:14, 23:12:45, 23:13:15, 23:13:45, 23:14:15, 23:14:45, 23:15:15, 23:15:45, 23:16:44, 23:17:44, 23:18:44, 23:19:44, 23:20:44, 23:21:44, 23:22:44, 23:23:44 |
+| 2026-12-14 | 00:32:01 | 00:32:03 | 00:32:04                                                                                                                                                       |
+
+The CloudTrail events below cover the issuer's role signing with the App keys. Direct checks by the operator and tunnel token signatures are excluded.
+
+| Date and time       | Key | Result  |
+| ------------------- | --- | ------- |
+| 2026-12-13 22:54:04 | A   | Success |
+| 2026-12-13 22:55:17 | A   | Success |
+| 2026-12-13 23:00:31 | A   | Success |
+| 2026-12-13 23:02:04 | B   | Success |
+| 2026-12-13 23:06:04 | A   | Success |
+| 2026-12-13 23:08:32 | B   | Success |
+| 2026-12-13 23:15:44 | B   | Success |
+| 2026-12-14 00:32:01 | B   | Success |
+
+### Cleanup results
+
+AWS reported `DELETE_COMPLETE` for the disposable stack. The site bucket and both SSM parameters were absent. All four test KMS keys were in `PendingDeletion`. AWS will delete them after the waiting period. The operator retains control of uninstalling and deleting the disposable GitHub App. No team memberships were changed.
+
+| Test key            | Scheduled deletion (UTC) |
+| ------------------- | ------------------------ |
+| AWS-generated key 1 | 2027-01-13 00:33:17      |
+| AWS-generated key 2 | 2027-01-13 00:33:16      |
+| App key A           | 2026-12-20 23:14:51      |
+| App key B           | 2026-12-21 00:32:52      |

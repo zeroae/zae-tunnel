@@ -229,8 +229,8 @@ take, between the issuer's first deploy and the deploy that gives the issuer its
               else may hold. Imports a new private key of the App into a new KMS key, has
               you deploy the issuer with it and check a sign-in, and retires the old key,
               after an overlap where you keep one. It records the switch, and names a key
-              to delete, only where the issuer's function has the new key. Nothing about
-              rotation without downtime has been verified.
+              to delete, only where the issuer's function has the new key. Sign-ins and
+              renewals may fail during the switch.
   rotate-key --back
               The planned way back: returns the issuer to the old key, while the App still
               lists it. Has you deploy the old key and check a sign-in, and only then
@@ -655,6 +655,13 @@ register_app() {
 # take_result: the App's ids, and what of its credentials did not reach AWS, from RESULT.
 take_result() {
   local installation
+  # Only a confirmed write enables pings on the next deploy. An old registration
+  # has no such field. The wizard never handles the webhook secret.
+  if [[ "$(result_field '.webhookStored | tostring')" == true ]]; then
+    write_env WEBHOOK_SECRET_PARAMETER "${CLIENT_SECRET_PARAMETER}-webhook"
+  else
+    warn "No webhook secret was recorded. Leave webhooks disabled. Sign-in is independent of pings."
+  fi
   write_env APP_ID "$(result_field .appId)"
   write_env APP_CLIENT_ID "$(result_field .clientId)"
   write_env APP_SLUG "$(result_field .slug)"
@@ -890,6 +897,9 @@ stack_values() {
   note "    installationId: \"$INSTALLATION_ID\","
   note "    keyArn: \"$APP_KEY_ARN\","
   note "    clientSecretParameter: \"$CLIENT_SECRET_PARAMETER\","
+  if known WEBHOOK_SECRET_PARAMETER; then
+    note "    webhookSecretParameter: \"$WEBHOOK_SECRET_PARAMETER\","
+  fi
   note "  },"
   printf '\n'
   example_context "$APP_KEY_ARN"
@@ -932,6 +942,9 @@ stack_values() {
 # broker without -c organization, and a deploy of the App's values alone removes it.
 example_context() {
   local app="-c appId=$APP_ID -c appClientId=$APP_CLIENT_ID -c installationId=$INSTALLATION_ID -c appKeyArn=$1 -c clientSecretParameter=$CLIENT_SECRET_PARAMETER"
+  if known WEBHOOK_SECRET_PARAMETER; then
+    app+=" -c webhookSecretParameter=$WEBHOOK_SECRET_PARAMETER"
+  fi
   if [[ "$BROKER_DEPLOYED" == yes ]]; then
     say "or, to examples/cdk/github-issuer.ts, as its whole context, the broker's with the App's:"
     printf '\n'
@@ -1057,10 +1070,9 @@ stage "Switch the issuer to the new key"
 if [[ -n "$OLD_APP_KEY_ARN" ]]; then
   say "Done already: the issuer signs as the App with $APP_KEY_ARN."
 else
-  warn "Nothing about rotation without downtime has been verified: no run has shown that"
-  warn "sign-ins and renewals go on while the issuer moves to the new key (spec #360,"
-  warn "decision 31). Where someone else may hold the old key, switch now, and plan no way"
-  warn "back to it. Otherwise switch when few people sign in, and keep the old key."
+  warn "Sign-ins and renewals may fail during the switch."
+  warn "If someone else may hold the old key, switch now and never go back to it."
+  warn "Otherwise, switch when few people sign in and keep the old key for rollback."
   if [[ "$BROKER_DEPLOYED" == yes ]]; then
     say "Deploy the whole deployment now, with the issuer's setting gitHubApp.keyArn:"
   else

@@ -84,7 +84,7 @@ async fn conversions(State(hub): State<Hub>, Path(code): Path<String>) -> (Statu
         "slug": "zae-tunnel-example-org",
         "client_id": "Iv23liExampleClient",
         "client_secret": SECRET,
-        "webhook_secret": null,
+        "webhook_secret": "It's a Secret to Everybody",
         "pem": hub.pem,
         "owner": {"login": ORGANIZATION, "type": "Organization"},
         "permissions": {"members": "read", "metadata": "read"},

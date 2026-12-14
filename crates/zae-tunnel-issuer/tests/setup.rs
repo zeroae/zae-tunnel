@@ -16,7 +16,7 @@ use url::Url;
 use zae_tunnel_issuer::setup;
 
 #[tokio::test]
-async fn a_registration_stores_both_credentials_and_says_where_the_app_is_installed() {
+async fn a_registration_stores_the_credentials_and_says_where_the_app_is_installed() {
     let world = World::start().await;
     let token = world.link(false).await;
     let (cookie, page) = world.open_link(&token).await;
@@ -90,6 +90,7 @@ async fn a_registration_stores_both_credentials_and_says_where_the_app_is_instal
         &records,
     ] {
         assert!(!text.contains(SECRET), "{text}");
+        assert!(!text.contains("It's a Secret"), "{text}");
         assert!(!text.contains("PRIVATE KEY"), "{text}");
         assert!(!text.contains("the-code"), "{text}");
         for jwt in &jwts {
@@ -520,7 +521,7 @@ async fn a_browser_is_told_what_became_of_its_own_return_also_when_its_link_aske
 }
 
 #[tokio::test]
-async fn a_registration_is_marked_as_being_written_until_both_credentials_are() {
+async fn a_registration_is_marked_as_being_written_until_all_credentials_are() {
     let world = World::start().await;
     let token = world.link(false).await;
     let (cookie, page) = world.open_link(&token).await;
@@ -529,7 +530,7 @@ async fn a_registration_is_marked_as_being_written_until_both_credentials_are() 
     world.get(&back("the-code", &state), Some(&cookie)).await;
     let after = seconds_from_now(0);
     let at_writes = world.watched.at_writes.lock().unwrap().clone();
-    assert_eq!(at_writes.len(), 2, "{at_writes:?}");
+    assert_eq!(at_writes.len(), 3, "{at_writes:?}");
     for record in at_writes {
         let until = record["writingUntil"].as_u64().expect("a mark");
         let life = setup::WRITING.as_secs();
@@ -572,5 +573,164 @@ async fn a_key_that_could_not_be_checked_is_checked_by_github_at_the_installatio
     let page = world.get(setup::PAGE, Some(&cookie)).await;
     for body in [&found.body, &page.body] {
         assert!(!body.contains("did not confirm"), "{body}");
+    }
+}
+
+async fn ping(issuer: &zae_tunnel_issuer::Issuer, event: &str, signature: &str, body: &str) -> u16 {
+    let request = http::Request::post("/github/webhook")
+        .header("X-GitHub-Event", event)
+        .header("X-Hub-Signature-256", signature)
+        .body(lambda_http::Body::Text(body.to_owned()))
+        .unwrap();
+    issuer.handle(request).await.status().as_u16()
+}
+
+#[tokio::test]
+async fn only_signed_pings_are_acknowledged_after_the_secret_arrives() {
+    // GitHub's "Validating webhook deliveries" test vector checks the exact body bytes.
+    let signature = "sha256=757107ea0eb2509fc211221cce984b8a37570b6d7586c22c46f4379c8b043e17";
+    let body = "Hello, World!";
+    let world = World::start().await;
+    let token = world.link(false).await;
+    let (cookie, page) = world.open_link(&token).await;
+    let (state, _) = world.form(&page.body);
+    assert_eq!(ping(&world.issuer, "ping", signature, body).await, 503);
+    world.get(&back("the-code", &state), Some(&cookie)).await;
+    let name = format!("{PARAMETER}-webhook");
+    let read = aws_sdk_ssm::Client::new(&world.emulator.config)
+        .get_parameter()
+        .name(&name)
+        .with_decryption(true)
+        .send()
+        .await
+        .unwrap()
+        .parameter
+        .unwrap();
+    assert_eq!(
+        read.r#type,
+        Some(aws_sdk_ssm::types::ParameterType::SecureString)
+    );
+    assert_eq!(read.value.as_deref(), Some("It's a Secret to Everybody"));
+    let result = world.result().await;
+    assert_eq!(result["webhookStored"], true);
+    assert!(!result.to_string().contains("It's a Secret"));
+    assert_eq!(ping(&world.issuer, "ping", signature, body).await, 204);
+    assert_eq!(
+        ping(&world.issuer, "ping", signature, "Hello, World!\n").await,
+        401
+    );
+    for bad in [
+        "",
+        "sha1=abcd",
+        "sha256=invalid",
+        &format!("{signature}, {signature}"),
+    ] {
+        assert_eq!(ping(&world.issuer, "ping", bad, body).await, 401);
+    }
+    assert_eq!(ping(&world.issuer, "push", signature, body).await, 404);
+    assert_eq!(world.ask("GET", "/github/webhook", None).await.status, 404);
+    assert_eq!(world.result().await, result);
+}
+
+#[tokio::test]
+async fn an_existing_app_accepts_only_pings_signed_with_its_configured_webhook_secret() {
+    let world = World::open(|settings| {
+        settings.webhook_secret_parameter = Some("/separate/ping".into());
+        settings.github = Some(zae_tunnel_issuer::github::App {
+            web: Url::parse("http://127.0.0.1:1/").unwrap(),
+            api: Url::parse("http://127.0.0.1:1/").unwrap(),
+            id: "424242".to_owned(),
+            client_id: "Iv1.configured".to_owned(),
+            client_secret: SECRET.to_owned(),
+            installation: "7".to_owned(),
+            key: settings.setup.as_ref().unwrap().key.clone(),
+        });
+    })
+    .await;
+    let ssm = aws_sdk_ssm::Client::new(&world.emulator.config);
+    let body = r#"{"zen":"test"}"#;
+    let signed = |secret: &str| {
+        let key = ring::hmac::Key::new(ring::hmac::HMAC_SHA256, secret.as_bytes());
+        format!(
+            "sha256={}",
+            hex::encode(ring::hmac::sign(&key, body.as_bytes()))
+        )
+    };
+    let secret = "only for this ping";
+    let signature = signed(secret);
+    for (kind, expected) in [
+        (aws_sdk_ssm::types::ParameterType::String, 503),
+        (aws_sdk_ssm::types::ParameterType::SecureString, 204),
+    ] {
+        ssm.put_parameter()
+            .name("/separate/ping")
+            .value(secret)
+            .r#type(kind)
+            .send()
+            .await
+            .unwrap();
+        assert_eq!(
+            ping(&world.issuer, "ping", &signature, body).await,
+            expected
+        );
+        if expected == 503 {
+            ssm.delete_parameter()
+                .name("/separate/ping")
+                .send()
+                .await
+                .unwrap();
+        }
+    }
+    assert_eq!(
+        ping(&world.issuer, "ping", &signed(SECRET), body).await,
+        401
+    );
+    let request = http::Request::post("/github/webhook")
+        .header("x-github-event", "ping")
+        .header("x-hub-signature-256", &signature)
+        .header("x-hub-signature-256", &signature)
+        .body(lambda_http::Body::Binary(body.as_bytes().to_vec()))
+        .unwrap();
+    assert_eq!(world.issuer.handle(request).await.status(), 401);
+    assert_eq!(world.result().await, Value::Null);
+}
+
+#[tokio::test]
+async fn a_missing_or_occupied_webhook_secret_does_not_cost_the_sign_in_credentials() {
+    for collision in [false, true] {
+        let world = World::start().await;
+        let token = world.link(false).await;
+        let (cookie, page) = world.open_link(&token).await;
+        let (state, _) = world.form(&page.body);
+        let ssm = aws_sdk_ssm::Client::new(&world.emulator.config);
+        let name = format!("{PARAMETER}-webhook");
+        if collision {
+            ssm.put_parameter()
+                .name(&name)
+                .value("already here")
+                .r#type(aws_sdk_ssm::types::ParameterType::SecureString)
+                .send()
+                .await
+                .unwrap();
+        } else {
+            *world.hub.app.lock().unwrap() = json!({"webhook_secret":null});
+        }
+        world.get(&back("the-code", &state), Some(&cookie)).await;
+        let result = world.result().await;
+        assert_eq!(result["webhookStored"], false);
+        assert_eq!(result["status"], "registered");
+        assert_eq!(world.parameter().await.as_deref(), Some(SECRET));
+        assert!(world.signs_as_the_app().await);
+        let page = world.get(setup::PAGE, Some(&cookie)).await;
+        assert!(page.body.contains("webhook secret was not stored"));
+        let found = ssm
+            .get_parameter()
+            .name(&name)
+            .with_decryption(true)
+            .send()
+            .await
+            .ok()
+            .and_then(|r| r.parameter?.value);
+        assert_eq!(found.as_deref(), collision.then_some("already here"));
     }
 }
