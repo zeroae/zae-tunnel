@@ -16,6 +16,8 @@ The last two options create no Cognito resources. You can use different issuers 
 
 **Using a 0.1.x client with a new issuer?** Upgrade the client. It only knows the old discovery path and can report `broker unreachable` even when the broker is online. A 0.1.x device agent logs an upgrade notice once and continues on the hostname it registered through. Upgrade it to use the broker’s other hostnames too.
 
+We tested GitHub and the construct's own Cognito pool live. A local test also runs the broker and clients against an independent OpenID Connect issuer. We have not tested Microsoft Entra ID, Okta, Keycloak or Auth0. Check the audience carefully with Entra. Its usual application ID differs from the broker URL that the broker expects.
+
 ## A person outside your sign-in provider
 
 If a contractor uses a different identity service, consider these options before you deploy.
@@ -53,6 +55,8 @@ Once the issuer stops issuing tokens, the upper bound is **access token lifetime
 
 For example, a GitHub user who receives their last token at 10:00 can start a session until 10:05 with the default settings. Traffic could continue until 11:05. The eight-hour GitHub sign-in window doesn’t extend either deadline.
 
+In a [live GitHub test](https://github.com/zeroae/zae-tunnel/blob/main/docs/research/2026-12-13-live-sign-in-acceptance.md#how-long-a-removed-member-could-still-use-the-tunnel) with shortened lifetimes, the issuer refused the next renewal and the open session stopped carrying traffic within the configured bound.
+
 The GitHub issuer checks membership again when the client exchanges its authorization code. If GitHub reports that the user has lost access, even a code issued before removal yields no tokens.
 
 For Cognito, these figures assume its default access token lifetime and refusal of renewal after removal. We haven’t measured either. For other issuers, verify that removing a user blocks renewal. The broker can’t look up membership itself.
@@ -71,7 +75,7 @@ For Cognito, these figures assume its default access token lifetime and refusal 
 
 The CLI tells you when it leaves the browser signed in. A browser app stays on its page without displaying a built-in notice. On a shared computer, sign out of the identity provider separately.
 
-An unrevoked copy of a refresh token can still work until it expires. Previously issued access tokens and session grants also remain valid until they expire. Signing out on one machine leaves other machines signed in.
+An unrevoked copy of a refresh token can still work until it expires. Signing out leaves existing access tokens valid until they expire. Open sessions can continue until their grants expire. Other machines and browsers keep their own sign-ins. We [tested sign-out](https://github.com/zeroae/zae-tunnel/blob/main/docs/research/2026-12-13-live-sign-in-acceptance.md#checking-sign-out) with the GitHub-backed issuer on the command line and in a browser.
 
 ## The name `auth whoami` shows
 
@@ -100,8 +104,8 @@ The device hosting a service needs no browser. [Register the tunnel](try.md#4-re
 
 ## What each claim rests on
 
-- **Live prototype, 11 December 2026.** In [one GitHub organisation with one team and one user](https://github.com/zeroae/zae-tunnel/issues/352#issuecomment-7622393607), the CLI and browser signed in from the broker hostname. A second broker rejected the first broker’s token. Removing the user from the team prevented renewal.
-- **Local tests.** The release clients exercise pre-registered IDs, an independent issuer, sign-out and token output. Tests also cover a custom subject claim and the released 0.1.1 agent’s upgrade notice and continued operation.
-- **Still to verify.** The [live release checklist](https://github.com/zeroae/zae-tunnel/issues/384) covers the old client’s exact message, the cutoff for open sessions, and the shipping clients and issuer together. We have no live qualification for a named third-party issuer.
+- **Seen live** in the [December 13 release checks](https://github.com/zeroae/zae-tunnel/blob/main/docs/research/2026-12-13-live-sign-in-acceptance.md). The 0.1.1 CLI and the 0.2.0 candidate both signed in to the default Cognito pool. With the GitHub-backed issuer we tested CLI and browser sign-in, broker isolation, the 0.1.1 upgrade notice and client error, removal during an open session, expiry and sign-out.
+- **Tested locally**. We used local fixtures for pre-registered clients, an independent OpenID Connect issuer, `auth token` with and without `--json`, and a custom `subjectClaim`.
+- **Unverified**. We have no live measurements of Cognito token lifetime or renewal after removing a pool user. For other external issuers, check what happens when you disable a user before you rely on the access bound.
 
 See [ADR 0012](https://github.com/zeroae/zae-tunnel/blob/main/docs/adr/0012-a-broker-takes-the-tokens-of-one-issuer-which-a-client-finds-from-the-broker-s-host-by-the-standards.md) for the shared contract and [ADR 0013](https://github.com/zeroae/zae-tunnel/blob/main/docs/adr/0013-an-issuer-of-ours-admits-a-person-to-a-broker-by-github-team.md) for the GitHub issuer.

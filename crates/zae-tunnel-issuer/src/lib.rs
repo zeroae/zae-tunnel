@@ -22,9 +22,11 @@ pub mod github;
 pub mod keys;
 mod pages;
 pub mod renewal;
+pub mod setup;
 mod sign_in;
 pub mod store;
 pub mod variables;
+mod webhook;
 
 use github::GitHub;
 use keys::{Key, TokenKey};
@@ -55,6 +57,11 @@ pub struct Settings {
     pub admissions: Vec<Admission>,
     /// How long a sign-in and its access tokens last.
     pub lives: Lives,
+    /// The registration of the App, for an issuer that has none yet. With an App it is
+    /// ignored: an issuer that has one registers none.
+    pub setup: Option<setup::Setup>,
+    /// A configured App's webhook secret parameter, only for signed GitHub pings.
+    pub webhook_secret_parameter: Option<String>,
     /// The origins of the pages that may read the metadata and call the token and
     /// revocation endpoints, each as a browser writes it in `Origin`.
     pub page_origins: Vec<String>,
@@ -190,6 +197,9 @@ pub struct Issuer {
     admissions: Vec<Admission>,
     lives: Lives,
     page_origins: Vec<String>,
+    /// The registration of the App, while the issuer has none.
+    registering: Option<setup::Registering>,
+    webhook: Option<webhook::Webhook>,
 }
 
 /// The library's metadata, rewritten to say only what the issuer serves: no device
@@ -292,6 +302,22 @@ impl Issuer {
         let service = ServiceBuilder::new(Arc::clone(&server)).build();
         let service = service.map_err(|error| format!("the service: {error}"))?;
         let metadata = metadata(&server)?;
+        let parameter = if settings.github.is_some() {
+            settings.webhook_secret_parameter
+        } else {
+            settings
+                .setup
+                .as_ref()
+                .map(|setup| webhook::parameter(&setup.parameter))
+        };
+        let webhook = parameter.map(|parameter| webhook::Webhook {
+            ssm: aws_sdk_ssm::Client::new(aws),
+            parameter,
+        });
+        let registering = match settings.setup {
+            Some(setup) if settings.github.is_none() => Some(setup::Registering::new(aws, setup)?),
+            _ => None,
+        };
         let github = match settings.github {
             Some(app) => {
                 let key = Key::new(kms, &app.key);
@@ -311,6 +337,8 @@ impl Issuer {
             admissions: settings.admissions,
             lives: settings.lives,
             page_origins: settings.page_origins,
+            registering,
+            webhook,
         })
     }
 
@@ -343,6 +371,27 @@ impl Issuer {
 
     async fn answer(&self, request: lambda_http::Request) -> Response<Body> {
         match (request.method(), request.uri().path()) {
+            (&Method::POST, webhook::PATH) => match &self.webhook {
+                Some(webhook) => webhook.ping(&request).await,
+                None => page(StatusCode::NOT_FOUND, "Not found."),
+            },
+            // The registration of the App, while the issuer has none. Otherwise, and by any
+            // other method, its paths are not found (#418).
+            (method, path @ (setup::PAGE | setup::CALLBACK)) => {
+                let Some(registering) = self.registering.as_ref().filter(|_| method == Method::GET)
+                else {
+                    return page(StatusCode::NOT_FOUND, "Not found.");
+                };
+                let cookies = request.headers().get_all(header::COOKIE).iter();
+                let cookies: Vec<_> = cookies.filter_map(|c| c.to_str().ok()).collect();
+                let cookies = cookies.join("; ");
+                let query = request.uri().query().unwrap_or_default();
+                if path == setup::PAGE {
+                    self.setup_page(registering, query, &cookies).await
+                } else {
+                    self.setup_callback(registering, query, &cookies).await
+                }
+            }
             (
                 &Method::GET,
                 "/.well-known/oauth-authorization-server" | "/.well-known/openid-configuration",

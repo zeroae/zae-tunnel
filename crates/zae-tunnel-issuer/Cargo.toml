@@ -12,10 +12,12 @@ exclude.workspace = true
 readme = "README.md"
 
 [dependencies]
+# The App's private key, wrapped for its import into KMS (RFC 5649).
+aes-kw = "0.3.1"
 aws-credential-types = "1.3.1"
 aws-sdk-dynamodb = { version = "1.141.0", default-features = false, features = ["rt-tokio"] }
 aws-sdk-kms = { version = "1.134.0", default-features = false, features = ["rt-tokio"] }
-# The App's client secret, from its parameter.
+# The App's client secret, from its parameter, and into it at the App's registration.
 aws-sdk-ssm = { version = "1.140.0", default-features = false, features = ["rt-tokio"] }
 # With ring, as the broker's is, because the other choices need more than a C compiler
 # to build for the Lambda.
@@ -23,14 +25,16 @@ aws-smithy-http-client = { version = "1.5.3", default-features = false, features
 aws-smithy-runtime-api = { version = "1.22.1", default-features = false, features = ["client"] }
 aws-types = "1.7.0"
 base64 = "0.22"
-# A sign-in's one-time state and its cookie.
-getrandom = "0.4"
+# A sign-in's one-time state and its cookie, and what wraps the App's key.
+getrandom = { version = "0.4", features = ["sys_rng"] }
+hex = "0.4"
 http = "1"
 lambda_http = { version = "1.3.2", default-features = false, features = ["apigw_http", "tracing"] }
 oauth-as = { workspace = true }
 # What fetches a client document: its own resolver, `https` alone, no redirect followed.
 reqwest = { version = "0.13.5", default-features = false, features = ["rustls-no-provider"] }
-rsa = { version = "0.10.0", default-features = false, features = ["std", "encoding"] }
+ring = "0.17"
+rsa = { version = "0.10.0", default-features = false, features = ["std", "encoding", "pkcs1v15"] }
 rustls = { version = "0.23.47", default-features = false, features = ["ring", "std", "tls12"] }
 rustls-platform-verifier = "0.7.1"
 serde = { version = "1", features = ["derive"] }

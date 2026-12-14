@@ -3,9 +3,12 @@
 status: accepted
 date: 2026-12-12
 supersedes: none
+superseded-by: 0014, on 2026-12-13, in decisions 16 and 22 for a new App's key and credentials
 ---
 
 # An issuer of ours admits a person to a broker by GitHub team
+
+> Superseded in part on 2026-12-13 by [ADR 0014](0014-the-issuer-registers-a-new-github-app-in-setup-mode-on-its-first-deploy-and-the-operator-handles-neither-of-its-credentials.md): decision 16 where it says who supplies the App's key, and decision 22 where it has the operator of a new App type its client secret and download its key. That record gives the words that replace them. The rest stands, and what follows is as it was decided on 2026-12-12, and is not edited.
 
 ADR 0012 lets a **deployment** choose its **sign-in provider**, and takes a provider that cannot issue the contract's token only behind an **issuer** that can. GitHub is such a provider: it signs a person in, and gives no token whose audience is a **broker**'s **address**. The first team this is built for keeps its people in a GitHub organisation, and wants removing a person from a team there to be all an operator does.
 

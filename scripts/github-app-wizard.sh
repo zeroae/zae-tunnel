@@ -200,30 +200,42 @@ finish() {
 
 # The operator's steps for a deployment that admits people by GitHub team, once its
 # issuer's first deploy has given the issuer's address (spec #360, decisions 30, 31, 36
-# and 37). `help` below is what the operator reads; scripts/github-app-wizard.test.mjs
-# runs both stages against AWS's emulator.
+# and 37; ADR 0014). `help` below is what the operator reads;
+# scripts/github-app-wizard.test.mjs runs both stages against AWS's emulator, with a
+# stand-in for GitHub, and registers a new App at the production issuer on loopback.
 
 # help: what the operator does, and what the wizard does for them.
 help() {
   cat <<'HELP'
-usage: scripts/github-app-wizard.sh setup | rotate-key | --help
+usage: scripts/github-app-wizard.sh setup | rotate-key [--back] | --help
 
 The steps of a deployment whose people sign in at GitHub that only its operator can
 take, between the issuer's first deploy and the deploy that gives the issuer its App.
 
-  setup       Registers the GitHub App with the issuer's callback and one permission,
-              Members read; installs it on the organisation; puts its client secret,
-              typed here and shown nowhere, into a SecureString parameter; and imports
-              the App's private key, downloaded from GitHub, into a KMS key that only
-              signs, then deletes the downloaded file. It ends by printing what the
-              issuer's stack is given (the Issuer's setting gitHubApp: the App's id, its
-              client id, the installation's id, the key's ARN and the parameter's name),
-              the client documents for the issuer to list, and the page's origin to set
-              at the issuer and at each broker. End users register nothing.
-  rotate-key  Imports a new private key of the App into a new KMS key, has you deploy
-              the issuer with it and check a sign-in, and retires the old key after the
-              overlap you choose. Nothing about rotation without downtime has been
-              verified.
+  setup       Sets up the GitHub App. A new one is registered at the issuer, which its
+              first deploy lets register it (the Issuer's setting gitHubAppSetup): you
+              approve the App at GitHub and install it, and the issuer puts its client
+              secret into a SecureString parameter and its private key into a KMS key
+              that only signs, so nothing is copied, typed or downloaded. For an App that
+              exists already, it asks for the App's ids, the client secret, typed here and
+              shown nowhere, and the private key downloaded from GitHub, which it imports
+              into a KMS key, then deletes. It ends by printing what the issuer's stack is
+              given (the Issuer's setting gitHubApp: the App's id, its client id, the
+              installation's id, the key's ARN and the parameter's name), the client
+              documents for the issuer to list, and the page's origin to set at the issuer
+              and at each broker. End users register nothing.
+  rotate-key  Emergency recovery, not upkeep: the project asks for no rotation on a
+              schedule. It is for a key that the issuer can no longer use, or that someone
+              else may hold. Imports a new private key of the App into a new KMS key, has
+              you deploy the issuer with it and check a sign-in, and retires the old key,
+              after an overlap where you keep one. It records the switch, and names a key
+              to delete, only where the issuer's function has the new key. Sign-ins and
+              renewals may fail during the switch.
+  rotate-key --back
+              The planned way back: returns the issuer to the old key, while the App still
+              lists it. Has you deploy the old key and check a sign-in, and only then
+              records it. Both keys are kept. There is no way back once the old key is
+              deleted at GitHub. Never for a key that someone else may hold.
 
 Each asks whether a broker of the deployment is deployed already. With none, the deploy
 it prints is the issuer alone. With one, it prints the example's context with the
@@ -233,11 +245,14 @@ the broker.
 Run it on a terminal, once the issuer is deployed and its stack's output IssuerUrl is
 known, with the AWS CLI's credentials for the issuer's account and region (AWS_PROFILE,
 AWS_REGION) that may make a KMS key, import key material into it and sign with it, and
-put a parameter. It needs bash, the AWS CLI v2, OpenSSL 3 and jq, and opens GitHub's
-pages in your browser.
+put a parameter; for a new App, that may read the issuer's function's configuration and
+read and write its table. rotate-key also needs them to schedule a key's deletion, and to
+read the issuer's function's configuration (lambda:GetFunctionConfiguration), of which it
+takes the issuer's address and the App's key alone. It needs bash, the AWS CLI v2, OpenSSL
+3 and jq, and opens GitHub's and the issuer's pages in your browser.
 
-No value it keeps is a secret: the ids, the issuer's address, the key's ARN, the
-parameter's name and the broker's team go into ./zae-tunnel-github-app.env, or the file that
+No value it keeps is a secret: the ids, the App's name in GitHub's addresses, the issuer's
+address and function, the key's ARN, the parameter's name and the broker's team go into ./zae-tunnel-github-app.env, or the file that
 ZAE_TUNNEL_GITHUB_APP_FILE names. Stop it at any time and run it again: it reads what is
 done from that file and from AWS, and goes on from the first step that is not.
 
@@ -250,6 +265,10 @@ run_wizard() {
 # The command line's client document, which every issuer of ours lists (decision 56).
 COMMAND_LINE_DOCUMENT="https://zeroae.github.io/zae-tunnel/oauth/cli.json"
 DEFAULT_PARAMETER="/zae-tunnel/github-app-client-secret"
+# The issuer's Lambda and table, as the construct names them for the example's id, github.
+DEFAULT_ISSUER_FUNCTION="zae-tunnel-github-issuer"
+# Whether this run has opened the registration's page.
+SETUP_PAGE_OPEN=0
 # The values that are no secret, kept for the next run: what is done is read from it and
 # from AWS, and skipped.
 ENV_FILE="${ZAE_TUNNEL_GITHUB_APP_FILE:-zae-tunnel-github-app.env}"
@@ -264,8 +283,20 @@ umask 077
 
 case "${1:-}" in
   setup) setup ;;
-  rotate-key) rotate_key ;;
+  rotate-key) rotate_command "${2:-}" ;;
   -h | --help | help) help ;;
+  *)
+    help >&2
+    exit 2 ;;
+esac
+}
+
+# rotate_command [--back]: rotate-key, or the way back from it. Anything else after
+# rotate-key starts nothing, so that a way back mistyped is not taken as a replacement.
+rotate_command() {
+case "$1" in
+  "") rotate_key ;;
+  --back) switch_back ;;
   *)
     help >&2
     exit 2 ;;
@@ -411,6 +442,274 @@ take_app_key() {
   esac
 }
 
+# require_issuer_key KEY-ARN CLOSING: goes on only while the issuer's function says it is
+# this deployment's issuer, with its last update finished, configured with the App's key
+# KEY-ARN. CLOSING says what a refusal leaves undone. A switch is recorded, and a key is
+# deleted, on that word alone, never on the operator's: until an update is finished the
+# function's old settings serve, whatever the answer shows
+# (docs/research/2026-12-13-github-app-key-rotation-run-sheet.md, "From documentation"). Of its settings, only
+# the two asked for are taken from the answer, and nothing else of them is shown or kept.
+require_issuer_key() {
+  local name found update address key forget=""
+  if known ISSUER_FUNCTION; then
+    name="$ISSUER_FUNCTION"
+    forget="To name another function, remove ISSUER_FUNCTION from $ENV_FILE."
+  else
+    ask ISSUER_FUNCTION "The issuer's function [Enter for $DEFAULT_ISSUER_FUNCTION]:"
+    name="${ISSUER_FUNCTION:-$DEFAULT_ISSUER_FUNCTION}"
+  fi
+  if ! found=$(aws lambda get-function-configuration --function-name "$name" \
+    --query '[LastUpdateStatus, Environment.Variables.ZAE_TUNNEL_ISSUER, Environment.Variables.ZAE_TUNNEL_ISSUER_APP_KEY]' \
+    --output text); then
+    warn "AWS did not give the configuration of the function $name."
+    say "So which key the issuer signs with is not known. $2"
+    [[ -z "$forget" ]] || note "$forget"
+    exit 2
+  fi
+  IFS=$'\t' read -r update address key <<<"$found"
+  if [[ "$update" != Successful ]]; then
+    warn "The last update of the function $name is $update, not Successful."
+    say "$2"
+    note "Wait for the deploy to finish, then run this again."
+    exit 1
+  fi
+  if [[ "$address" != "$ISSUER_URL" ]]; then
+    warn "The function $name is not the issuer at $ISSUER_URL: it serves $address."
+    say "$2"
+    [[ -z "$forget" ]] || note "$forget"
+    exit 1
+  fi
+  if [[ "$key" != "$1" ]]; then
+    warn "The function $name is configured with $key, not $1."
+    say "$2"
+    note "Deploy the issuer with $1 first."
+    exit 1
+  fi
+  write_env ISSUER_FUNCTION "$name"
+}
+
+# ── the App ───────────────────────────────────────────────────────────────
+
+# app_settings: the App's page at GitHub.
+app_settings() {
+  printf 'https://github.com/organizations/%s/settings/apps/%s' "$ORGANIZATION" "$APP_SLUG"
+}
+
+# existing_app: an App a person registered before, checked by them and named by its ids.
+existing_app() {
+  say "The App must be as the issuer needs it. On its settings page, check:"
+  open_url "https://github.com/organizations/$ORGANIZATION/settings/apps"
+  step "Callback URL: $CALLBACK, and nothing else."
+  step "Webhook: Active is off."
+  step "Permissions: Organization permissions → Members: Read-only, and no other permission."
+  step "Where can this GitHub App be installed? Only on this account."
+  step "The App's page shows its App ID and its Client ID. Neither is a secret."
+  ask_id APP_ID "The App ID:" '^[1-9][0-9]*$'
+  ask_id APP_CLIENT_ID "The Client ID:" '^[A-Za-z0-9._-]+$'
+}
+
+# ── a new App, registered at the issuer ───────────────────────────────────
+
+# The issuer registers a new App for the deploy before its App, with gitHubAppSetup (#418,
+# ADR 0014). The wizard writes a one-time link into the issuer's table, opens it, and reads
+# what became of it there, so no credential of the App passes this machine.
+
+base64url() { openssl base64 -A | tr '+/' '-_' | tr -d '='; }
+
+# digest KEY: as the issuer's table names a record by KEY
+# (crates/zae-tunnel-issuer/src/store.rs).
+digest() { printf '%s' "$1" | openssl dgst -sha256 -binary | base64url; }
+
+# read_setup: the table, the App's key and its secret's parameter of the issuer's
+# registration, from its function's configuration. It fails where the issuer registers none.
+read_setup() {
+  local variables address organization
+  if ! variables=$(aws lambda get-function-configuration --function-name "$ISSUER_FUNCTION" \
+    --query Environment.Variables --output json); then
+    warn "AWS did not give the configuration of the function $ISSUER_FUNCTION."
+    exit 2
+  fi
+  SETUP_TABLE=$(printf '%s' "$variables" | jq -r '.ZAE_TUNNEL_ISSUER_TABLE // empty')
+  SETUP_KEY=$(printf '%s' "$variables" | jq -r '.ZAE_TUNNEL_ISSUER_SETUP_KEY // empty')
+  SETUP_PARAMETER=$(printf '%s' "$variables" | jq -r '.ZAE_TUNNEL_ISSUER_SETUP_SECRET_PARAMETER // empty')
+  [[ -n "$SETUP_KEY" ]] || return 1
+  address=$(printf '%s' "$variables" | jq -r '.ZAE_TUNNEL_ISSUER // empty')
+  organization=$(printf '%s' "$variables" | jq -r '.ZAE_TUNNEL_ISSUER_SETUP_ORGANIZATION // empty')
+  if [[ "$address" != "$ISSUER_URL" || "${organization,,}" != "${ORGANIZATION,,}" ]]; then
+    warn "The function $ISSUER_FUNCTION serves $address for the organisation $organization,"
+    say "not $ISSUER_URL for $ORGANIZATION."
+    exit 2
+  fi
+}
+
+# setup_result: what the issuer recorded of the registration into this key, as JSON, or
+# nothing. A record of another key is of an issuer set up before. While the issuer may still
+# be writing the App's credentials, its status is "writing", and nothing is taken of it.
+setup_result() {
+  local item
+  item=$(aws dynamodb get-item --table-name "$SETUP_TABLE" --consistent-read \
+    --key "{\"pk\":{\"S\":\"setup-result#$(digest app)\"}}" --output json) || return 2
+  printf '%s' "$item" | jq -r --arg key "$SETUP_KEY" --argjson now "$(date +%s)" \
+    '(.Item // empty) | select((.expires.N | tonumber) > $now) | .data.S | fromjson
+      | select(.key == $key)
+      | if (.writingUntil // 0) > $now then .status = "writing" else . end | tojson'
+}
+
+# result_field FILTER: a part of RESULT, or nothing.
+result_field() { printf '%s' "$RESULT" | jq -r "($1) // empty"; }
+
+# open_setup_page AGAIN: writes a link that opens once, within the hour, and opens it.
+# AGAIN, true or false, lets it offer a registration though an App may exist from before.
+open_setup_page() {
+  local token item
+  token=$(openssl rand -hex 32)
+  item=$(jq -nc --arg pk "setup-link#$(digest "$token")" --argjson again "$1" \
+    --arg ends "$(($(date +%s) + 3600))" \
+    '{pk: {S: $pk}, data: {S: ({again: $again} | tojson)}, expires: {N: $ends}}')
+  aws dynamodb put-item --table-name "$SETUP_TABLE" --item "$item"
+  open_url "$ISSUER_URL/setup/github?link=$token"
+}
+
+# register_app: a new App, registered at the issuer, which puts its two credentials into
+# AWS. What AWS refuses is found before the operator goes to GitHub, which gives each once.
+register_app() {
+  local again=false status state
+  if ! known ISSUER_FUNCTION; then
+    ask ISSUER_FUNCTION "The issuer's function [Enter for $DEFAULT_ISSUER_FUNCTION]:"
+    ISSUER_FUNCTION="${ISSUER_FUNCTION:-$DEFAULT_ISSUER_FUNCTION}"
+  fi
+  if ! read_setup; then
+    warn "The issuer does not register an App: its function has no registration's settings."
+    say "Deploy it with gitHubAppSetup first, as with -c setupOrganization=$ORGANIZATION,"
+    say "or, for an App that exists, run this again and answer y. Nothing was changed."
+    exit 1
+  fi
+  # Kept once it has answered, so that a name mistyped is asked for again.
+  write_env ISSUER_FUNCTION "$ISSUER_FUNCTION"
+  write_env APP_KEY_ARN "$SETUP_KEY"
+  write_env CLIENT_SECRET_PARAMETER "$SETUP_PARAMETER"
+
+  RESULT=$(setup_result) || exit 2
+  status=$(result_field .status)
+  case "$status" in
+    registered | incomplete)
+      say "The issuer has registered an App already."
+      take_result
+      return
+      ;;
+    writing)
+      warn "The issuer is still storing the App's credentials. Run setup again in a minute."
+      exit 2
+      ;;
+    opened | lost | refused)
+      warn "A registration began before, and GitHub may have made its App."
+      say "$(result_field .problem)"
+      note "Look for it at https://github.com/organizations/$ORGANIZATION/settings/apps"
+      say "Answer y to go on with that App, or n to register another, once none is there."
+      if yes_or_no "Is there an App from that run to go on with?"; then
+        existing_app
+        return
+      fi
+      again=true
+      ;;
+  esac
+
+  if parameter_exists "$CLIENT_SECRET_PARAMETER"; then
+    warn "The parameter $CLIENT_SECRET_PARAMETER is there already: a new App's secret is never"
+    say "written over it. Delete it once nothing uses it, or deploy the issuer with another"
+    say "gitHubAppSetup.clientSecretParameter."
+    exit 1
+  fi
+  state=$(key_state "$APP_KEY_ARN")
+  if [[ "$state" != PendingImport ]]; then
+    warn "The KMS key $APP_KEY_ARN is $state: a new App's key cannot go into it."
+    exit 1
+  fi
+  say "The issuer registers the App. You approve it at GitHub, and nothing else passes here."
+  open_setup_page "$again"
+  SETUP_PAGE_OPEN=1
+  step "On the page: Continue to GitHub, then Create GitHub App, then Install the App."
+  while :; do
+    printf '  %sPress Enter once the page says the App is registered%s ' "$DIM" "$RESET"
+    read -r _ || exit 2
+    RESULT=$(setup_result) || exit 2
+    case "$(result_field .status)" in
+      registered | incomplete) break ;;
+      lost | refused)
+        warn "$(result_field .problem)"
+        say "Nothing was written to AWS. Run setup again: it asks before another App is registered."
+        exit 2
+        ;;
+      writing)
+        warn "The issuer is still storing the App's credentials."
+        continue
+        ;;
+    esac
+    warn "GitHub's answer has not reached the issuer yet."
+    say "If the page cannot go on, or its link no longer works, stop with Ctrl-C and run"
+    say "setup again."
+  done
+  take_result
+}
+
+# take_result: the App's ids, and what of its credentials did not reach AWS, from RESULT.
+take_result() {
+  local installation
+  # Only a confirmed write enables pings on the next deploy. An old registration
+  # has no such field. The wizard never handles the webhook secret.
+  if [[ "$(result_field '.webhookStored | tostring')" == true ]]; then
+    write_env WEBHOOK_SECRET_PARAMETER "${CLIENT_SECRET_PARAMETER}-webhook"
+  else
+    warn "No webhook secret was recorded. Leave webhooks disabled. Sign-in is independent of pings."
+  fi
+  write_env APP_ID "$(result_field .appId)"
+  write_env APP_CLIENT_ID "$(result_field .clientId)"
+  write_env APP_SLUG "$(result_field .slug)"
+  if [[ "$(result_field '.secretStored | tostring')" != true ]]; then
+    write_env SECRET_MISSING yes
+  fi
+  if [[ "$(result_field '.keyImported | tostring')" != true ]]; then
+    write_env KEY_UNCHECKED yes
+  fi
+  installation=$(result_field .installationId)
+  [[ -z "$installation" ]] || write_env INSTALLATION_ID "$installation"
+}
+
+# install_app: the operator installs the App on the issuer's page, and the issuer, which
+# signs as the App, records which installation it is.
+install_app() {
+  local id
+  if ! known ISSUER_FUNCTION || ! read_setup; then
+    ask_installation
+    return
+  fi
+  while :; do
+    RESULT=$(setup_result) || exit 2
+    id=$(result_field .installationId)
+    [[ -z "$id" ]] || break
+    if [[ "$SETUP_PAGE_OPEN" != 1 ]]; then open_setup_page false; fi
+    SETUP_PAGE_OPEN=0
+    step "On the page: Install the App, choose $ORGANIZATION, then \"I have installed it\"."
+    printf '  %sPress Enter once the page says the App is installed%s ' "$DIM" "$RESET"
+    read -r _ || exit 2
+    RESULT=$(setup_result) || exit 2
+    id=$(result_field .installationId)
+    [[ -z "$id" ]] || break
+    warn "No installation yet, by the issuer's record."
+  done
+  write_env INSTALLATION_ID "$id"
+  # The issuer asked GitHub as the App, so GitHub took what the key signed.
+  if known KEY_UNCHECKED; then write_env KEY_UNCHECKED ""; fi
+}
+
+ask_installation() {
+  step "On the App's page: Install App, then Install beside $ORGANIZATION."
+  step "The App asks for no repository, so give it the fewest repositories GitHub allows."
+  step "GitHub then shows the installation at an address that ends in"
+  note "    /organizations/$ORGANIZATION/settings/installations/<its id>"
+  ask_id INSTALLATION_ID "The installation's id:" '^[1-9][0-9]*$'
+}
+
 # ── setup ─────────────────────────────────────────────────────────────────
 
 setup() {
@@ -437,32 +736,17 @@ else
 fi
 CALLBACK="$ISSUER_URL/github/callback"
 
-stage "GitHub: register the App"
+stage "GitHub: the App"
 if known APP_ID && known APP_CLIENT_ID; then
   say "Done already: the App $APP_ID, client id $APP_CLIENT_ID."
 else
-  say "The App signs people in at GitHub, and asks GitHub who is on a team. GitHub's form"
-  say "opens filled in (GitHub's \"Registering a GitHub App using URL parameters\"):"
-  open_url "$(new_app_form)"
-  step "GitHub App name: zae-tunnel-$ORGANIZATION. Change it if GitHub says it is taken."
-  step "Callback URL: $CALLBACK, and nothing else."
-  step "Webhook: Active is off."
-  step "Permissions: Organization permissions → Members: Read-only, and no other permission."
-  step "Where can this GitHub App be installed? Only on this account. Then Create GitHub App."
-  step "The App's page shows its App ID and its Client ID. Neither is a secret."
-  ask_id APP_ID "The App ID:" '^[1-9][0-9]*$'
-  ask_id APP_CLIENT_ID "The Client ID:" '^[A-Za-z0-9._-]+$'
-fi
-
-stage "GitHub: install the App on $ORGANIZATION"
-if known INSTALLATION_ID; then
-  say "Done already: the installation $INSTALLATION_ID."
-else
-  step "On the App's page: Install App, then Install beside $ORGANIZATION."
-  step "The App asks for no repository, so give it the fewest repositories GitHub allows."
-  step "GitHub then shows the installation at an address that ends in"
-  note "    /organizations/$ORGANIZATION/settings/installations/<its id>"
-  ask_id INSTALLATION_ID "The installation's id:" '^[1-9][0-9]*$'
+  say "The App signs people in at GitHub, and asks GitHub who is on a team. With none yet,"
+  say "the issuer registers it, and you approve it at GitHub."
+  if yes_or_no "Is a GitHub App for this issuer registered already?"; then
+    existing_app
+  else
+    register_app
+  fi
 fi
 
 stage "GitHub: the App's client secret, into a parameter"
@@ -480,8 +764,19 @@ known CLIENT_SECRET_PARAMETER || {
   write_env CLIENT_SECRET_PARAMETER "$CLIENT_SECRET_PARAMETER"
 }
 if parameter_exists "$CLIENT_SECRET_PARAMETER"; then
+  if known SECRET_MISSING; then
+    warn "The parameter $CLIENT_SECRET_PARAMETER holds a secret that the issuer did not record"
+    say "as this App's, and the wizard writes over no parameter. Delete it, once nothing"
+    say "uses it, and run setup again."
+    exit 1
+  fi
   say "Done already: the parameter $CLIENT_SECRET_PARAMETER holds the secret."
 else
+  if known APP_SLUG; then
+    warn "The client secret GitHub made at registration is not stored, and GitHub gives it"
+    say "once: generate another, and delete the first on the App's page, which nothing holds."
+    note "  $(app_settings)"
+  fi
   step "On the App's page: General → Client secrets → Generate a new client secret."
   step "GitHub shows it once. Copy it, and paste it here: it is not shown as you paste it,"
   step "and goes from here to the parameter alone, in no file and on no command line."
@@ -497,12 +792,34 @@ else
       --value file:///dev/stdin >/dev/null
   APP_CLIENT_SECRET=""
   printf '  %s✓ wrote%s the secret → the parameter %s\n' "$GREEN" "$RESET" "$CLIENT_SECRET_PARAMETER"
+  if known SECRET_MISSING; then write_env SECRET_MISSING ""; fi
   note "If the App lists an older client secret, delete it on the same page."
 fi
 
 stage "GitHub: the App's private key, into KMS"
 known APP_KEY_ARN || make_app_key APP_KEY_ARN
-take_app_key APP_KEY_ARN
+if known APP_SLUG && known KEY_UNCHECKED && [[ "$(key_state "$APP_KEY_ARN")" == Enabled ]]; then
+  warn "The issuer put the App's key into KMS and could not check that KMS signs as the App."
+  say "Installing the App, next, checks it: GitHub answers only to the App's key."
+else
+  if known APP_SLUG && [[ "$(key_state "$APP_KEY_ARN")" == PendingImport ]]; then
+    warn "The key GitHub made at registration did not reach KMS, and GitHub gives it once:"
+    say "generate another, then delete the first on the App's page, which nothing holds."
+    note "  $(app_settings)"
+  fi
+  take_app_key APP_KEY_ARN
+  # Imported here, where the signature was checked.
+  if known KEY_UNCHECKED; then write_env KEY_UNCHECKED ""; fi
+fi
+
+stage "GitHub: install the App on $ORGANIZATION"
+if known INSTALLATION_ID; then
+  say "Done already: the installation $INSTALLATION_ID."
+elif known APP_SLUG; then
+  install_app
+else
+  ask_installation
+fi
 
 stage "The clients the issuer takes"
 if known PAGE_DOCUMENT; then
@@ -580,6 +897,9 @@ stack_values() {
   note "    installationId: \"$INSTALLATION_ID\","
   note "    keyArn: \"$APP_KEY_ARN\","
   note "    clientSecretParameter: \"$CLIENT_SECRET_PARAMETER\","
+  if known WEBHOOK_SECRET_PARAMETER; then
+    note "    webhookSecretParameter: \"$WEBHOOK_SECRET_PARAMETER\","
+  fi
   note "  },"
   printf '\n'
   example_context "$APP_KEY_ARN"
@@ -622,6 +942,9 @@ stack_values() {
 # broker without -c organization, and a deploy of the App's values alone removes it.
 example_context() {
   local app="-c appId=$APP_ID -c appClientId=$APP_CLIENT_ID -c installationId=$INSTALLATION_ID -c appKeyArn=$1 -c clientSecretParameter=$CLIENT_SECRET_PARAMETER"
+  if known WEBHOOK_SECRET_PARAMETER; then
+    app+=" -c webhookSecretParameter=$WEBHOOK_SECRET_PARAMETER"
+  fi
   if [[ "$BROKER_DEPLOYED" == yes ]]; then
     say "or, to examples/cdk/github-issuer.ts, as its whole context, the broker's with the App's:"
     printf '\n'
@@ -642,17 +965,6 @@ example_context() {
   fi
 }
 
-# new_app_form: GitHub's form for a new App of the organisation, filled in. A permission is
-# a parameter of its own name, as GitHub's REST API names it ("members"), and the operator
-# checks the form, since GitHub's documentation of these parameters shows no "members".
-new_app_form() {
-  jq -rn --arg org "$ORGANIZATION" --arg name "zae-tunnel-$ORGANIZATION" \
-    --arg url "$ISSUER_URL" --arg callback "$CALLBACK" \
-    '"https://github.com/organizations/\($org | @uri)/settings/apps/new?" + ([
-       "name=\($name | @uri)", "url=\($url | @uri)", "callback_urls[]=\($callback | @uri)",
-       "webhook_active=false", "public=false", "members=read"] | join("&"))'
-}
-
 # ask_id KEY PROMPT PATTERN: asks until the answer has the shape of the value, and keeps it.
 ask_id() {
   while :; do
@@ -667,8 +979,31 @@ ask_id() {
 # key_fingerprint ARN: the fingerprint by which GitHub lists the App's key that KMS holds.
 key_fingerprint() {
   aws kms get-public-key --key-id "$1" --query PublicKey --output text |
-    openssl base64 -d -A >"$WORK/public.der"
+    openssl base64 -d -A >"$WORK/public.der" || return
   fingerprint "$WORK/public.der"
+}
+
+# replaced_key KEY-ARN: the state of a key that is being replaced, into REPLACED_STATE
+# (Gone where KMS has no such key), and its fingerprint into REPLACED_PRINT where KMS
+# gives it. An emergency replaces a key that may be of no use any more, so only an Enabled
+# key's public half must be readable: KMS refuses it of a key pending deletion
+# (docs/research/2026-12-13-github-app-key-rotation-run-sheet.md, "From documentation").
+replaced_key() {
+  local found
+  REPLACED_PRINT=""
+  if found=$(key_state "$1" 2>"$WORK/state.err"); then
+    REPLACED_STATE="$found"
+  elif grep -q NotFoundException "$WORK/state.err"; then
+    REPLACED_STATE=Gone
+  else
+    cat "$WORK/state.err" >&2
+    exit 2
+  fi
+  case "$REPLACED_STATE" in
+    Enabled) REPLACED_PRINT=$(key_fingerprint "$1") ;;
+    Gone) ;;
+    *) REPLACED_PRINT=$(key_fingerprint "$1" 2>/dev/null) || REPLACED_PRINT="" ;;
+  esac
 }
 
 # ── rotate-key ────────────────────────────────────────────────────────────
@@ -682,15 +1017,7 @@ TOTAL_STAGES=6
 banner "zae-tunnel: a new private key for the issuer's GitHub App"
 
 stage "AWS: the issuer's account and region"
-local value
-for value in "${SETUP_VALUES[@]}"; do
-  if ! known "$value"; then
-    warn "$ENV_FILE holds no $value: run scripts/github-app-wizard.sh setup to its end first."
-    exit 1
-  fi
-done
-known OLD_APP_KEY_ARN || true
-known NEW_APP_KEY_ARN || true
+read_keys
 check_account
 
 stage "The deployment's brokers"
@@ -711,29 +1038,71 @@ if [[ -n "$OLD_APP_KEY_ARN" ]]; then
 else
   note "GitHub keeps the App's old key working beside the new one until you delete it."
   take_app_key NEW_APP_KEY_ARN
+  # Were the two the same private key, GitHub would list one key for both, and deleting the
+  # old one there would stop the issuer. So no switch is made to it.
+  # Each is read on its own line, where a read that fails stops the run: inside [[ ]] it
+  # would compare as a value.
+  local given
+  given=$(key_fingerprint "$NEW_APP_KEY_ARN")
+  replaced_key "$APP_KEY_ARN"
+  if [[ -z "$REPLACED_PRINT" ]]; then
+    warn "KMS does not give the public half of the old key $APP_KEY_ARN ($REPLACED_STATE),"
+    warn "so the script cannot tell whether the new key differs from it."
+    say "The new KMS key holds the private key SHA256:$given."
+    if ! confirm "Does that fingerprint match the replacement key on the App's page?"; then
+      # A previous run may have deployed this key before the first sign-in succeeded.
+      say "The issuer may already use this key. Keep both keys and check the fingerprint."
+      say "Run rotate-key again to resume. If the replacement failed, see the handbook"
+      say "under Replacing the App's key before starting over."
+      exit 1
+    fi
+  elif [[ "$given" == "$REPLACED_PRINT" ]]; then
+    warn "$NEW_APP_KEY_ARN holds the same private key as the issuer's: nothing to switch to."
+    say "The file was the App's present key, not a new one."
+    say "Keep both KMS keys until you check which one the issuer uses."
+    say "Run rotate-key again with a newly generated key."
+    write_env NEW_APP_KEY_ARN ""
+    exit 1
+  fi
 fi
 
 stage "Switch the issuer to the new key"
 if [[ -n "$OLD_APP_KEY_ARN" ]]; then
   say "Done already: the issuer signs as the App with $APP_KEY_ARN."
 else
-  warn "Nothing about rotation without downtime has been verified: no run has shown that"
-  warn "sign-ins and renewals go on while the issuer moves to the new key (spec #360,"
-  warn "decision 31). Switch when few people sign in, and keep the old key to switch back."
+  warn "Sign-ins and renewals may fail during the switch."
+  warn "If someone else may hold the old key, switch now and never go back to it."
+  warn "Otherwise, switch when few people sign in and keep the old key for rollback."
   if [[ "$BROKER_DEPLOYED" == yes ]]; then
     say "Deploy the whole deployment now, with the issuer's setting gitHubApp.keyArn:"
   else
     say "Deploy the issuer now, with its setting gitHubApp.keyArn:"
   fi
+  note "  (with npx zae-tunnel-cdk-update <stack>, which keeps the issuer's URL)"
   note "  keyArn: \"$NEW_APP_KEY_ARN\","
   example_context "$NEW_APP_KEY_ARN"
   say "Then have a member of an admitted team sign in, with zae-tunnel auth login <the broker's"
   say "host>: the issuer reads the team as the App's installation, with a token it gets by"
   say "signing with the new key, so a sign-in that works is that check."
   if ! confirm "Is the issuer deployed with the new key, and has a member signed in since?"; then
-    say "Then the issuer still signs with $APP_KEY_ARN. Run rotate-key again once it is done."
+    say "The switch is unconfirmed. The issuer may already use the new key."
+    replaced_key "$APP_KEY_ARN"
+    if [[ "$REPLACED_STATE" == Enabled ]]; then
+      say "If you deployed the new key and it does not work, and nobody else may hold the old one, go back:"
+      say "deploy again with"
+      note "  keyArn: \"$APP_KEY_ARN\","
+      example_context "$APP_KEY_ARN"
+    elif [[ "$REPLACED_STATE" == Gone ]]; then
+      say "The old KMS key is gone. There is no going back to it."
+    else
+      say "The old key cannot sign as it is ($REPLACED_STATE)."
+      say "If you still trust it and GitHub lists it, run rotate-key --back for recovery steps."
+    fi
+    say "Run rotate-key again once the new key is deployed and a member has signed in."
     exit 1
   fi
+  require_issuer_key "$NEW_APP_KEY_ARN" \
+    "Nothing was recorded: run rotate-key again once the new key is deployed."
   write_env OLD_APP_KEY_ARN "$APP_KEY_ARN"
   write_env APP_KEY_ARN "$NEW_APP_KEY_ARN"
   write_env NEW_APP_KEY_ARN ""
@@ -743,24 +1112,153 @@ stage "Retire the old key, after the overlap"
 if [[ -z "$OLD_APP_KEY_ARN" ]]; then
   say "Nothing to retire."
 else
-  say "Keep the old key until you are sure you will not switch back. Both bill meanwhile,"
-  say "about \$1 a month each at KMS's list price."
-  local old_listed new_listed
-  old_listed=$(key_fingerprint "$OLD_APP_KEY_ARN")
+  say "Where someone else may hold the old key, retire it now: they can use it until it is"
+  say "deleted at GitHub, and it is no way back."
+  say "Otherwise keep it until you are sure you will not switch back. Both bill meanwhile,"
+  say "about \$1 a month each at KMS's list price. To go back to it instead, stop here and"
+  say "run scripts/github-app-wizard.sh rotate-key --back."
+  local new_listed
+  require_issuer_key "$APP_KEY_ARN" \
+    "No key is to be deleted. Where nobody else may hold the old key, rotate-key --back goes back to it."
   new_listed=$(key_fingerprint "$APP_KEY_ARN")
-  step "On the App's page, under Private keys, delete the key SHA256:$old_listed"
-  step "and keep the key SHA256:$new_listed, which the issuer signs with."
-  if ! confirm "Is the old key deleted at GitHub, and the old KMS key to be deleted now?"; then
-    say "Then both stay. Run rotate-key again once the overlap is over."
+  replaced_key "$OLD_APP_KEY_ARN"
+  if [[ "$REPLACED_PRINT" == "$new_listed" ]]; then
+    warn "$OLD_APP_KEY_ARN and $APP_KEY_ARN hold the same private key, SHA256:$new_listed:"
+    warn "the App's key was not replaced. Delete nothing at GitHub."
+    say "The script forgets the old KMS key, which you may delete yourself. To replace the App's"
+    say "key, run rotate-key again, and give it a key newly generated on the App's page."
+    write_env OLD_APP_KEY_ARN ""
     exit 1
   fi
-  # Seven days, the least KMS waits; until then cancel-key-deletion brings the key back.
-  aws kms schedule-key-deletion --key-id "$OLD_APP_KEY_ARN" --pending-window-in-days 7 >/dev/null
-  printf '  %s✓ scheduled%s KMS deletes %s in 7 days: until then,\n' "$GREEN" "$RESET" "$OLD_APP_KEY_ARN"
-  note "  aws kms cancel-key-deletion --key-id $OLD_APP_KEY_ARN brings it back."
+  if [[ -n "$REPLACED_PRINT" ]]; then
+    step "On the App's page, under Private keys, delete the key SHA256:$REPLACED_PRINT"
+    step "and keep the key SHA256:$new_listed, which the issuer signs with."
+  else
+    step "On the App's page, under Private keys, keep SHA256:$new_listed."
+    step "KMS cannot give the old fingerprint. Match it against your records before deleting"
+    step "any key. If you cannot identify the old key, stop and answer no."
+    step "Check each other key with its owner. Never guess which one to delete."
+  fi
+  if ! confirm "Is the old key deleted at GitHub, and the old KMS key to be deleted now?"; then
+    say "No KMS deletion was scheduled. Run rotate-key again to resume retirement."
+    exit 1
+  fi
+  # Asked again: the issuer may have been deployed while the script waited.
+  require_issuer_key "$APP_KEY_ARN" "Nothing was scheduled for deletion."
+  case "$REPLACED_STATE" in
+    Gone) say "KMS has no key $OLD_APP_KEY_ARN: there is nothing to schedule." ;;
+    PendingDeletion) say "The deletion of $OLD_APP_KEY_ARN is scheduled already." ;;
+    *)
+      # Seven days, the least KMS waits; until then cancel-key-deletion and enable-key bring
+      # the key back, which comes back disabled
+      # (docs/research/2026-12-13-github-app-key-rotation-run-sheet.md, "From documentation").
+      aws kms schedule-key-deletion --key-id "$OLD_APP_KEY_ARN" --pending-window-in-days 7 >/dev/null
+      printf '  %s✓ scheduled%s KMS deletes %s in 7 days: until then,\n' "$GREEN" "$RESET" "$OLD_APP_KEY_ARN"
+      note "  aws kms cancel-key-deletion --key-id $OLD_APP_KEY_ARN"
+      note "  aws kms enable-key --key-id $OLD_APP_KEY_ARN"
+      say "bring it back: cancelling leaves it disabled until it is enabled. It serves only while"
+      say "GitHub still lists it, so not after you delete it there." ;;
+  esac
   write_env OLD_APP_KEY_ARN ""
 fi
 stack_values switched
+}
+
+# read_keys: what setup kept, and the keys of a replacement under way, or a failure. A key
+# recorded twice is dropped from the other record.
+read_keys() {
+  local value
+  for value in "${SETUP_VALUES[@]}"; do
+    if ! known "$value"; then
+      warn "$ENV_FILE holds no $value: run scripts/github-app-wizard.sh setup to its end first."
+      exit 1
+    fi
+  done
+  known OLD_APP_KEY_ARN || true
+  known NEW_APP_KEY_ARN || true
+  # A run stopped between two writes can leave one key recorded twice. The issuer's record
+  # stands and the other is dropped, so that no key is both the old one and the issuer's.
+  if [[ "$NEW_APP_KEY_ARN" == "$APP_KEY_ARN" ]]; then write_env NEW_APP_KEY_ARN ""; fi
+  if [[ "$OLD_APP_KEY_ARN" == "$APP_KEY_ARN" ]]; then write_env OLD_APP_KEY_ARN ""; fi
+}
+
+# switch_back: the issuer goes back to the key it signed with before the switch, while the
+# App still lists it. Nothing is recorded until the operator has deployed that key and a
+# member has signed in, and the issuer's function says so too; both keys stay kept, so that
+# rotate-key can switch to the new one again.
+switch_back() {
+TOTAL_STAGES=3
+banner "zae-tunnel: back to the old private key of the issuer's GitHub App"
+
+stage "AWS: the issuer's account and region"
+read_keys
+check_account
+if [[ -z "$OLD_APP_KEY_ARN$NEW_APP_KEY_ARN" ]]; then
+  say "No replacement is under way, so there is no old key to go back to."
+  note "Once an old key is retired, the way to another key is rotate-key."
+  exit 1
+fi
+# Before the switch is confirmed, the old key is the one the script takes the issuer to have.
+local back="${OLD_APP_KEY_ARN:-$APP_KEY_ARN}" state
+warn "Never go back to a key that someone else may hold: replace it, with rotate-key."
+
+stage "The deployment's brokers"
+deployment_brokers
+
+stage "Switch the issuer back"
+replaced_key "$back"
+state="$REPLACED_STATE"
+if [[ "$state" == Gone ]]; then
+  warn "KMS has no key $back: there is no way back to it."
+  exit 1
+fi
+if [[ "$state" != Enabled ]]; then
+  warn "The old KMS key $back is $state, so the issuer cannot sign with it."
+  say "Where its deletion was scheduled, cancel that, then enable it:"
+  note "  aws kms cancel-key-deletion --key-id $back"
+  note "  aws kms enable-key --key-id $back"
+  exit 1
+fi
+if [[ -n "$OLD_APP_KEY_ARN" ]]; then
+  local listed
+  listed=$(key_fingerprint "$back")
+  step "On the App's page, under Private keys, look for SHA256:$listed"
+  if ! yes_or_no "Does the App still list that key?"; then
+    say "Then there is no way back to it: GitHub takes nothing it signs. To replace the key"
+    say "the issuer has, run rotate-key again once this replacement is finished."
+    exit 1
+  fi
+fi
+say "Deploy with the old key again, with npx zae-tunnel-cdk-update <stack>, and:"
+note "  keyArn: \"$back\","
+example_context "$back"
+say "Then have a member of an admitted team sign in, with zae-tunnel auth login <the broker's"
+say "host>."
+if ! confirm "Is the issuer deployed with the old key, and has a member signed in since?"; then
+  say "Nothing was recorded. Run rotate-key --back again once it is done."
+  exit 1
+fi
+require_issuer_key "$back" \
+  "Nothing was recorded: run rotate-key --back again once that key is deployed."
+if [[ -n "$OLD_APP_KEY_ARN" ]]; then
+  # The new key is kept first: a run that stops between these writes loses neither key.
+  write_env NEW_APP_KEY_ARN "$APP_KEY_ARN"
+  write_env APP_KEY_ARN "$back"
+  write_env OLD_APP_KEY_ARN ""
+fi
+printf '  %s✓ back%s the issuer signs as the App with %s\n' "$GREEN" "$RESET" "$back"
+if [[ -n "$NEW_APP_KEY_ARN" ]]; then
+  state=$(key_state "$NEW_APP_KEY_ARN")
+  case "$state" in
+    Enabled) say "The new key stays in KMS, at $NEW_APP_KEY_ARN: rotate-key switches to it again." ;;
+    PendingImport)
+      say "The new KMS key $NEW_APP_KEY_ARN still waits for its import: rotate-key goes on"
+      say "with it." ;;
+    *)
+      say "The new KMS key $NEW_APP_KEY_ARN is $state, and cannot be switched to as it is."
+      note "Remove NEW_APP_KEY_ARN from $ENV_FILE to replace the key with another." ;;
+  esac
+fi
 }
 
 # page_origin DOCUMENT: the origin of a client document's https address, as a browser

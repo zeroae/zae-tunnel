@@ -177,3 +177,69 @@ fn a_whole_organisation_is_admitted_only_where_it_is_said_and_no_teams_admit_nob
         );
     }
 }
+
+/// The variables the construct gives an issuer that registers its App (#418).
+const SETUP: [(&str, &str); 3] = [
+    ("ZAE_TUNNEL_ISSUER_SETUP_ORGANIZATION", "example"),
+    (
+        "ZAE_TUNNEL_ISSUER_SETUP_KEY",
+        "arn:aws:kms:us-east-1:111122223333:key/a-key",
+    ),
+    (
+        "ZAE_TUNNEL_ISSUER_SETUP_SECRET_PARAMETER",
+        "/zae-tunnel/github-app-client-secret",
+    ),
+];
+
+fn with_setup(variables: &mut HashMap<String, String>) {
+    for (name, value) in SETUP {
+        variables.insert(name.to_owned(), value.to_owned());
+    }
+}
+
+#[test]
+fn an_issuer_registers_its_app_only_while_it_has_none() {
+    let mut variables = construct();
+    with_setup(&mut variables);
+    // With its App there is nothing to register.
+    assert!(read(&variables).unwrap().settings.setup.is_none());
+
+    variables.retain(|name, _| !name.starts_with("ZAE_TUNNEL_ISSUER_APP_"));
+    let setup = read(&variables).unwrap().settings.setup.unwrap();
+    assert_eq!(setup.organization, "example");
+    assert_eq!(setup.key, SETUP[1].1);
+    assert_eq!(setup.parameter, SETUP[2].1);
+    assert_eq!(setup.web.as_str(), "https://github.com/");
+    assert_eq!(setup.api.as_str(), "https://api.github.com/");
+
+    for (missing, _) in SETUP {
+        let mut variables = variables.clone();
+        variables.remove(missing);
+        let why = read(&variables).err().unwrap();
+        assert!(why.starts_with(missing), "{why}");
+    }
+}
+
+#[test]
+fn webhook_verification_is_optional_for_an_existing_app() {
+    let mut vars = construct();
+    assert!(
+        read(&vars)
+            .unwrap()
+            .settings
+            .webhook_secret_parameter
+            .is_none()
+    );
+    vars.insert(
+        "ZAE_TUNNEL_ISSUER_WEBHOOK_PARAMETER".into(),
+        "/app/ping".into(),
+    );
+    assert_eq!(
+        read(&vars)
+            .unwrap()
+            .settings
+            .webhook_secret_parameter
+            .as_deref(),
+        Some("/app/ping")
+    );
+}

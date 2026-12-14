@@ -170,12 +170,28 @@ function role(resources) {
     const { PolicyDocument, Roles } = resources[Ref].Properties;
     assert.equal(Roles, undefined);
     return PolicyDocument.Statement;
-  }).map(({ Effect, Resource, ...statement }) => {
+  }).map(({ Effect, Resource, Condition, ...statement }) => {
     assert.equal(Effect, "Allow");
     const resource = Array.isArray(Resource)
       ? Resource.map((each) => text(each, resources))
       : text(Resource, resources);
-    return { ...statement, Resource: resource };
+    const made = { ...statement, Resource: resource };
+    if (Condition) {
+      made.Condition = Object.fromEntries(
+        Object.entries(Condition).map(([operator, keys]) => [
+          operator,
+          Object.fromEntries(
+            Object.entries(keys).map(([key, value]) => [
+              key,
+              Array.isArray(value)
+                ? value.map((v) => text(v, resources))
+                : text(value, resources),
+            ]),
+          ),
+        ]),
+      );
+    }
+    return made;
   });
   return { trust, statements };
 }
@@ -633,6 +649,127 @@ test("two brokers name the one issuer by its address, each is admitted there, an
   }
 });
 
+// #418, ADR 0014: the first deploy may register the App, in the issuer and its table, with
+// the App's empty key and the grants for the two places the credentials go.
+const SETUP = { organization: "example" };
+
+test("with gitHubAppSetup and no App, the issuer registers it: the empty App key, its grants and settings, and nothing else new", () => {
+  const plain = count(issuer().resources);
+  const { resources } = issuer({ props: { gitHubAppSetup: SETUP } });
+  assert.deepEqual(count(resources), {
+    ...plain,
+    // The App's key, with no material until the registration imports it.
+    "AWS::KMS::Key": plain["AWS::KMS::Key"] + 1,
+  });
+  const appKey = all(resources, "AWS::KMS::Key").find(
+    ([, { Properties }]) => Properties.Origin === "EXTERNAL",
+  );
+  assert.ok(appKey, "no key of origin EXTERNAL");
+  const [, { Properties, DeletionPolicy, UpdateReplacePolicy }] = appKey;
+  assert.equal(Properties.KeySpec, "RSA_2048");
+  assert.equal(Properties.KeyUsage, "SIGN_VERIFY");
+  // Kept when the next deploy drops it: by then it holds the App's key.
+  assert.equal(DeletionPolicy, "RetainExceptOnCreate");
+  assert.equal(UpdateReplacePolicy, "Retain");
+  const parameter =
+    "arn:{AWS::Partition}:ssm:us-east-1:111122223333:parameter/zae-tunnel/github-app-client-secret";
+  assert.deepEqual(role(resources).statements, [
+    ...OWN,
+    {
+      Action: [
+        "kms:DescribeKey",
+        "kms:GetParametersForImport",
+        "kms:ImportKeyMaterial",
+        "kms:Sign",
+      ],
+      Resource: "{AWS::KMS::Key.Arn}",
+    },
+    {
+      Action: ["ssm:GetParameter", "ssm:PutParameter"],
+      Resource: [parameter, `${parameter}-webhook`],
+    },
+    // What Systems Manager's guide says the write of a SecureString needs, held to
+    // the two parameter names, asked through Systems Manager.
+    {
+      Action: "kms:Encrypt",
+      Resource: "arn:{AWS::Partition}:kms:us-east-1:111122223333:key/*",
+      Condition: {
+        StringEquals: {
+          "kms:EncryptionContext:PARAMETER_ARN": [
+            parameter,
+            `${parameter}-webhook`,
+          ],
+          "kms:ViaService": "ssm.us-east-1.{AWS::URLSuffix}",
+        },
+      },
+    },
+  ]);
+  const told = variables(resources);
+  assert.equal(told.ZAE_TUNNEL_ISSUER_SETUP_ORGANIZATION, "example");
+  assert.equal(
+    told.ZAE_TUNNEL_ISSUER_SETUP_SECRET_PARAMETER,
+    "/zae-tunnel/github-app-client-secret",
+  );
+  assert.equal(
+    text(told.ZAE_TUNNEL_ISSUER_SETUP_KEY, resources),
+    "{AWS::KMS::Key.Arn}",
+  );
+  // No route of its own: the setup paths are the issuer's, as every path is.
+  assert.deepEqual(
+    all(resources, "AWS::ApiGatewayV2::Route").map(
+      ([, { Properties }]) => Properties.RouteKey,
+    ),
+    ["GET /{proxy+}", "POST /{proxy+}", "OPTIONS /{proxy+}"],
+  );
+});
+
+test("the deploy that gives the issuer its App takes the registration away, grants and all, and keeps what the URL rests on", () => {
+  // A CDK app that keeps gitHubAppSetup in its code is left with none of it.
+  const configured = issuer({
+    props: { gitHubApp: APP, gitHubAppSetup: SETUP },
+  }).resources;
+  assert.deepEqual(configured, issuer({ props: { gitHubApp: APP } }).resources);
+  assert.deepEqual(
+    all(configured, "AWS::KMS::Key").map(
+      ([, { Properties }]) => Properties.Origin,
+    ),
+    [undefined],
+  );
+  assert.deepEqual(
+    Object.keys(variables(configured)).filter((name) =>
+      name.startsWith("ZAE_TUNNEL_ISSUER_SETUP_"),
+    ),
+    [],
+  );
+  assert.doesNotMatch(
+    JSON.stringify(role(configured).statements),
+    /ImportKeyMaterial|GetParametersForImport|PutParameter|kms:Encrypt/,
+  );
+
+  const first = issuer({ props: { gitHubAppSetup: SETUP } }).resources;
+  for (const type of [
+    "AWS::ApiGatewayV2::Api",
+    "AWS::Lambda::Function",
+    "AWS::DynamoDB::Table",
+  ]) {
+    const [[before]] = all(first, type);
+    const [[after]] = all(configured, type);
+    assert.equal(before, after, type);
+  }
+});
+
+test("a setting of the registration that it cannot take fails at synthesis", () => {
+  for (const [gitHubAppSetup, message] of [
+    [{ organization: "an org" }, /^Error: gitHubAppSetup\.organization /],
+    [
+      { organization: "example", clientSecretParameter: "a//b" },
+      /^Error: gitHubAppSetup\.clientSecretParameter /,
+    ],
+  ]) {
+    assert.throws(() => issuer({ props: { gitHubAppSetup } }), message);
+  }
+});
+
 test("the package ships the issuer's Lambda as a static program for arm64", () => {
   const { resources, stack } = issuer();
   const { Code, Architectures, Runtime, Handler } = only(
@@ -811,4 +948,35 @@ test("an issuer of release 0.2 upgrades with its API as it was, so its URL, its 
       durable: Metadata["zae-tunnel:durable"],
     },
   );
+});
+
+test("the configured issuer verifies pings with a separate parameter and cannot write either secret", () => {
+  const webhookSecretParameter = "/zae-tunnel/ping";
+  const gitHubApp = { ...APP, webhookSecretParameter };
+  const { resources } = issuer({ props: { gitHubApp } });
+  assert.equal(
+    variables(resources).ZAE_TUNNEL_ISSUER_WEBHOOK_PARAMETER,
+    webhookSecretParameter,
+  );
+  const prefix = "arn:{AWS::Partition}:ssm:us-east-1:111122223333:parameter";
+  assert.deepEqual(role(resources).statements, [
+    ...OWN,
+    { Action: "kms:Sign", Resource: APP.keyArn },
+    {
+      Action: "ssm:GetParameter",
+      Resource: [
+        prefix + APP.clientSecretParameter,
+        prefix + webhookSecretParameter,
+      ],
+    },
+  ]);
+  for (const bad of [APP.clientSecretParameter, "relative/path", "*", ""]) {
+    assert.throws(
+      () =>
+        issuer({
+          props: { gitHubApp: { ...APP, webhookSecretParameter: bad } },
+        }),
+      /webhookSecretParameter/,
+    );
+  }
 });

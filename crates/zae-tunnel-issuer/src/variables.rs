@@ -7,7 +7,7 @@ use std::{collections::HashSet, time::Duration};
 use serde::{Deserialize, de::DeserializeOwned};
 use url::Url;
 
-use crate::{Admission, Clients, Lives, Registered, Settings, Team, Teams, github};
+use crate::{Admission, Clients, Lives, Registered, Settings, Team, Teams, github, setup::Setup};
 
 /// GitHub's site, where a person signs in. No setting of the Lambda's changes it.
 const GITHUB: &str = "https://github.com/";
@@ -88,6 +88,14 @@ const APP: [&str; 5] = [
     "ZAE_TUNNEL_ISSUER_APP_SECRET_PARAMETER",
 ];
 
+/// The variables of the App's registration, which the construct gives an issuer for the
+/// deploy before its App: all of them, or none.
+const SETUP: [&str; 3] = [
+    "ZAE_TUNNEL_ISSUER_SETUP_ORGANIZATION",
+    "ZAE_TUNNEL_ISSUER_SETUP_KEY",
+    "ZAE_TUNNEL_ISSUER_SETUP_SECRET_PARAMETER",
+];
+
 /// Reads the settings from `variable`, which gives a variable's value by its name.
 pub fn read(variable: impl Fn(&str) -> Option<String>) -> Result<Given, String> {
     let setting = |name: &str| variable(name).ok_or_else(|| format!("{name}: not given"));
@@ -130,6 +138,28 @@ pub fn read(variable: impl Fn(&str) -> Option<String>) -> Result<Given, String> 
             })
         }
     };
+    let setup = SETUP.map(&variable);
+    let setup = match setup.iter().position(Option::is_none) {
+        Some(_) if setup.iter().all(Option::is_none) => None,
+        Some(missing) => {
+            return Err(format!(
+                "{}: not given, and the registration's other settings are",
+                SETUP[missing]
+            ));
+        }
+        // With an App there is nothing to register.
+        None if app.is_some() => None,
+        None => {
+            let [organization, key, parameter] = setup.map(|value| value.expect("given"));
+            Some(Setup {
+                web: Url::parse(GITHUB).expect("GitHub's address"),
+                api: Url::parse(GITHUB_API).expect("GitHub's API's address"),
+                organization,
+                key,
+                parameter,
+            })
+        }
+    };
     Ok(Given {
         settings: Settings {
             address,
@@ -150,6 +180,8 @@ pub fn read(variable: impl Fn(&str) -> Option<String>) -> Result<Given, String> 
             documents_from: None,
             admissions,
             lives,
+            setup,
+            webhook_secret_parameter: variable("ZAE_TUNNEL_ISSUER_WEBHOOK_PARAMETER"),
             page_origins,
         },
         app,

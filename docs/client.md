@@ -152,13 +152,15 @@ signIn = new PageSignIn(form.elements.broker.value);
 if (await signIn.complete()) say("signed in");
 ```
 
+If renewal fails with `sign-in needed` after the session expires, check `signIn.signedIn` again. When it is false, enable the sign-in button. The user can sign in again in the same tab without reloading.
+
 **Choose the constructor that matches your deployment.** The examples above use a broker that publishes a client ID.
 
 - **Default Cognito pool.** Configure [`pageRedirects`](reference/construct.md#brokerissuerownpool) with the exact return URL and [`pageOrigins`](reference/construct.md#pageorigins) with the origin.
 - **External issuer with a registered ID.** Register the redirect at the issuer and allow the origin at both the issuer and broker. Use `new PageSignIn(broker)`.
 - **Client document.** Publish a JSON document beside your page. Include its own HTTPS URL as `client_id` and the exact return URL in `redirect_uris`. Ask the operator to approve the document URL and page origin. Use `new PageSignIn(broker, { clientDocument })` **both before redirecting and on return**. The GitHub setup guide [lists the settings](sign-in/github.md#say-which-clients-it-takes).
 
-`signOut()` clears this tab. If the broker lists no return address for sign-out, the tab stays on your page and the browser remains signed in to the provider. [Explain this to users on shared machines](sign-in.md#what-signing-out-ends).
+Wait for `signIn.signOut()` to finish before showing confirmation. It clears this tab’s sign-in. If the broker lists no return address for sign-out, the tab stays on your page and the browser remains signed in to the provider. [Explain this to users on shared machines](sign-in.md#what-signing-out-ends).
 
 ## Connect
 

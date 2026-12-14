@@ -1707,9 +1707,13 @@ test("the GitHub page bounds a removed person by this issuer's own figures, an a
       removing.includes(`(../reference/construct.md#${setting})`),
       `the bound does not link to ${setting}`,
     );
-  // What was seen of it, and what was not.
-  assert.match(removing, /seen live/);
-  assert.match(removing, /open session[^.]*(was not|not seen)/);
+  // The live measurement used shorter lifetimes than the defaults above.
+  assert.ok(
+    removing.includes(
+      "2026-12-13-live-sign-in-acceptance.md#how-long-a-removed-member-could-still-use-the-tunnel",
+    ),
+    "link to the measured session cutoff in the live acceptance record",
+  );
 
   const lasts = section(GITHUB_PAGE, "How long a sign-in lasts").replace(
     /\s+/g,
@@ -1840,11 +1844,11 @@ test("the GitHub page quotes what a refused or removed person reads and what the
   assert.match(refused, /No key, token or secret/);
   assert.match(
     refused.replace(/\s+/g, " "),
-    /stand-in for GitHub\. We haven’t verified these cases live/,
+    /stand-in for GitHub[^.]*not seen live/,
   );
 });
 
-test("the GitHub page gives the replacing of the App's key as a written procedure by the script's rotate-key, prices both keys by the day while they overlap, and says that it was never run and that nothing is claimed about downtime (#383; spec #360, decision 31)", () => {
+test("the GitHub page covers key replacement, overlap cost and the limits of the live rehearsal (#383, #426)", () => {
   const replacing = section(GITHUB_PAGE, "Replacing the App's key");
   namesWizardCommand("rotate-key", "Replacing the App's key");
   // The procedure's steps, in the order of decision 31: a new key imported and checked,
@@ -1864,12 +1868,31 @@ test("the GitHub page gives the replacing of the App's key as a written procedur
   assert.ok(text.includes(aDay(1)), text);
   assert.ok(text.includes(aDay(2)), text);
   assert.match(text, /computed[^.]*not measured/);
-  assert.match(text, /has never been run/);
-  assert.match(text, /cannot guarantee uninterrupted sign-in/);
-  assert.match(text, /GitHub’s documentation.*two private keys at once/);
+  assert.match(text, /switched back to the original key/);
+  assert.match(text, /brief interruption/);
+  assert.match(
+    text,
+    /2026-12-13-github-app-key-rotation-run-sheet\.md#live-results/,
+  );
+  const ping =
+    section(GITHUB_PAGE, "Make the GitHub App")
+      .split("### Checking a webhook ping")[1]
+      ?.split("### ")[0] ?? "";
+  assert.match(ping, /initial ping and five redeliveries/);
+  assert.match(ping, /HTTP 204/);
+  // Replacing the key is emergency recovery, and a key someone else may hold is told apart.
+  assert.match(text, /does not require[^.]*on a schedule/);
+  assert.match(text, /someone else may hold[^|]*there is no going back/);
+  // The command that says which key the issuer has asks for the variable the construct
+  // gives it.
+  const variable = replacing.match(/Environment\.Variables\.(\w+)/)?.[1];
+  assert.match(
+    read("packages/zae-tunnel-cdk/src/issuer.ts"),
+    new RegExp(`${variable}: app\\.keyArn`),
+  );
 });
 
-test("the GitHub page lists the seven site assumptions an operator checks, each with our answer and what it means for theirs, and says that single sign-on and a child team are claimed nowhere (#383; spec #360, site assumptions)", () => {
+test("the GitHub page lists the seven site assumptions an operator checks, each with our answer and what it means for theirs, and distinguishes inherited team access from untested SAML sign-on (#383, #425)", () => {
   const site = section(GITHUB_PAGE, "What your site must provide");
   const rows = site
     .split("\n")
@@ -1891,10 +1914,27 @@ test("the GitHub page lists the seven site assumptions an operator checks, each 
     assert.match(row[2], /^(Pass|Fail|Unknown)\b/, row[0]);
     assert.notEqual(row[3], "", `${row[0]} says nothing for the reader's site`);
   }
+  const cli = rows.find(([id]) => id === "SA7");
+  assert.match(cli[2], /^Pass\b/, "the published CLI document worked in #384");
   const text = site.replace(/\s+/g, " ");
-  assert.match(text, /We haven’t verified either of these cases/);
-  assert.match(text, /SAML single sign-on/);
-  assert.match(text, /child team/);
+  assert.match(text, /SAML single sign-on.*untested/i);
+  assert.match(text, /child team.*parent/i);
+});
+
+test("the GitHub guide distinguishes the two live admission policies (#424, #425)", () => {
+  const policy = section(GITHUB_PAGE, "Say who is admitted");
+  assert.match(policy, /wholeOrganization: true/);
+  assert.match(policy, /child team.*parent/i);
+  const evidence = section(GITHUB_PAGE, "What each claim rests on");
+  const live = evidence
+    .split("\n")
+    .find((line) => line.startsWith("- **Seen live**"));
+  assert.match(live, /organisation-wide admission/);
+  assert.match(live, /child team/);
+  assert.doesNotMatch(
+    evidence,
+    /Tested locally.*organisation-wide|Unverified.*child team/,
+  );
 });
 
 test("the GitHub page says what this issuer does not offer, the device authorization grant, dynamic registration and return addresses for signing out, and ends with what each claim rests on (#383; spec #360, decision 33)", () => {
@@ -1949,6 +1989,7 @@ test("the GitHub page's deploy after a new App key gives the example's whole con
     "installationId",
     "appKeyArn",
     "clientSecretParameter",
+    "webhookSecretParameter",
     "organization",
     "team",
   ])
@@ -1984,10 +2025,11 @@ test("the GitHub page says what the setup script prints for the next deploy: the
     /a deploy with the App's values alone removes the broker\./,
   );
   const made = section(GITHUB_PAGE, "Make the GitHub App").replace(/\s+/g, " ");
-  assert.match(made, /issuer-only deploy the wizard prints five App values/);
+  assert.match(made, /only the App settings for the issuer-only deploy/);
+  assert.match(made, /after adding a broker removes the broker/);
   assert.match(
     made,
-    /`-c organization` and `-c team`.*App’s values alone removes the broker/,
+    /updated context that includes `-c organization` and `-c team` alongside the App settings/,
   );
   const replacing = section(GITHUB_PAGE, "Replacing the App's key").replace(
     /\s+/g,
@@ -1995,7 +2037,7 @@ test("the GitHub page says what the setup script prints for the next deploy: the
   );
   assert.match(
     replacing,
-    /`-c organization` and `-c team` alongside the five App settings/,
+    /the wizard prints the broker's `-c organization` and `-c team` with the App's settings/,
   );
 });
 

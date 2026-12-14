@@ -95,6 +95,32 @@ export interface IssuerGitHubApp {
    * issuer's account and region. The issuer reads it as it starts.
    */
   readonly clientSecretParameter: string;
+
+  /**
+   * The name of a separate SecureString for verifying GitHub's signed webhook pings.
+   * The setup wizard prints this name after the issuer stores the generated secret.
+   *
+   * @default No webhook endpoint or additional parameter grant.
+   */
+  readonly webhookSecretParameter?: string;
+}
+
+/**
+ * The registration of a new GitHub App at the issuer, which the setup script starts
+ * (`scripts/github-app-wizard.sh`). None of it is a secret.
+ */
+export interface IssuerGitHubAppSetup {
+  /** The organisation's login at GitHub, which the App is registered under. */
+  readonly organization: string;
+
+  /**
+   * The name of the `SecureString` parameter the App's client secret goes into, in the
+   * issuer's account and region, which is not there yet: a new App's secret is never
+   * written over one that is.
+   *
+   * @default "/zae-tunnel/github-app-client-secret"
+   */
+  readonly clientSecretParameter?: string;
 }
 
 /** Settings of an issuer. All are optional. */
@@ -154,6 +180,20 @@ export interface IssuerProps {
    * @default - none yet
    */
   readonly gitHubApp?: IssuerGitHubApp;
+
+  /**
+   * Registers a new GitHub App at this issuer, for the deploy before the App: the issuer
+   * serves a registration under `/setup/github`, which a person starts with the setup
+   * script, and may import the App's private key into a KMS key made for it and put its
+   * client and webhook secrets into separate parameters. With `gitHubApp` the next deploy,
+   * which gives the issuer its App, takes the registration and its grants away, and the
+   * App's key stays, out of the stack.
+   *
+   * The key is made with no material, and bills from this deploy on.
+   *
+   * @default - none: an App that exists is set up by the setup script alone
+   */
+  readonly gitHubAppSetup?: IssuerGitHubAppSetup;
 
   /**
    * Whether the issuer is meant to be thrown away.
@@ -229,6 +269,10 @@ export class Issuer extends Construct {
     const base = `zae-tunnel-${id.toLowerCase()}`;
     const name = `${base}-issuer`;
     const app = props.gitHubApp && gitHubApp(props.gitHubApp);
+    // Checked whether or not it is used, so that a mistake is found at any deploy.
+    const registration =
+      props.gitHubAppSetup && gitHubAppSetup(props.gitHubAppSetup);
+    const registering = app === undefined ? registration : undefined;
     for (const admission of props.admissions ?? []) this.admit(admission);
     const accessToken = life(
       "accessTokenLife",
@@ -273,6 +317,19 @@ export class Issuer extends Construct {
       removalPolicy,
     });
 
+    // The App's key, empty until the registration imports the App's private key into it.
+    // It stays when the next deploy drops it from the stack: it then holds the App's key.
+    let appKey: kms.CfnKey | undefined;
+    if (registering !== undefined) {
+      appKey = new kms.CfnKey(this, "AppKey", {
+        origin: "EXTERNAL",
+        keySpec: "RSA_2048",
+        keyUsage: "SIGN_VERIFY",
+        description: `zae-tunnel: the private key of the GitHub App of ${registering.organization}, imported`,
+      });
+      appKey.applyRemovalPolicy(RemovalPolicy.RETAIN_ON_UPDATE_OR_DELETE);
+    }
+
     const logGroup = new logs.LogGroup(this, "LogGroup", {
       logGroupName: `/aws/lambda/${name}`,
       retention: logs.RetentionDays.ONE_MONTH,
@@ -306,6 +363,9 @@ export class Issuer extends Construct {
           resources: [tokenKey.keyArn],
         }),
         ...(app === undefined ? [] : this.appStatements(app)),
+        ...(appKey === undefined || registering === undefined
+          ? []
+          : this.registrationStatements(appKey.attrArn, registering.parameter)),
       ],
     });
 
@@ -345,6 +405,13 @@ export class Issuer extends Construct {
         ),
         ZAE_TUNNEL_ISSUER_SIGN_IN_MINUTES: String(signIn),
         ZAE_TUNNEL_ISSUER_ACCESS_TOKEN_MINUTES: String(accessToken),
+        ...(appKey === undefined || registering === undefined
+          ? {}
+          : {
+              ZAE_TUNNEL_ISSUER_SETUP_ORGANIZATION: registering.organization,
+              ZAE_TUNNEL_ISSUER_SETUP_KEY: appKey.attrArn,
+              ZAE_TUNNEL_ISSUER_SETUP_SECRET_PARAMETER: registering.parameter,
+            }),
         ...(app === undefined
           ? {}
           : {
@@ -353,6 +420,12 @@ export class Issuer extends Construct {
               ZAE_TUNNEL_ISSUER_APP_INSTALLATION: app.installationId,
               ZAE_TUNNEL_ISSUER_APP_KEY: app.keyArn,
               ZAE_TUNNEL_ISSUER_APP_SECRET_PARAMETER: app.clientSecretParameter,
+              ...(app.webhookSecretParameter === undefined
+                ? {}
+                : {
+                    ZAE_TUNNEL_ISSUER_WEBHOOK_PARAMETER:
+                      app.webhookSecretParameter,
+                  }),
             }),
       },
     });
@@ -435,10 +508,71 @@ export class Issuer extends Construct {
   }
 
   /**
+   * What the issuer does to register the App, for the deploy before it alone: it imports
+   * the App's private key into the one key made for it and signs with it, and puts the
+   * client and webhook secrets into separate parameters. Setup checks both are free.
+   */
+  private registrationStatements(
+    keyArn: string,
+    parameter: string,
+  ): iam.PolicyStatement[] {
+    const parameters = [
+      this.parameterArn(parameter),
+      this.parameterArn(webhookParameter(parameter)),
+    ];
+    return [
+      new iam.PolicyStatement({
+        actions: [
+          "kms:DescribeKey",
+          "kms:GetParametersForImport",
+          "kms:ImportKeyMaterial",
+          "kms:Sign",
+        ],
+        resources: [keyArn],
+      }),
+      new iam.PolicyStatement({
+        actions: ["ssm:GetParameter", "ssm:PutParameter"],
+        resources: parameters,
+      }),
+      // Systems Manager's guide says the write of a standard SecureString needs
+      // kms:Encrypt, and shows no policy of its own key that would give it (ADR 0014).
+      // That key's ARN is not known here, so the grant is held by its conditions.
+      new iam.PolicyStatement({
+        actions: ["kms:Encrypt"],
+        resources: [
+          Stack.of(this).formatArn({
+            service: "kms",
+            resource: "key",
+            resourceName: "*",
+          }),
+        ],
+        conditions: {
+          StringEquals: {
+            "kms:EncryptionContext:PARAMETER_ARN": parameters,
+            "kms:ViaService": `ssm.${Stack.of(this).region}.${Stack.of(this).urlSuffix}`,
+          },
+        },
+      }),
+    ];
+  }
+
+  private parameterArn(name: string): string {
+    return Stack.of(this).formatArn({
+      service: "ssm",
+      resource: "parameter",
+      resourceName: name.replace(/^\//, ""),
+    });
+  }
+
+  /**
    * What the issuer does with the App: it signs with the App's key, and reads the App's
-   * client secret.
+   * client secret and, when configured, its webhook secret.
    */
   private appStatements(app: IssuerGitHubApp): iam.PolicyStatement[] {
+    const parameters = [this.parameterArn(app.clientSecretParameter)];
+    if (app.webhookSecretParameter !== undefined) {
+      parameters.push(this.parameterArn(app.webhookSecretParameter));
+    }
     return [
       // Signing alone, and nothing else of the key: not even its public half.
       new iam.PolicyStatement({
@@ -450,13 +584,7 @@ export class Issuer extends Construct {
       // (docs/research/2026-12-04-aws-session-behaviour.md, fact 13).
       new iam.PolicyStatement({
         actions: ["ssm:GetParameter"],
-        resources: [
-          Stack.of(this).formatArn({
-            service: "ssm",
-            resource: "parameter",
-            resourceName: app.clientSecretParameter.replace(/^\//, ""),
-          }),
-        ],
+        resources: parameters,
       }),
     ];
   }
@@ -491,8 +619,36 @@ function gitHubApp(app: IssuerGitHubApp): IssuerGitHubApp {
       `gitHubApp.keyArn takes the ARN of a KMS key, arn:aws:kms:<region>:<account>:key/<id>, not ${JSON.stringify(app.keyArn)}`,
     );
   }
-  // Systems Manager's own rule for a name, and a name with a path begins with "/".
-  const parameter = app.clientSecretParameter;
+  parameterName("gitHubApp.clientSecretParameter", app.clientSecretParameter);
+  if (app.webhookSecretParameter !== undefined) {
+    parameterName(
+      "gitHubApp.webhookSecretParameter",
+      app.webhookSecretParameter,
+    );
+    if (
+      app.webhookSecretParameter.replace(/^\//, "") ===
+      app.clientSecretParameter.replace(/^\//, "")
+    ) {
+      throw new Error(
+        "gitHubApp.webhookSecretParameter must differ from clientSecretParameter",
+      );
+    }
+  }
+  return app;
+}
+
+// Mirrors webhook::parameter in crates/zae-tunnel-issuer/src/webhook.rs.
+function webhookParameter(parameter: string): string {
+  const name = `${parameter}-webhook`;
+  parameterName(
+    "gitHubAppSetup.clientSecretParameter with -webhook appended",
+    name,
+  );
+  return name;
+}
+
+/** A parameter's name by Systems Manager's own rule: a name with a path begins with "/". */
+function parameterName(setting: string, parameter: string): void {
   if (
     Token.isUnresolved(parameter) ||
     !/^[A-Za-z0-9_.\-/]{1,1011}$/.test(parameter) ||
@@ -500,10 +656,29 @@ function gitHubApp(app: IssuerGitHubApp): IssuerGitHubApp {
     parameter.includes("//")
   ) {
     throw new Error(
-      `gitHubApp.clientSecretParameter takes a parameter's name as it is written, such as /zae-tunnel/github-app-client-secret, not ${JSON.stringify(parameter)}`,
+      `${setting} takes a parameter's name as it is written, such as /zae-tunnel/github-app-client-secret, not ${JSON.stringify(parameter)}`,
     );
   }
-  return app;
+}
+
+/** The registration, as the issuer takes it, with its parameter's name. */
+function gitHubAppSetup(setup: IssuerGitHubAppSetup): {
+  organization: string;
+  parameter: string;
+} {
+  const { organization } = setup;
+  if (
+    Token.isUnresolved(organization) ||
+    !/^[A-Za-z0-9](-?[A-Za-z0-9]){0,38}$/.test(organization)
+  ) {
+    throw new Error(
+      `gitHubAppSetup.organization takes an organisation's login at GitHub, not ${JSON.stringify(organization)}`,
+    );
+  }
+  const parameter =
+    setup.clientSecretParameter ?? "/zae-tunnel/github-app-client-secret";
+  parameterName("gitHubAppSetup.clientSecretParameter", parameter);
+  return { organization, parameter };
 }
 
 /**
