@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
-# Which paths are a security control. foresight:review pipes a diff's changed paths
-# into `controls`, and runs its Security reviewer when anything is printed, or when the
-# script fails:
+# Which paths are a security control. Before zae:review, a session pipes a diff's
+# changed paths into `controls`; the change touches security, and so goes to council,
+# when anything is printed, or when the script fails:
 #
 #   git -c core.quotePath=false diff --name-only --no-renames <base>...<head> \
 #     | scripts/ci/security-paths.sh controls

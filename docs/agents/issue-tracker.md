@@ -18,7 +18,7 @@ Infer the repo from `git remote -v`; `gh` does this automatically when run insid
 
 zae-tunnel uses only the process labels: `triage:` (`docs/agents/triage-labels.md`), `origin:`, `wayfinder:` and `security`. Each issue carries exactly one `triage:` label once triaged. The category is the issue type, never a label.
 
-The foresight plugin is installed per machine, not vendored here, so its `labels.json` and `labels.py` are not in this repository. That declaration also holds the foresight repository's own `area:`, `deploy:`, `migration:` and `flag:` labels, so never run `labels.py sync --apply` against `zeroae/zae-tunnel`: it would add them. Creating or changing a label is the owner's step, by hand with `gh label create` or `gh label edit`.
+The zae plugin comes from its marketplace, not vendored here, so its `labels.json` and `scripts/labels` are not in this repository. That declaration holds the `wayfinder:` labels, `origin:review` and `origin:retro`, which this repository has, and the `triage:` labels, which `scripts/labels --apply` leaves out here because `docs/agents/triage-labels.md` names this repository's own. `origin:site`, `origin:alarm` and `security` are zae-tunnel's own, in no declaration: creating or changing one of them, or a triage label, is the owner's step, by hand with `gh label create` or `gh label edit`.
 
 `origin:` goes on an issue opened from somewhere other than planning: `origin:review` for a review finding, `origin:retro` for a retro, `origin:site` for something found where zae-tunnel is deployed (someone's AWS account or device), `origin:alarm` for an alarm. Planned work carries none.
 
@@ -70,7 +70,7 @@ Sort it with one test: would this have been found building any ticket of any epi
 - **Yes, it is general** (a flaky test, a product bug): no milestone, no parent, `triage:needs-triage`.
 - **You cannot tell**: file it as general and say so in your report.
 
-Open it without `--parent`, then link it to the ticket it came from with the foresight plugin's `link-follow-up.py <the new issue> <the ticket>`, run from this checkout so `gh` names this repository. A review follow-up about the epic becomes a sub-issue of that ticket; any other becomes a "relates to" link.
+Open it without `--parent`, then link it to the ticket it came from, from this checkout so `gh` names this repository. zae has no script for it. A review follow-up about the epic becomes a sub-issue of that ticket: `gh issue edit <the ticket> --add-sub-issue <the new issue>`. Any other names the ticket in its body, `Found in #<the ticket>`, which GitHub shows on both issues.
 
 ## Wayfinding operations
 
