@@ -1837,7 +1837,7 @@ test("the GitHub page quotes what a refused or removed person reads and what the
   );
 });
 
-test("the GitHub page gives the replacing of the App's key as a written procedure by the script's rotate-key, prices both keys by the day while they overlap, and says that it was never run and that nothing is claimed about downtime (#383; spec #360, decision 31)", () => {
+test("the GitHub page covers key replacement, overlap cost and the limits of the live rehearsal (#383, #426)", () => {
   const replacing = section(GITHUB_PAGE, "Replacing the App's key");
   namesWizardCommand("rotate-key", "Replacing the App's key");
   // The procedure's steps, in the order of decision 31: a new key imported and checked,
@@ -1857,11 +1857,27 @@ test("the GitHub page gives the replacing of the App's key as a written procedur
   assert.ok(text.includes(aDay(1)), text);
   assert.ok(text.includes(aDay(2)), text);
   assert.match(text, /computed[^.]*not measured/);
-  assert.match(text, /has never been run/);
-  assert.match(text, /Nothing (here )?claims that it needs no downtime/);
+  assert.match(text, /switched back to the original key/);
+  assert.match(text, /brief interruption/);
   assert.match(
     text,
-    /two private keys at once[^.]*is from GitHub's documentation/,
+    /2026-12-13-github-app-key-rotation-run-sheet\.md#live-results/,
+  );
+  const ping =
+    section(GITHUB_PAGE, "Make the GitHub App")
+      .split("### Checking a webhook ping")[1]
+      ?.split("### ")[0] ?? "";
+  assert.match(ping, /initial ping and five redeliveries/);
+  assert.match(ping, /HTTP 204/);
+  // Replacing the key is emergency recovery, and a key someone else may hold is told apart.
+  assert.match(text, /does not require[^.]*on a schedule/);
+  assert.match(text, /someone else may hold[^|]*there is no going back/);
+  // The command that says which key the issuer has asks for the variable the construct
+  // gives it.
+  const variable = replacing.match(/Environment\.Variables\.(\w+)/)?.[1];
+  assert.match(
+    read("packages/zae-tunnel-cdk/src/issuer.ts"),
+    new RegExp(`${variable}: app\\.keyArn`),
   );
 });
 
@@ -1997,7 +2013,7 @@ test("the GitHub page says what the setup script prints for the next deploy: the
   );
   assert.match(
     replacing,
-    /where one is, the example's context it prints is the whole of it, the broker's `-c organization` and `-c team` with the App's settings/,
+    /the wizard prints the broker's `-c organization` and `-c team` with the App's settings/,
   );
 });
 

@@ -207,7 +207,7 @@ finish() {
 # help: what the operator does, and what the wizard does for them.
 help() {
   cat <<'HELP'
-usage: scripts/github-app-wizard.sh setup | rotate-key | --help
+usage: scripts/github-app-wizard.sh setup | rotate-key [--back] | --help
 
 The steps of a deployment whose people sign in at GitHub that only its operator can
 take, between the issuer's first deploy and the deploy that gives the issuer its App.
@@ -224,10 +224,18 @@ take, between the issuer's first deploy and the deploy that gives the issuer its
               installation's id, the key's ARN and the parameter's name), the client
               documents for the issuer to list, and the page's origin to set at the issuer
               and at each broker. End users register nothing.
-  rotate-key  Imports a new private key of the App into a new KMS key, has you deploy
-              the issuer with it and check a sign-in, and retires the old key after the
-              overlap you choose. Nothing about rotation without downtime has been
-              verified.
+  rotate-key  Emergency recovery, not upkeep: the project asks for no rotation on a
+              schedule. It is for a key that the issuer can no longer use, or that someone
+              else may hold. Imports a new private key of the App into a new KMS key, has
+              you deploy the issuer with it and check a sign-in, and retires the old key,
+              after an overlap where you keep one. It records the switch, and names a key
+              to delete, only where the issuer's function has the new key. Sign-ins and
+              renewals may fail during the switch.
+  rotate-key --back
+              The planned way back: returns the issuer to the old key, while the App still
+              lists it. Has you deploy the old key and check a sign-in, and only then
+              records it. Both keys are kept. There is no way back once the old key is
+              deleted at GitHub. Never for a key that someone else may hold.
 
 Each asks whether a broker of the deployment is deployed already. With none, the deploy
 it prints is the issuer alone. With one, it prints the example's context with the
@@ -238,8 +246,10 @@ Run it on a terminal, once the issuer is deployed and its stack's output IssuerU
 known, with the AWS CLI's credentials for the issuer's account and region (AWS_PROFILE,
 AWS_REGION) that may make a KMS key, import key material into it and sign with it, and
 put a parameter; for a new App, that may read the issuer's function's configuration and
-read and write its table. It needs bash, the AWS CLI v2, OpenSSL 3 and jq, and opens
-GitHub's and the issuer's pages in your browser.
+read and write its table. rotate-key also needs them to schedule a key's deletion, and to
+read the issuer's function's configuration (lambda:GetFunctionConfiguration), of which it
+takes the issuer's address and the App's key alone. It needs bash, the AWS CLI v2, OpenSSL
+3 and jq, and opens GitHub's and the issuer's pages in your browser.
 
 No value it keeps is a secret: the ids, the App's name in GitHub's addresses, the issuer's
 address and function, the key's ARN, the parameter's name and the broker's team go into ./zae-tunnel-github-app.env, or the file that
@@ -273,8 +283,20 @@ umask 077
 
 case "${1:-}" in
   setup) setup ;;
-  rotate-key) rotate_key ;;
+  rotate-key) rotate_command "${2:-}" ;;
   -h | --help | help) help ;;
+  *)
+    help >&2
+    exit 2 ;;
+esac
+}
+
+# rotate_command [--back]: rotate-key, or the way back from it. Anything else after
+# rotate-key starts nothing, so that a way back mistyped is not taken as a replacement.
+rotate_command() {
+case "$1" in
+  "") rotate_key ;;
+  --back) switch_back ;;
   *)
     help >&2
     exit 2 ;;
@@ -418,6 +440,52 @@ take_app_key() {
       say "Remove $1 from $ENV_FILE to make a new one, and run this again."
       exit 2 ;;
   esac
+}
+
+# require_issuer_key KEY-ARN CLOSING: goes on only while the issuer's function says it is
+# this deployment's issuer, with its last update finished, configured with the App's key
+# KEY-ARN. CLOSING says what a refusal leaves undone. A switch is recorded, and a key is
+# deleted, on that word alone, never on the operator's: until an update is finished the
+# function's old settings serve, whatever the answer shows
+# (docs/research/2026-12-13-github-app-key-rotation-run-sheet.md, "From documentation"). Of its settings, only
+# the two asked for are taken from the answer, and nothing else of them is shown or kept.
+require_issuer_key() {
+  local name found update address key forget=""
+  if known ISSUER_FUNCTION; then
+    name="$ISSUER_FUNCTION"
+    forget="To name another function, remove ISSUER_FUNCTION from $ENV_FILE."
+  else
+    ask ISSUER_FUNCTION "The issuer's function [Enter for $DEFAULT_ISSUER_FUNCTION]:"
+    name="${ISSUER_FUNCTION:-$DEFAULT_ISSUER_FUNCTION}"
+  fi
+  if ! found=$(aws lambda get-function-configuration --function-name "$name" \
+    --query '[LastUpdateStatus, Environment.Variables.ZAE_TUNNEL_ISSUER, Environment.Variables.ZAE_TUNNEL_ISSUER_APP_KEY]' \
+    --output text); then
+    warn "AWS did not give the configuration of the function $name."
+    say "So which key the issuer signs with is not known. $2"
+    [[ -z "$forget" ]] || note "$forget"
+    exit 2
+  fi
+  IFS=$'\t' read -r update address key <<<"$found"
+  if [[ "$update" != Successful ]]; then
+    warn "The last update of the function $name is $update, not Successful."
+    say "$2"
+    note "Wait for the deploy to finish, then run this again."
+    exit 1
+  fi
+  if [[ "$address" != "$ISSUER_URL" ]]; then
+    warn "The function $name is not the issuer at $ISSUER_URL: it serves $address."
+    say "$2"
+    [[ -z "$forget" ]] || note "$forget"
+    exit 1
+  fi
+  if [[ "$key" != "$1" ]]; then
+    warn "The function $name is configured with $key, not $1."
+    say "$2"
+    note "Deploy the issuer with $1 first."
+    exit 1
+  fi
+  write_env ISSUER_FUNCTION "$name"
 }
 
 # ── the App ───────────────────────────────────────────────────────────────
@@ -911,8 +979,31 @@ ask_id() {
 # key_fingerprint ARN: the fingerprint by which GitHub lists the App's key that KMS holds.
 key_fingerprint() {
   aws kms get-public-key --key-id "$1" --query PublicKey --output text |
-    openssl base64 -d -A >"$WORK/public.der"
+    openssl base64 -d -A >"$WORK/public.der" || return
   fingerprint "$WORK/public.der"
+}
+
+# replaced_key KEY-ARN: the state of a key that is being replaced, into REPLACED_STATE
+# (Gone where KMS has no such key), and its fingerprint into REPLACED_PRINT where KMS
+# gives it. An emergency replaces a key that may be of no use any more, so only an Enabled
+# key's public half must be readable: KMS refuses it of a key pending deletion
+# (docs/research/2026-12-13-github-app-key-rotation-run-sheet.md, "From documentation").
+replaced_key() {
+  local found
+  REPLACED_PRINT=""
+  if found=$(key_state "$1" 2>"$WORK/state.err"); then
+    REPLACED_STATE="$found"
+  elif grep -q NotFoundException "$WORK/state.err"; then
+    REPLACED_STATE=Gone
+  else
+    cat "$WORK/state.err" >&2
+    exit 2
+  fi
+  case "$REPLACED_STATE" in
+    Enabled) REPLACED_PRINT=$(key_fingerprint "$1") ;;
+    Gone) ;;
+    *) REPLACED_PRINT=$(key_fingerprint "$1" 2>/dev/null) || REPLACED_PRINT="" ;;
+  esac
 }
 
 # ── rotate-key ────────────────────────────────────────────────────────────
@@ -926,15 +1017,7 @@ TOTAL_STAGES=6
 banner "zae-tunnel: a new private key for the issuer's GitHub App"
 
 stage "AWS: the issuer's account and region"
-local value
-for value in "${SETUP_VALUES[@]}"; do
-  if ! known "$value"; then
-    warn "$ENV_FILE holds no $value: run scripts/github-app-wizard.sh setup to its end first."
-    exit 1
-  fi
-done
-known OLD_APP_KEY_ARN || true
-known NEW_APP_KEY_ARN || true
+read_keys
 check_account
 
 stage "The deployment's brokers"
@@ -955,29 +1038,71 @@ if [[ -n "$OLD_APP_KEY_ARN" ]]; then
 else
   note "GitHub keeps the App's old key working beside the new one until you delete it."
   take_app_key NEW_APP_KEY_ARN
+  # Were the two the same private key, GitHub would list one key for both, and deleting the
+  # old one there would stop the issuer. So no switch is made to it.
+  # Each is read on its own line, where a read that fails stops the run: inside [[ ]] it
+  # would compare as a value.
+  local given
+  given=$(key_fingerprint "$NEW_APP_KEY_ARN")
+  replaced_key "$APP_KEY_ARN"
+  if [[ -z "$REPLACED_PRINT" ]]; then
+    warn "KMS does not give the public half of the old key $APP_KEY_ARN ($REPLACED_STATE),"
+    warn "so the script cannot tell whether the new key differs from it."
+    say "The new KMS key holds the private key SHA256:$given."
+    if ! confirm "Does that fingerprint match the replacement key on the App's page?"; then
+      # A previous run may have deployed this key before the first sign-in succeeded.
+      say "The issuer may already use this key. Keep both keys and check the fingerprint."
+      say "Run rotate-key again to resume. If the replacement failed, see the handbook"
+      say "under Replacing the App's key before starting over."
+      exit 1
+    fi
+  elif [[ "$given" == "$REPLACED_PRINT" ]]; then
+    warn "$NEW_APP_KEY_ARN holds the same private key as the issuer's: nothing to switch to."
+    say "The file was the App's present key, not a new one."
+    say "Keep both KMS keys until you check which one the issuer uses."
+    say "Run rotate-key again with a newly generated key."
+    write_env NEW_APP_KEY_ARN ""
+    exit 1
+  fi
 fi
 
 stage "Switch the issuer to the new key"
 if [[ -n "$OLD_APP_KEY_ARN" ]]; then
   say "Done already: the issuer signs as the App with $APP_KEY_ARN."
 else
-  warn "Nothing about rotation without downtime has been verified: no run has shown that"
-  warn "sign-ins and renewals go on while the issuer moves to the new key (spec #360,"
-  warn "decision 31). Switch when few people sign in, and keep the old key to switch back."
+  warn "Sign-ins and renewals may fail during the switch."
+  warn "If someone else may hold the old key, switch now and never go back to it."
+  warn "Otherwise, switch when few people sign in and keep the old key for rollback."
   if [[ "$BROKER_DEPLOYED" == yes ]]; then
     say "Deploy the whole deployment now, with the issuer's setting gitHubApp.keyArn:"
   else
     say "Deploy the issuer now, with its setting gitHubApp.keyArn:"
   fi
+  note "  (with npx zae-tunnel-cdk-update <stack>, which keeps the issuer's URL)"
   note "  keyArn: \"$NEW_APP_KEY_ARN\","
   example_context "$NEW_APP_KEY_ARN"
   say "Then have a member of an admitted team sign in, with zae-tunnel auth login <the broker's"
   say "host>: the issuer reads the team as the App's installation, with a token it gets by"
   say "signing with the new key, so a sign-in that works is that check."
   if ! confirm "Is the issuer deployed with the new key, and has a member signed in since?"; then
-    say "Then the issuer still signs with $APP_KEY_ARN. Run rotate-key again once it is done."
+    say "The switch is unconfirmed. The issuer may already use the new key."
+    replaced_key "$APP_KEY_ARN"
+    if [[ "$REPLACED_STATE" == Enabled ]]; then
+      say "If you deployed the new key and it does not work, and nobody else may hold the old one, go back:"
+      say "deploy again with"
+      note "  keyArn: \"$APP_KEY_ARN\","
+      example_context "$APP_KEY_ARN"
+    elif [[ "$REPLACED_STATE" == Gone ]]; then
+      say "The old KMS key is gone. There is no going back to it."
+    else
+      say "The old key cannot sign as it is ($REPLACED_STATE)."
+      say "If you still trust it and GitHub lists it, run rotate-key --back for recovery steps."
+    fi
+    say "Run rotate-key again once the new key is deployed and a member has signed in."
     exit 1
   fi
+  require_issuer_key "$NEW_APP_KEY_ARN" \
+    "Nothing was recorded: run rotate-key again once the new key is deployed."
   write_env OLD_APP_KEY_ARN "$APP_KEY_ARN"
   write_env APP_KEY_ARN "$NEW_APP_KEY_ARN"
   write_env NEW_APP_KEY_ARN ""
@@ -987,24 +1112,153 @@ stage "Retire the old key, after the overlap"
 if [[ -z "$OLD_APP_KEY_ARN" ]]; then
   say "Nothing to retire."
 else
-  say "Keep the old key until you are sure you will not switch back. Both bill meanwhile,"
-  say "about \$1 a month each at KMS's list price."
-  local old_listed new_listed
-  old_listed=$(key_fingerprint "$OLD_APP_KEY_ARN")
+  say "Where someone else may hold the old key, retire it now: they can use it until it is"
+  say "deleted at GitHub, and it is no way back."
+  say "Otherwise keep it until you are sure you will not switch back. Both bill meanwhile,"
+  say "about \$1 a month each at KMS's list price. To go back to it instead, stop here and"
+  say "run scripts/github-app-wizard.sh rotate-key --back."
+  local new_listed
+  require_issuer_key "$APP_KEY_ARN" \
+    "No key is to be deleted. Where nobody else may hold the old key, rotate-key --back goes back to it."
   new_listed=$(key_fingerprint "$APP_KEY_ARN")
-  step "On the App's page, under Private keys, delete the key SHA256:$old_listed"
-  step "and keep the key SHA256:$new_listed, which the issuer signs with."
-  if ! confirm "Is the old key deleted at GitHub, and the old KMS key to be deleted now?"; then
-    say "Then both stay. Run rotate-key again once the overlap is over."
+  replaced_key "$OLD_APP_KEY_ARN"
+  if [[ "$REPLACED_PRINT" == "$new_listed" ]]; then
+    warn "$OLD_APP_KEY_ARN and $APP_KEY_ARN hold the same private key, SHA256:$new_listed:"
+    warn "the App's key was not replaced. Delete nothing at GitHub."
+    say "The script forgets the old KMS key, which you may delete yourself. To replace the App's"
+    say "key, run rotate-key again, and give it a key newly generated on the App's page."
+    write_env OLD_APP_KEY_ARN ""
     exit 1
   fi
-  # Seven days, the least KMS waits; until then cancel-key-deletion brings the key back.
-  aws kms schedule-key-deletion --key-id "$OLD_APP_KEY_ARN" --pending-window-in-days 7 >/dev/null
-  printf '  %s✓ scheduled%s KMS deletes %s in 7 days: until then,\n' "$GREEN" "$RESET" "$OLD_APP_KEY_ARN"
-  note "  aws kms cancel-key-deletion --key-id $OLD_APP_KEY_ARN brings it back."
+  if [[ -n "$REPLACED_PRINT" ]]; then
+    step "On the App's page, under Private keys, delete the key SHA256:$REPLACED_PRINT"
+    step "and keep the key SHA256:$new_listed, which the issuer signs with."
+  else
+    step "On the App's page, under Private keys, keep SHA256:$new_listed."
+    step "KMS cannot give the old fingerprint. Match it against your records before deleting"
+    step "any key. If you cannot identify the old key, stop and answer no."
+    step "Check each other key with its owner. Never guess which one to delete."
+  fi
+  if ! confirm "Is the old key deleted at GitHub, and the old KMS key to be deleted now?"; then
+    say "No KMS deletion was scheduled. Run rotate-key again to resume retirement."
+    exit 1
+  fi
+  # Asked again: the issuer may have been deployed while the script waited.
+  require_issuer_key "$APP_KEY_ARN" "Nothing was scheduled for deletion."
+  case "$REPLACED_STATE" in
+    Gone) say "KMS has no key $OLD_APP_KEY_ARN: there is nothing to schedule." ;;
+    PendingDeletion) say "The deletion of $OLD_APP_KEY_ARN is scheduled already." ;;
+    *)
+      # Seven days, the least KMS waits; until then cancel-key-deletion and enable-key bring
+      # the key back, which comes back disabled
+      # (docs/research/2026-12-13-github-app-key-rotation-run-sheet.md, "From documentation").
+      aws kms schedule-key-deletion --key-id "$OLD_APP_KEY_ARN" --pending-window-in-days 7 >/dev/null
+      printf '  %s✓ scheduled%s KMS deletes %s in 7 days: until then,\n' "$GREEN" "$RESET" "$OLD_APP_KEY_ARN"
+      note "  aws kms cancel-key-deletion --key-id $OLD_APP_KEY_ARN"
+      note "  aws kms enable-key --key-id $OLD_APP_KEY_ARN"
+      say "bring it back: cancelling leaves it disabled until it is enabled. It serves only while"
+      say "GitHub still lists it, so not after you delete it there." ;;
+  esac
   write_env OLD_APP_KEY_ARN ""
 fi
 stack_values switched
+}
+
+# read_keys: what setup kept, and the keys of a replacement under way, or a failure. A key
+# recorded twice is dropped from the other record.
+read_keys() {
+  local value
+  for value in "${SETUP_VALUES[@]}"; do
+    if ! known "$value"; then
+      warn "$ENV_FILE holds no $value: run scripts/github-app-wizard.sh setup to its end first."
+      exit 1
+    fi
+  done
+  known OLD_APP_KEY_ARN || true
+  known NEW_APP_KEY_ARN || true
+  # A run stopped between two writes can leave one key recorded twice. The issuer's record
+  # stands and the other is dropped, so that no key is both the old one and the issuer's.
+  if [[ "$NEW_APP_KEY_ARN" == "$APP_KEY_ARN" ]]; then write_env NEW_APP_KEY_ARN ""; fi
+  if [[ "$OLD_APP_KEY_ARN" == "$APP_KEY_ARN" ]]; then write_env OLD_APP_KEY_ARN ""; fi
+}
+
+# switch_back: the issuer goes back to the key it signed with before the switch, while the
+# App still lists it. Nothing is recorded until the operator has deployed that key and a
+# member has signed in, and the issuer's function says so too; both keys stay kept, so that
+# rotate-key can switch to the new one again.
+switch_back() {
+TOTAL_STAGES=3
+banner "zae-tunnel: back to the old private key of the issuer's GitHub App"
+
+stage "AWS: the issuer's account and region"
+read_keys
+check_account
+if [[ -z "$OLD_APP_KEY_ARN$NEW_APP_KEY_ARN" ]]; then
+  say "No replacement is under way, so there is no old key to go back to."
+  note "Once an old key is retired, the way to another key is rotate-key."
+  exit 1
+fi
+# Before the switch is confirmed, the old key is the one the script takes the issuer to have.
+local back="${OLD_APP_KEY_ARN:-$APP_KEY_ARN}" state
+warn "Never go back to a key that someone else may hold: replace it, with rotate-key."
+
+stage "The deployment's brokers"
+deployment_brokers
+
+stage "Switch the issuer back"
+replaced_key "$back"
+state="$REPLACED_STATE"
+if [[ "$state" == Gone ]]; then
+  warn "KMS has no key $back: there is no way back to it."
+  exit 1
+fi
+if [[ "$state" != Enabled ]]; then
+  warn "The old KMS key $back is $state, so the issuer cannot sign with it."
+  say "Where its deletion was scheduled, cancel that, then enable it:"
+  note "  aws kms cancel-key-deletion --key-id $back"
+  note "  aws kms enable-key --key-id $back"
+  exit 1
+fi
+if [[ -n "$OLD_APP_KEY_ARN" ]]; then
+  local listed
+  listed=$(key_fingerprint "$back")
+  step "On the App's page, under Private keys, look for SHA256:$listed"
+  if ! yes_or_no "Does the App still list that key?"; then
+    say "Then there is no way back to it: GitHub takes nothing it signs. To replace the key"
+    say "the issuer has, run rotate-key again once this replacement is finished."
+    exit 1
+  fi
+fi
+say "Deploy with the old key again, with npx zae-tunnel-cdk-update <stack>, and:"
+note "  keyArn: \"$back\","
+example_context "$back"
+say "Then have a member of an admitted team sign in, with zae-tunnel auth login <the broker's"
+say "host>."
+if ! confirm "Is the issuer deployed with the old key, and has a member signed in since?"; then
+  say "Nothing was recorded. Run rotate-key --back again once it is done."
+  exit 1
+fi
+require_issuer_key "$back" \
+  "Nothing was recorded: run rotate-key --back again once that key is deployed."
+if [[ -n "$OLD_APP_KEY_ARN" ]]; then
+  # The new key is kept first: a run that stops between these writes loses neither key.
+  write_env NEW_APP_KEY_ARN "$APP_KEY_ARN"
+  write_env APP_KEY_ARN "$back"
+  write_env OLD_APP_KEY_ARN ""
+fi
+printf '  %s✓ back%s the issuer signs as the App with %s\n' "$GREEN" "$RESET" "$back"
+if [[ -n "$NEW_APP_KEY_ARN" ]]; then
+  state=$(key_state "$NEW_APP_KEY_ARN")
+  case "$state" in
+    Enabled) say "The new key stays in KMS, at $NEW_APP_KEY_ARN: rotate-key switches to it again." ;;
+    PendingImport)
+      say "The new KMS key $NEW_APP_KEY_ARN still waits for its import: rotate-key goes on"
+      say "with it." ;;
+    *)
+      say "The new KMS key $NEW_APP_KEY_ARN is $state, and cannot be switched to as it is."
+      note "Remove NEW_APP_KEY_ARN from $ENV_FILE to replace the key with another." ;;
+  esac
+fi
 }
 
 # page_origin DOCUMENT: the origin of a client document's https address, as a browser
