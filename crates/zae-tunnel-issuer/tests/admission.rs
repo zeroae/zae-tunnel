@@ -88,6 +88,34 @@ async fn two_brokers_on_one_issuer_admit_each_its_own_team_and_share_nobody() {
 }
 
 #[tokio::test(flavor = "multi_thread")]
+async fn a_code_and_a_refresh_token_cannot_be_retargeted_to_another_broker() {
+    let issuer = two_brokers().await;
+    let code = sign_in(&issuer, ALICE, BROKER).await.unwrap();
+    let tokens = signed_in(&issuer, ALICE, BROKER).await;
+    let refresh = tokens["refresh_token"].as_str().unwrap();
+
+    // Both resources are known to the issuer. Only BROKER admitted Alice.
+    for mut form in [
+        vec![
+            ("grant_type", "authorization_code"),
+            ("code", code.as_str()),
+            ("redirect_uri", world::REDIRECT),
+            ("code_verifier", world::browser::VERIFIER),
+        ],
+        vec![("grant_type", "refresh_token"), ("refresh_token", refresh)],
+    ] {
+        form.extend([("client_id", CLIENT), ("resource", PROD)]);
+        let answer = issuer.post("/token", &form).await;
+        let status = answer.status();
+        let body: Value = answer.json().await.unwrap();
+        assert_eq!(status, StatusCode::BAD_REQUEST, "{}", form[0].1);
+        assert_eq!(body["error"], "invalid_target", "{}", form[0].1);
+        assert!(body.get("access_token").is_none());
+        assert!(body.get("refresh_token").is_none());
+    }
+}
+
+#[tokio::test(flavor = "multi_thread")]
 async fn a_broker_with_several_addresses_admits_by_one_policy_and_a_token_names_the_one_asked_for()
 {
     const ALIAS: &str = "https://tunnels.example.test";
