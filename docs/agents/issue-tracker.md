@@ -40,7 +40,7 @@ Run `gh issue view <number> --comments`.
 
 | What                                   | On GitHub                                                             | Issue type         | Labels                                                 |
 | -------------------------------------- | --------------------------------------------------------------------- | ------------------ | ------------------------------------------------------ |
-| Epic                                   | A milestone, named `E<n> <title>`                                     | —                  | —                                                      |
+| Epic                                   | A milestone with a short name (see below)                             | —                  | —                                                      |
 | Wayfinder map, decision ticket         | An issue in the epic's milestone                                      | none               | `wayfinder:<kind>` only                                |
 | Spec                                   | An issue in the epic's milestone                                      | Feature            | `triage:ready-for-agent`                               |
 | Ticket                                 | A sub-issue of its spec, in the same milestone                        | Task               | `triage:ready-for-agent` (or `triage:ready-for-human`) |
@@ -50,16 +50,16 @@ Run `gh issue view <number> --comments`.
 
 The research note from before this process, `docs/research/2026-12-01-self-hosting-t3-connect-thread.md`, stays a file. A spec is an issue of type Feature.
 
-- **Open an epic's milestone** at the effort's first artifact (the wayfinder map, or the spec). GitHub assigns the number, so open it under the plain title, read the number back and rename it `E<n> <title>`:
+- **Open an epic's milestone** at the effort's first artifact (the wayfinder map, or the spec). Its title is a short name for the effort: a few words, at most 40 characters, with no number or prefix, such as "Service-worker page tunnel". What the effort is to achieve, as one plain sentence, is the description, never the title:
 
   ```bash
-  N=$(gh api repos/zeroae/zae-tunnel/milestones -f title="<title>" \
-        -f description="<one plain sentence>" --jq .number)
-  [ -n "$N" ] || { echo "no milestone opened" >&2; exit 1; }
-  gh api -X PATCH repos/zeroae/zae-tunnel/milestones/$N -f title="E$N <title>"
+  gh api repos/zeroae/zae-tunnel/milestones -f title="<short name>" \
+        -f description="<one plain sentence>"
   ```
 
-- **Create a ticket** with its type, milestone and parent in one call: `gh issue create --type Task --milestone "E<n> <title>" --parent <spec> --label triage:ready-for-agent --title "..." --body-file <file>`.
+  Older notes and ADRs call the first four milestones E1 to E4; those are milestones 1 to 4.
+
+- **Create a ticket** with its type, milestone and parent in one call: `gh issue create --type Task --milestone "<milestone title>" --parent <spec> --label triage:ready-for-agent --title "..." --body-file <file>`.
 - **Blocking** is GitHub's own dependency link: `gh api --method POST repos/zeroae/zae-tunnel/issues/<blocked>/dependencies/blocked_by -F issue_id=<blocker id>`, where the id is `gh api repos/zeroae/zae-tunnel/issues/<blocker> --jq .id`, not the number. Create every ticket first, then wire the links.
 
 ## A follow-up from a retro or a review
