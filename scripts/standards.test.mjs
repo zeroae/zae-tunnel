@@ -1,5 +1,5 @@
 // What a review reads in `CODING_STANDARDS.md` stays true of the repository: the
-// section that foresight's review quotes by name, a why for each rule, and the
+// section on edge cases no tracked file has, a why for each rule, and the
 // checks it names as holding the rest.
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
@@ -92,7 +92,7 @@ const holds = (heldBy, readFile = read) => {
 
 const standards = sections(read("CODING_STANDARDS.md"));
 
-test("the file has the section that foresight's review quotes by name", () => {
+test("the file has the section on edge cases no tracked file has", () => {
   assert.ok(
     standards.has("An edge case no tracked file has is recorded, not ticketed"),
   );

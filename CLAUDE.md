@@ -22,7 +22,7 @@ The version is declared once, in the root `Cargo.toml`. A crate inherits it with
 
 ### Plugins
 
-Work here follows the foresight process. The `foresight` plugin is installed once per machine, from the foresight repository, and is not vendored here. `superpowers` and `mattpocock-skills` stay off in this project, because foresight carries copies of their skills.
+Work here follows the zae skill stack. The `zae` plugin comes from the `zeroae/skills` marketplace, which `.claude/settings.json` registers as `zeroae.com`, and is not vendored here. `foresight`, `superpowers` and `mattpocock-skills` stay off in this project: zae carries the skills this project uses from them, and its SessionStart hook prints nothing where foresight is on.
 
 ### Issue tracker
 
@@ -42,4 +42,4 @@ A review checks a diff against `CODING_STANDARDS.md`, this repository's judgemen
 
 ### Security controls
 
-`scripts/ci/security-paths.sh` lists the paths of this repository's security controls: the broker's access decisions, grants, sign-in, plain access, the agent's node credentials and IAM. `foresight:review` runs its Security reviewer when `controls` names one for a diff. A new file of a control needs a line in its table and a row in `scripts/security-paths.test.mjs` by hand; the test catches only a line whose file is gone.
+`scripts/ci/security-paths.sh` lists the paths of this repository's security controls: the broker's access decisions, grants, sign-in, plain access, the agent's node credentials and IAM. `zae:review` does not read it by itself: before a review, pipe the diff's changed paths into `controls`, as the script's first lines show. When it names a control, or fails, the change touches security, so the review sizes it as large or risky and goes to council. A new file of a control needs a line in its table and a row in `scripts/security-paths.test.mjs` by hand; the test catches only a line whose file is gone.

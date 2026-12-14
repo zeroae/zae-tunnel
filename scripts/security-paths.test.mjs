@@ -1,5 +1,5 @@
 // scripts/ci/security-paths.sh: changed paths in, the security controls they touch
-// out, which is how foresight:review decides whether its Security reviewer runs.
+// out, which is how a session decides whether zae:review sends a change to council.
 import assert from "node:assert/strict";
 import { execFileSync, spawnSync } from "node:child_process";
 import { join } from "node:path";

@@ -14,4 +14,4 @@ When a skill mentions a role (e.g. "apply the AFK-ready triage label"), use the 
 
 The category is the issue type, not a label: a broken behaviour is type Bug, a new feature or improvement type Task, upkeep type Chore. An issue of type Feature is a spec and one of type Epic an epic's overview.
 
-zae-tunnel carries only the process labels: the `triage:` family above, `origin:` (`review`, `retro`, `site`, `alarm`), `wayfinder:` (`map`, `research`, `grilling`, `prototype`, `task`) and the bare `security`. It does not take the foresight repository's `area:`, `deploy:`, `migration:` or `flag:` labels. `docs/agents/issue-tracker.md`, "Labels", says how they reach GitHub.
+zae-tunnel carries only the process labels: the `triage:` family above, `origin:` (`review`, `retro`, `site`, `alarm`), `wayfinder:` (`map`, `research`, `grilling`, `prototype`, `task`) and the bare `security`. It has no `area:` labels: zae makes the ones a repository lists in `docs/agents/labels.json`, and this one lists none. `docs/agents/issue-tracker.md`, "Labels", says how they reach GitHub.
