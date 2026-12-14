@@ -181,6 +181,7 @@ pub fn read(variable: impl Fn(&str) -> Option<String>) -> Result<Given, String> 
             admissions,
             lives,
             setup,
+            webhook_secret_parameter: variable("ZAE_TUNNEL_ISSUER_WEBHOOK_PARAMETER"),
             page_origins,
         },
         app,

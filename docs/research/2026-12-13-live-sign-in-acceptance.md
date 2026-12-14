@@ -80,7 +80,7 @@ The [proof's answer](https://github.com/zeroae/zae-tunnel/issues/352#issuecommen
 
 ## Limits of the first run
 
-For the first run, fixtures alone covered a person outside the organisation, an organisation member outside the team, a changed GitHub login, a renamed team, an unreachable GitHub API and a token signing failure. This run used one team, one person and one region. We later checked [access through a child team](#organisation-and-parent-team-access). Enterprise single sign-on and App key rotation remain untested live. The run did not change a deployment's sign-in provider.
+For the first run, fixtures alone covered a person outside the organisation, an organisation member outside the team, a changed GitHub login, a renamed team, an unreachable GitHub API and a token signing failure. This run used one team, one person and one region. We later checked [access through a child team](#organisation-and-parent-team-access). We verified App key replacement in a separate [recovery test](https://github.com/zeroae/zae-tunnel/blob/main/docs/research/2026-12-13-github-app-key-rotation-run-sheet.md#live-results). Enterprise single sign-on remains untested. The run did not change a deployment's sign-in provider.
 
 ## Cleanup of the first deployment
 
@@ -100,7 +100,7 @@ The owner followed the wizard's one-time link on a phone, registered the private
 
 We updated the stack with the saved App configuration before creating the broker. The original Lambda, table, API and role kept their physical IDs. The same Lambda package served discovery and public keys at the original address at 18:46:29. Both `/setup/github` and `/setup/github/callback` returned HTTP 404. The deployed function had no setup settings. Its role had no inline policies, and the only KMS and SSM actions in its attached policy were `kms:GetPublicKey`, `kms:Sign` and `ssm:GetParameter`. We inspected the deployed policy without attempting a write. The imported key remained in KMS after it left the stack.
 
-The owner saw a GitHub webhook ping return HTTP 404. [GitHub sends a ping when a webhook is created](https://docs.github.com/en/webhooks/webhook-events-and-payloads#ping). The [manifest](https://docs.github.com/en/apps/sharing-github-apps/registering-a-github-app-from-a-manifest) set `hook_attributes.active` to `false` and supplied a URL ending in `/github/webhook`. The issuer has no handler at that path. Sign-in uses `/github/callback` and checks membership through GitHub's API. We did not verify the saved webhook switch or observe a regular event delivery.
+The owner saw a GitHub webhook ping return HTTP 404. [GitHub sends a ping when a webhook is created](https://docs.github.com/en/webhooks/webhook-events-and-payloads#ping). The [manifest](https://docs.github.com/en/apps/sharing-github-apps/registering-a-github-app-from-a-manifest) set `hook_attributes.active` to `false` and supplied a URL ending in `/github/webhook`. The tested issuer (`08a70ef`) had no handler at that path. In the [later run](2026-12-13-github-app-key-rotation-run-sheet.md#live-results), the issuer verified the initial ping and five redeliveries and returned HTTP 204 each time. Sign-in uses `/github/callback` and checks membership through GitHub's API. We did not verify the saved webhook switch or observe a regular event delivery.
 
 ### Browser sign-in after the update
 

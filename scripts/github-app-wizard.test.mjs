@@ -126,6 +126,11 @@ case "$(basename "$0")" in
       echo "An error occurred (AccessDeniedException) when calling $2" >&2
       exit 255
     fi
+    # An update the test says is not finished: the function's answer says so.
+    if [[ -n "\${LAMBDA_UPDATE:-}" && "$1 $2" == "lambda get-function-configuration" ]]; then
+      "$REAL_AWS" "$@" | sed "s/^Successful/$LAMBDA_UPDATE/"
+      exit
+    fi
     exec "$REAL_AWS" "$@" ;;
   wslview)
     if [[ -n "\${BROWSER_STAND_IN:-}" ]]; then
@@ -182,13 +187,14 @@ async function runWizard(
     },
   );
   let said = "";
-  const typed = answers.map((answer) => `${answer}\n`);
+  const typed = [...answers];
   child.stdin.on("error", () => {});
   let quiet;
   const type = () => {
     if (!said.endsWith(" ") || child.stdin.writableEnded) return;
-    if (typed.length) child.stdin.write(typed.shift());
-    else child.stdin.end();
+    if (!typed.length) return void child.stdin.end();
+    const next = typed.shift();
+    child.stdin.write(`${typeof next === "function" ? next(said) : next}\n`);
   };
   const hear = (chunk) => {
     said += chunk;
@@ -317,6 +323,7 @@ function signsAs(account, keyArn, pem) {
 }
 
 /** The client secret GitHub hands over once, at the exchange of the manifest's code. */
+const WEBHOOK_SECRET = "webhook-secret-only-in-the-emulator";
 const CLIENT_SECRET = "manifest-secret-9f4c2a7e1b8d4c6fa3e5";
 const SLUG = "zae-tunnel-example-org";
 /** The issuer's function and table, as the construct names them for the id `github`. */
@@ -401,7 +408,7 @@ async function aGitHub(t, options = {}) {
         slug: SLUG,
         client_id: CLIENT_ID,
         client_secret: CLIENT_SECRET,
-        webhook_secret: null,
+        webhook_secret: WEBHOOK_SECRET,
         pem,
         owner: { login: ORGANIZATION, type: "Organization" },
         permissions: { ...manifest.default_permissions, metadata: "read" },
@@ -604,6 +611,54 @@ function lambda(t, account, variables) {
   );
 }
 
+/** A variable of the issuer's function that no run of the wizard may show or keep. */
+const UNRELATED = "unrelated-variable-9d1c7b";
+
+/**
+ * The issuer's deploy with the App, as far as the wizard sees it: its function, configured
+ * with the App's key.
+ */
+function deployIssuer(t, account, keyArn, { issuer = ISSUER } = {}) {
+  const Variables = {
+    ZAE_TUNNEL_ISSUER: issuer,
+    ZAE_TUNNEL_ISSUER_APP_KEY: keyArn,
+    ZAE_TUNNEL_ISSUER_ADMISSIONS: UNRELATED,
+  };
+  const there = spawnSync(
+    "aws",
+    ["lambda", "get-function-configuration", "--function-name", FUNCTION],
+    { env: { PATH: process.env.PATH, ...account.env } },
+  );
+  // AWS says a function's last update is Successful once it is created; the emulator says
+  // nothing until the function is updated, so a new one is updated too.
+  if (there.status !== 0) {
+    lambda(t, account, Variables);
+    account.aws(
+      ...["lambda", "wait", "function-active-v2", "--function-name", FUNCTION],
+    );
+  }
+  account.aws(
+    ...["lambda", "update-function-configuration"],
+    ...["--function-name", FUNCTION],
+    ...["--environment", JSON.stringify({ Variables })],
+  );
+  account.aws(
+    ...["lambda", "wait", "function-updated", "--function-name", FUNCTION],
+  );
+}
+
+/** The key of the last deploy the wizard printed. */
+const printedDeploy = (said) =>
+  printedContext(said).match(/appKeyArn=(\S+)/)[1];
+
+/** Deploys what the wizard printed last, then answers. */
+const deploys =
+  (t, account, answer = "y") =>
+  (said) => {
+    deployIssuer(t, account, printedDeploy(said));
+    return answer;
+  };
+
 /** A first run of setup with a new App, at a deployed issuer in setup mode. */
 const newAnswers = ({ page = PAGE, brokerAnswers = ["n"] } = {}) => [
   "", // ready
@@ -627,6 +682,7 @@ const records = (account) =>
 function assertNoCredentials(run, hub, account) {
   const secrets = [
     CLIENT_SECRET,
+    WEBHOOK_SECRET,
     ...hub.exchanged,
     ...hub.jwts,
     ...hub.pem.split("\n").filter((line) => line.length === 64),
@@ -704,10 +760,19 @@ test("a new App is registered at the issuer: its secret goes into the parameter 
     ["clientId", CLIENT_ID],
     ["installationId", INSTALLATION],
     ["clientSecretParameter", PARAMETER],
+    ["webhookSecretParameter", `${PARAMETER}-webhook`],
   ])
     assert.match(summary, new RegExp(`${name}: "${value}"`), name);
   assert.equal(secretOf(account).Type, "SecureString");
   assert.equal(secretOf(account).Value, CLIENT_SECRET);
+  const webhook = secretOf(account, `${PARAMETER}-webhook`);
+  assert.equal(webhook.Type, "SecureString");
+  assert.equal(webhook.Value, WEBHOOK_SECRET);
+  assert.ok(
+    printedContext(run.said).includes(
+      `-c webhookSecretParameter=${PARAMETER}-webhook`,
+    ),
+  );
   assert.ok(signsAs(account, key, hub.pem), "KMS does not sign as the App");
   // The one manifest, with the issuer's own callback and return.
   assert.equal(hub.manifests.length, 1);
@@ -736,13 +801,17 @@ test("rotate-key, for an App registered at the issuer, asks for the new key alon
     t,
     account,
     "rotate-key",
-    ["", "y", "n", downloaded(folder, pem), "y", "n"],
+    // The function's name is the one setup kept: it is not asked again.
+    ["", "y", "n", downloaded(folder, pem), deploys(t, account), "n"],
     { folder, env: hub.env },
   );
 
   assert.equal(switched.status, 1, switched.said);
   assert.equal(switched.unused, 0, switched.said);
   assert.doesNotMatch(switched.said, /registration/);
+  assert.ok(
+    switched.said.includes(`-c webhookSecretParameter=${PARAMETER}-webhook`),
+  );
   const fresh = printedKeyArn(switched.said);
   assert.notEqual(fresh, old);
   assert.ok(signsAs(account, fresh, pem));
@@ -1400,7 +1469,7 @@ test("run again after a step failed, setup goes on from that step and repeats no
   assert.equal(version(), 1);
 });
 
-test("rotate-key imports a new key into a new KMS key, switches the stack to it, and retires the old after the overlap, saying that no rotation without downtime was verified", async (t) => {
+test("rotate-key imports a new key into a new KMS key, switches the stack to it, and retires the old after the overlap, warning of a possible interruption", async (t) => {
   const account = await anAccount(t);
   const folder = aFolder(t);
   const first = aGitHubKey();
@@ -1422,13 +1491,22 @@ test("rotate-key imports a new key into a new KMS key, switches the stack to it,
     t,
     account,
     "rotate-key",
-    ["", "y", "n", path, "y", "n"],
+    ["", "y", "n", path, deploys(t, account), "", "n"],
     { folder },
   );
 
   assert.equal(switched.status, 1, switched.said);
   assert.equal(switched.unused, 0, switched.said);
-  assert.match(switched.said, /without downtime has been verified/);
+  assert.match(
+    switched.said,
+    /Sign-ins and renewals may fail during the switch/,
+  );
+  // A key that someone else may hold is replaced at once, with no overlap.
+  assert.match(switched.said, /someone else may hold the old key, switch now/);
+  assert.match(
+    switched.said,
+    /someone else may hold the old key, retire it now/,
+  );
   const fresh = printedKeyArn(switched.said);
   assert.notEqual(fresh, old);
   const state = (arn) =>
@@ -1471,12 +1549,590 @@ test("rotate-key imports a new key into a new KMS key, switches the stack to it,
     retired.said,
   );
 
+  // The commands it prints to cancel the old key's deletion bring the key back to work:
+  // cancelling alone leaves it disabled, which its own enable-key puts right.
+  const run = (command) => {
+    const line = retired.said
+      .split(/\r?\n/)
+      .find((text) => text.includes(`aws kms ${command} --key-id `));
+    assert.ok(line, `no ${command} command printed: ${retired.said}`);
+    account.aws("kms", command, "--key-id", line.trim().split(" ").at(-1));
+  };
+  run("cancel-key-deletion");
+  assert.equal(state(old).KeyState, "Disabled");
+  run("enable-key");
+  assert.equal(state(old).KeyState, "Enabled");
+  assert.ok(signsAs(account, old, first));
+
   // Setup, run again, gives the stack the new key.
   const after = await runWizard(t, account, "setup", ["", "y", "n"], {
     folder,
   });
   assert.equal(after.status, 0, after.said);
   assert.equal(printedKeyArn(after.said), fresh);
+});
+
+/** What the wizard keeps in its file, by name. */
+const kept = (folder) =>
+  Object.fromEntries(
+    readFileSync(envFile(folder), "utf8")
+      .split("\n")
+      .filter(Boolean)
+      .map((line) => line.match(/^([A-Z_]+)='(.*)'$/).slice(1)),
+  );
+
+/** The App's keys as the wizard keeps them: the issuer's, the old one and the new one. */
+const keptKeys = (folder) => {
+  const values = kept(folder);
+  return {
+    issuers: values.APP_KEY_ARN,
+    old: values.OLD_APP_KEY_ARN ?? "",
+    fresh: values.NEW_APP_KEY_ARN ?? "",
+  };
+};
+
+test("rotate-key, told no sign-in has worked since the switch, keeps the old key as the issuer's and prints the deploy that goes back to it", async (t) => {
+  const account = await anAccount(t);
+  const folder = aFolder(t);
+  const setup = await runWizard(
+    t,
+    account,
+    "setup",
+    setupAnswers(downloaded(folder, aGitHubKey())),
+    { folder },
+  );
+  assert.equal(setup.status, 0, setup.said);
+  const old = printedKeyArn(setup.said);
+
+  // Start, the account, no broker, the new key's file, and no: no member has signed in.
+  const run = await runWizard(
+    t,
+    account,
+    "rotate-key",
+    ["", "y", "n", downloaded(folder, aGitHubKey()), "n"],
+    { folder },
+  );
+
+  assert.equal(run.status, 1, run.said);
+  assert.equal(run.unused, 0, run.said);
+  // The deploy it asks for is made with the update command, which keeps the issuer's URL.
+  assert.match(run.said, /npx zae-tunnel-cdk-update <stack>/);
+  assert.match(run.said, /nobody else may hold the old one, go back/);
+  // It does not say what the issuer signs with, which it cannot know once a deploy was
+  // asked for, and the last deploy it prints is the one with the old key.
+  assert.doesNotMatch(run.said, /the issuer still signs with/);
+  assert.equal(printedContext(run.said), appContext(old));
+
+  // The new key was deployed all the same, and does not work: --back, before the switch is
+  // confirmed, goes to the old key too, and leaves both keys kept.
+  const before = keptKeys(folder);
+  const back = await runWizard(
+    t,
+    account,
+    "rotate-key --back",
+    ["", "y", "n", deploys(t, account), ""],
+    { folder },
+  );
+  assert.equal(back.status, 0, back.said);
+  assert.equal(back.unused, 0, back.said);
+  assert.equal(printedContext(back.said), appContext(old));
+  assert.match(back.said, /Never go back to a key that someone else may hold/);
+  assert.deepEqual(keptKeys(folder), before);
+  assert.equal(before.issuers, old);
+  assert.notEqual(before.fresh, "");
+});
+
+test("rotate-key tells nobody to delete a key unless the issuer's function says it is configured with the new one", async (t) => {
+  const account = await anAccount(t);
+  const folder = aFolder(t);
+  const setup = await runWizard(
+    t,
+    account,
+    "setup",
+    setupAnswers(downloaded(folder, aGitHubKey())),
+    { folder },
+  );
+  assert.equal(setup.status, 0, setup.said);
+  const old = printedKeyArn(setup.said);
+  deployIssuer(t, account, old);
+  const state = (arn) =>
+    account.aws("kms", "describe-key", "--key-id", arn).KeyMetadata.KeyState;
+  const run = (answers, env) =>
+    runWizard(t, account, "rotate-key", ["", "y", "n", ...answers], {
+      folder,
+      env,
+    });
+  const refused = (result, status) => {
+    assert.equal(result.status, status, result.said);
+    assert.equal(result.unused, 0, result.said);
+    assert.doesNotMatch(result.said, /delete the key SHA256/);
+    assert.equal(state(old), "Enabled");
+  };
+
+  // The operator says it is deployed, and it is not: nothing is recorded.
+  const stale = await run([downloaded(folder, aGitHubKey()), "y", ""]);
+  refused(stale, 1);
+  assert.match(
+    stale.said,
+    /is configured with arn:aws:kms:\S+, not arn:aws:kms:/,
+  );
+  assert.match(stale.said, /Nothing was recorded/);
+  const fresh = printedDeploy(stale.said);
+  assert.deepEqual(keptKeys(folder), { issuers: old, old: "", fresh });
+
+  // The deploy is made, and its update of the function is not finished.
+  deployIssuer(t, account, fresh);
+  const updating = await run(["y", ""], { LAMBDA_UPDATE: "InProgress" });
+  refused(updating, 1);
+  assert.match(updating.said, /InProgress/);
+  assert.match(updating.said, /Nothing was recorded/);
+  assert.deepEqual(keptKeys(folder), { issuers: old, old: "", fresh });
+
+  // Finished, the switch is recorded, and the old key is not yet retired.
+  const switched = await run(["y", "", "n"]);
+  assert.equal(switched.status, 1, switched.said);
+  assert.equal(switched.unused, 0, switched.said);
+  assert.deepEqual(keptKeys(folder), { issuers: fresh, old, fresh: "" });
+
+  // AWS does not give the function's configuration.
+  const unread = await run([], {
+    FAIL_AWS: "lambda get-function-configuration",
+  });
+  refused(unread, 2);
+  assert.match(unread.said, /did not give the configuration/);
+  assert.match(unread.said, /No key is to be deleted/);
+  assert.match(unread.said, /remove ISSUER_FUNCTION from/);
+
+  // The function of that name is another issuer's.
+  deployIssuer(t, account, fresh, {
+    issuer: "https://other.execute-api.us-east-1.amazonaws.com",
+  });
+  const elsewhere = await run([]);
+  refused(elsewhere, 1);
+  assert.match(elsewhere.said, /is not the issuer at/);
+
+  // The issuer goes back to the old key after the operator is told to delete it, and
+  // before they answer: the old KMS key, which signs, is not scheduled for deletion, and
+  // no way back to a key deleted at GitHub is offered.
+  deployIssuer(t, account, fresh);
+  const between = await run([
+    () => {
+      deployIssuer(t, account, old);
+      return "y";
+    },
+  ]);
+  assert.equal(between.status, 1, between.said);
+  assert.equal(between.unused, 0, between.said);
+  assert.equal(state(old), "Enabled");
+  const afterAnswer = between.said.slice(
+    between.said.lastIndexOf("Is the old key deleted"),
+  );
+  assert.match(afterAnswer, /Nothing was scheduled for deletion/);
+  assert.doesNotMatch(afterAnswer, /rotate-key --back/);
+
+  // Of what the function is configured with, the wizard shows and keeps the key alone.
+  for (const result of [stale, updating, elsewhere, between])
+    assert.ok(!result.said.includes(UNRELATED), result.said);
+  assert.ok(!readFileSync(envFile(folder), "utf8").includes(UNRELATED));
+});
+
+test("rotate-key --back returns the issuer to the old key, and records it only once the old key is deployed and a member has signed in", async (t) => {
+  const account = await anAccount(t);
+  const folder = aFolder(t);
+  const setup = await runWizard(
+    t,
+    account,
+    "setup",
+    setupAnswers(downloaded(folder, aGitHubKey())),
+    { folder },
+  );
+  assert.equal(setup.status, 0, setup.said);
+  const old = printedKeyArn(setup.said);
+  const switched = await runWizard(
+    t,
+    account,
+    "rotate-key",
+    [
+      ...["", "y", "n"],
+      downloaded(folder, aGitHubKey()),
+      deploys(t, account),
+      ...["", "n"],
+    ],
+    { folder },
+  );
+  assert.equal(switched.status, 1, switched.said);
+  assert.equal(switched.unused, 0, switched.said);
+  const fresh = printedKeyArn(switched.said);
+  assert.match(switched.said, /rotate-key --back/);
+  const after = { issuers: fresh, old, fresh: "" };
+  assert.deepEqual(keptKeys(folder), after);
+  const back = (answers) =>
+    runWizard(t, account, "rotate-key --back", ["", "y", "n", ...answers], {
+      folder,
+    });
+  const unchanged = (run) => {
+    assert.equal(run.status, 1, run.said);
+    assert.equal(run.unused, 0, run.said);
+    assert.deepEqual(keptKeys(folder), after, run.said);
+  };
+
+  // An old KMS key whose deletion is scheduled cannot sign: the run says how to bring it
+  // back, and asks for no deploy.
+  account.aws(
+    ...["kms", "schedule-key-deletion", "--key-id", old],
+    ...["--pending-window-in-days", "7"],
+  );
+  const scheduled = await back([]);
+  unchanged(scheduled);
+  assert.match(scheduled.said, /is PendingDeletion/);
+  assert.match(scheduled.said, /aws kms enable-key --key-id arn:/);
+  assert.doesNotMatch(scheduled.said, /-c appKeyArn=/);
+  account.aws("kms", "cancel-key-deletion", "--key-id", old);
+  account.aws("kms", "enable-key", "--key-id", old);
+
+  // The old key is deleted at GitHub already: there is no way back to it, and no deploy.
+  const gone = await back(["n"]);
+  unchanged(gone);
+  assert.doesNotMatch(gone.said, /-c appKeyArn=/);
+
+  // Not yet deployed with the old key: nothing is recorded.
+  const waiting = await back(["y", "n"]);
+  unchanged(waiting);
+  assert.equal(printedContext(waiting.said), appContext(old));
+
+  // Said to be deployed, and the function still has the new key: nothing is recorded.
+  const stale = await back(["y", "y"]);
+  unchanged(stale);
+  assert.match(stale.said, /is configured with/);
+  assert.match(stale.said, /Nothing was recorded/);
+  assert.doesNotMatch(stale.said, /to be deleted/);
+
+  const done = await back(["y", deploys(t, account)]);
+  assert.equal(done.status, 0, done.said);
+  assert.equal(done.unused, 0, done.said);
+  assert.deepEqual(keptKeys(folder), { issuers: old, old: "", fresh });
+  const state = (arn) =>
+    account.aws("kms", "describe-key", "--key-id", arn).KeyMetadata.KeyState;
+  assert.equal(state(old), "Enabled");
+  assert.equal(state(fresh), "Enabled");
+
+  // What setup then prints is the deploy the issuer has.
+  const again = await runWizard(t, account, "setup", ["", "y", "n"], {
+    folder,
+  });
+  assert.equal(printedKeyArn(again.said), old, again.said);
+
+  // Forward again, with the key that was imported, and to the end.
+  const forward = await runWizard(
+    t,
+    account,
+    "rotate-key",
+    ["", "y", "n", deploys(t, account), "y"],
+    { folder },
+  );
+  assert.equal(forward.status, 0, forward.said);
+  assert.equal(forward.unused, 0, forward.said);
+  assert.equal(state(old), "PendingDeletion");
+  assert.equal(state(fresh), "Enabled");
+
+  // Once the old key is retired there is nothing to go back to.
+  const late = await runWizard(t, account, "rotate-key --back", ["", "y"], {
+    folder,
+  });
+  assert.equal(late.status, 1, late.said);
+  assert.match(late.said, /no old key to go back to/);
+  assert.deepEqual(keptKeys(folder), { issuers: fresh, old: "", fresh: "" });
+
+  // A replacement stopped before its key was imported: the way back says that the new key
+  // still waits, and nothing of it being at GitHub.
+  const stopped = await runWizard(t, account, "rotate-key", ["", "y", "n"], {
+    folder,
+  });
+  assert.equal(stopped.status, 2, stopped.said);
+  const early = await runWizard(
+    t,
+    account,
+    "rotate-key --back",
+    ["", "y", "n", "y"],
+    { folder },
+  );
+  assert.equal(early.status, 0, early.said);
+  assert.equal(early.unused, 0, early.said);
+  assert.match(early.said, /waits for its import/);
+  assert.doesNotMatch(early.said, /stays in KMS/);
+
+  // A new key that can take nothing is said to be what it is.
+  account.aws(
+    ...["kms", "schedule-key-deletion", "--key-id", keptKeys(folder).fresh],
+    ...["--pending-window-in-days", "7"],
+  );
+  const dropped = await runWizard(
+    t,
+    account,
+    "rotate-key --back",
+    ["", "y", "n", "y"],
+    { folder },
+  );
+  assert.equal(dropped.status, 0, dropped.said);
+  assert.match(dropped.said, /is PendingDeletion/);
+  assert.doesNotMatch(dropped.said, /waits for its import|stays in KMS/);
+
+  // A word the script does not know starts no replacement.
+  const unknown = await runWizard(t, account, "rotate-key --bak", [], {
+    folder,
+  });
+  assert.equal(unknown.status, 2, unknown.said);
+  assert.match(unknown.said, /^usage:/m);
+});
+
+// A switch, and the way back, are each recorded in more than one write: a run can stop
+// between them.
+test("rotate-key, after a run that stopped between its writes, never takes one key for both the old one and the issuer's", async (t) => {
+  const account = await anAccount(t);
+  const folder = aFolder(t);
+  const setup = await runWizard(
+    t,
+    account,
+    "setup",
+    setupAnswers(downloaded(folder, aGitHubKey())),
+    { folder },
+  );
+  assert.equal(setup.status, 0, setup.said);
+  const old = printedKeyArn(setup.said);
+  const switched = await runWizard(
+    t,
+    account,
+    "rotate-key",
+    [
+      ...["", "y", "n"],
+      downloaded(folder, aGitHubKey()),
+      deploys(t, account),
+      ...["", "n"],
+    ],
+    { folder },
+  );
+  const fresh = printedKeyArn(switched.said);
+  const keep = (name, value) =>
+    writeFileSync(
+      envFile(folder),
+      `${readFileSync(envFile(folder), "utf8")}${name}='${value}'\n`,
+    );
+  const run = (answers) =>
+    runWizard(t, account, "rotate-key", ["", "y", "n", ...answers], { folder });
+
+  // Stopped after the old key was recorded, and before the issuer's: the switch is asked
+  // about again, and no key is named for deletion.
+  keep("APP_KEY_ARN", old);
+  keep("NEW_APP_KEY_ARN", fresh);
+  deployIssuer(t, account, old);
+  const half = await run(["n"]);
+  assert.equal(half.status, 1, half.said);
+  assert.equal(half.unused, 0, half.said);
+  assert.doesNotMatch(half.said, /delete the key SHA256/);
+  assert.deepEqual(keptKeys(folder), { issuers: old, old: "", fresh });
+
+  // Stopped on the way back after the new key was kept, and before the issuer's was: the
+  // switch stands, and the retirement ends with no key left over.
+  keep("APP_KEY_ARN", fresh);
+  keep("OLD_APP_KEY_ARN", old);
+  deployIssuer(t, account, fresh);
+  const rest = await run(["y"]);
+  assert.equal(rest.status, 0, rest.said);
+  assert.equal(rest.unused, 0, rest.said);
+  assert.deepEqual(keptKeys(folder), { issuers: fresh, old: "", fresh: "" });
+});
+
+test("rotate-key, given the key the issuer has already for the new one, switches nothing, so that the one key in use is never named for deletion", async (t) => {
+  const account = await anAccount(t);
+  const folder = aFolder(t);
+  const only = aGitHubKey();
+  const setup = await runWizard(
+    t,
+    account,
+    "setup",
+    setupAnswers(downloaded(folder, only)),
+    { folder },
+  );
+  assert.equal(setup.status, 0, setup.said);
+  const old = printedKeyArn(setup.said);
+
+  const same = await runWizard(
+    t,
+    account,
+    "rotate-key",
+    ["", "y", "n", downloaded(folder, only)],
+    { folder },
+  );
+  assert.equal(same.status, 1, same.said);
+  assert.equal(same.unused, 0, same.said);
+  assert.match(same.said, /the same private key/);
+  assert.doesNotMatch(same.said, /Nothing uses|schedule its deletion/);
+  assert.doesNotMatch(
+    same.said,
+    /Is the issuer deployed|delete the key SHA256/,
+  );
+  assert.deepEqual(keptKeys(folder), { issuers: old, old: "", fresh: "" });
+
+  // A new key that is imported and not yet switched to, and KMS does not give the public
+  // halves: nothing is said of the two being the same, and the new key stays kept.
+  const imported = await runWizard(
+    t,
+    account,
+    "rotate-key",
+    ["", "y", "n", downloaded(folder, aGitHubKey()), "n"],
+    { folder },
+  );
+  const fresh = printedKeyArn(imported.said);
+  const unread = await runWizard(t, account, "rotate-key", ["", "y", "n"], {
+    folder,
+    env: { FAIL_AWS: "kms get-public-key" },
+  });
+  assert.equal(unread.status, 2, unread.said);
+  assert.doesNotMatch(
+    unread.said,
+    /the same private key|schedule its deletion/,
+  );
+  assert.deepEqual(keptKeys(folder), { issuers: old, old: "", fresh });
+});
+
+test("the setup script's help says that replacing the App's key is emergency recovery, on no schedule, and that there is no going back to a key someone else may hold", () => {
+  const help = spawnSync(
+    "bash",
+    [join(root, "scripts/github-app-wizard.sh"), "--help"],
+    { encoding: "utf8" },
+  );
+  assert.equal(help.status, 0, help.stderr);
+  const text = help.stdout.replace(/\s+/g, " ");
+  assert.match(text, /Emergency recovery/);
+  assert.match(text, /no rotation on a schedule/);
+  assert.match(text, /Never for a key that someone else may hold/);
+});
+
+// An emergency is when the old KMS key may be of no use any more. Each row is a state it
+// can be in, met by one replacement after another on one deployment.
+test("rotate-key replaces a key whose KMS key is disabled, scheduled for deletion or gone, and names for deletion no key it cannot tell from the new one", async (t) => {
+  const account = await anAccount(t);
+  const folder = aFolder(t);
+  const first = aGitHubKey();
+  const setup = await runWizard(
+    t,
+    account,
+    "setup",
+    setupAnswers(downloaded(folder, first)),
+    { folder },
+  );
+  assert.equal(setup.status, 0, setup.said);
+  const state = (arn) =>
+    account.aws("kms", "describe-key", "--key-id", arn).KeyMetadata.KeyState;
+  const print = (pem) =>
+    `SHA256:${createHash("sha256")
+      .update(createPublicKey(pem).export({ type: "spki", format: "der" }))
+      .digest("base64")}`;
+  const schedule = (arn) =>
+    account.aws(
+      ...["kms", "schedule-key-deletion", "--key-id", arn],
+      ...["--pending-window-in-days", "7"],
+    );
+  const run = (answers) =>
+    runWizard(t, account, "rotate-key", ["", "y", "n", ...answers], { folder });
+  const done = (result, status = 0) => {
+    assert.equal(result.status, status, result.said);
+    assert.equal(result.unused, 0, result.said);
+  };
+
+  // Disabled, as an operator may leave a key they distrust: KMS still gives its public
+  // half, so the run is the usual one.
+  const one = keptKeys(folder).issuers;
+  account.aws("kms", "disable-key", "--key-id", one);
+  const second = aGitHubKey();
+  const paused = await run([downloaded(folder, second), "n"]);
+  done(paused, 1);
+  assert.match(paused.said, /cannot sign.*Disabled/);
+  assert.doesNotMatch(paused.said, /no going back/);
+  const disabled = await run([deploys(t, account), "", "y"]);
+  done(disabled);
+  assert.ok(disabled.said.includes(`delete the key ${print(first)}`));
+  assert.equal(state(one), "PendingDeletion");
+
+  // The replacement is deployed but no member has signed in. On a later run the
+  // operator cannot confirm the fingerprint. The issuer still needs that key.
+  const two = keptKeys(folder).issuers;
+  schedule(two);
+  const third = aGitHubKey();
+  const waiting = await run([
+    downloaded(folder, third),
+    "y",
+    deploys(t, account, "n"),
+  ]);
+  done(waiting, 1);
+  const deployed = printedDeploy(waiting.said);
+  const refused = await run(["n"]);
+  done(refused, 1);
+  assert.doesNotMatch(refused.said, /Nothing uses|schedule its deletion/);
+  assert.deepEqual(keptKeys(folder), {
+    issuers: two,
+    old: "",
+    fresh: deployed,
+  });
+  assert.equal(state(deployed), "Enabled");
+  assert.doesNotMatch(refused.said, /just generated|Is the issuer deployed/);
+  assert.match(waiting.said, /cannot sign.*PendingDeletion/);
+  assert.doesNotMatch(waiting.said, /no going back/);
+
+  // More than one other key can be listed. The operator must be able to identify
+  // the old key before confirming retirement, even with no public half from KMS.
+  const ambiguous = await run(["y", "y", "n"]);
+  done(ambiguous, 1);
+  assert.ok(ambiguous.said.includes(`keep ${print(third)}`));
+  assert.match(ambiguous.said, /cannot identify the old key.*stop/i);
+  assert.equal(keptKeys(folder).old, two);
+  const pending = await run(["y"]);
+  done(pending);
+  assert.doesNotMatch(
+    pending.said,
+    /delete the key SHA256|cancel-key-deletion/,
+  );
+  assert.equal(state(two), "PendingDeletion");
+  const three = keptKeys(folder).issuers;
+  assert.notEqual(three, two);
+  assert.equal(state(three), "Enabled");
+
+  // Gone: KMS has no key of the ARN that is kept.
+  const gone = three.replace(/[0-9a-f]{12}$/, "000000000000");
+  writeFileSync(
+    envFile(folder),
+    `${readFileSync(envFile(folder), "utf8")}APP_KEY_ARN='${gone}'\n`,
+  );
+  const fourth = aGitHubKey();
+  const missing = await run([
+    downloaded(folder, fourth),
+    "y",
+    deploys(t, account),
+    "y",
+  ]);
+  done(missing);
+  assert.ok(missing.said.includes(`keep ${print(fourth)}`), missing.said);
+  const four = keptKeys(folder).issuers;
+  assert.deepEqual(keptKeys(folder), { issuers: four, old: "", fresh: "" });
+
+  // The old file was given again, and confirmed by mistake. Once KMS gives the old key's
+  // public half again, the two are found the same, and no key is named for deletion.
+  schedule(four);
+  const again = await run([
+    downloaded(folder, fourth),
+    "y",
+    deploys(t, account),
+    "n",
+  ]);
+  done(again, 1);
+  account.aws("kms", "cancel-key-deletion", "--key-id", four);
+  account.aws("kms", "enable-key", "--key-id", four);
+  const same = await run([]);
+  done(same, 1);
+  assert.match(same.said, /hold the same private key/);
+  assert.doesNotMatch(same.said, /delete the key SHA256|delete the old key/);
+  assert.equal(state(four), "Enabled");
+  assert.equal(keptKeys(folder).old, "");
 });
 
 test("rotate-key, at a deployment with a broker, prints the new key's deploy with the broker's context, at the switch and at its end", async (t) => {
@@ -1500,7 +2156,12 @@ test("rotate-key, at a deployment with a broker, prints the new key's deploy wit
     t,
     account,
     "rotate-key",
-    ["", "y", "y", "", downloaded(folder, aGitHubKey()), "y", "n"],
+    [
+      ...["", "y", "y", ""],
+      downloaded(folder, aGitHubKey()),
+      deploys(t, account),
+      ...["", "n"],
+    ],
     { folder },
   );
 

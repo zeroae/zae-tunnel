@@ -95,6 +95,14 @@ export interface IssuerGitHubApp {
    * issuer's account and region. The issuer reads it as it starts.
    */
   readonly clientSecretParameter: string;
+
+  /**
+   * The name of a separate SecureString for verifying GitHub's signed webhook pings.
+   * The setup wizard prints this name after the issuer stores the generated secret.
+   *
+   * @default No webhook endpoint or additional parameter grant.
+   */
+  readonly webhookSecretParameter?: string;
 }
 
 /**
@@ -177,7 +185,7 @@ export interface IssuerProps {
    * Registers a new GitHub App at this issuer, for the deploy before the App: the issuer
    * serves a registration under `/setup/github`, which a person starts with the setup
    * script, and may import the App's private key into a KMS key made for it and put its
-   * client secret into its parameter. With `gitHubApp` it is ignored: the next deploy,
+   * client and webhook secrets into separate parameters. With `gitHubApp` the next deploy,
    * which gives the issuer its App, takes the registration and its grants away, and the
    * App's key stays, out of the stack.
    *
@@ -412,6 +420,12 @@ export class Issuer extends Construct {
               ZAE_TUNNEL_ISSUER_APP_INSTALLATION: app.installationId,
               ZAE_TUNNEL_ISSUER_APP_KEY: app.keyArn,
               ZAE_TUNNEL_ISSUER_APP_SECRET_PARAMETER: app.clientSecretParameter,
+              ...(app.webhookSecretParameter === undefined
+                ? {}
+                : {
+                    ZAE_TUNNEL_ISSUER_WEBHOOK_PARAMETER:
+                      app.webhookSecretParameter,
+                  }),
             }),
       },
     });
@@ -496,13 +510,16 @@ export class Issuer extends Construct {
   /**
    * What the issuer does to register the App, for the deploy before it alone: it imports
    * the App's private key into the one key made for it and signs with it, and puts the
-   * App's client secret into the one parameter, which it reads to refuse one that is
-   * there, and encrypts it for that parameter.
+   * client and webhook secrets into separate parameters. Setup checks both are free.
    */
   private registrationStatements(
     keyArn: string,
     parameter: string,
   ): iam.PolicyStatement[] {
+    const parameters = [
+      this.parameterArn(parameter),
+      this.parameterArn(webhookParameter(parameter)),
+    ];
     return [
       new iam.PolicyStatement({
         actions: [
@@ -515,7 +532,7 @@ export class Issuer extends Construct {
       }),
       new iam.PolicyStatement({
         actions: ["ssm:GetParameter", "ssm:PutParameter"],
-        resources: [this.parameterArn(parameter)],
+        resources: parameters,
       }),
       // Systems Manager's guide says the write of a standard SecureString needs
       // kms:Encrypt, and shows no policy of its own key that would give it (ADR 0014).
@@ -531,7 +548,7 @@ export class Issuer extends Construct {
         ],
         conditions: {
           StringEquals: {
-            "kms:EncryptionContext:PARAMETER_ARN": this.parameterArn(parameter),
+            "kms:EncryptionContext:PARAMETER_ARN": parameters,
             "kms:ViaService": `ssm.${Stack.of(this).region}.${Stack.of(this).urlSuffix}`,
           },
         },
@@ -549,9 +566,13 @@ export class Issuer extends Construct {
 
   /**
    * What the issuer does with the App: it signs with the App's key, and reads the App's
-   * client secret.
+   * client secret and, when configured, its webhook secret.
    */
   private appStatements(app: IssuerGitHubApp): iam.PolicyStatement[] {
+    const parameters = [this.parameterArn(app.clientSecretParameter)];
+    if (app.webhookSecretParameter !== undefined) {
+      parameters.push(this.parameterArn(app.webhookSecretParameter));
+    }
     return [
       // Signing alone, and nothing else of the key: not even its public half.
       new iam.PolicyStatement({
@@ -563,7 +584,7 @@ export class Issuer extends Construct {
       // (docs/research/2026-12-04-aws-session-behaviour.md, fact 13).
       new iam.PolicyStatement({
         actions: ["ssm:GetParameter"],
-        resources: [this.parameterArn(app.clientSecretParameter)],
+        resources: parameters,
       }),
     ];
   }
@@ -599,7 +620,31 @@ function gitHubApp(app: IssuerGitHubApp): IssuerGitHubApp {
     );
   }
   parameterName("gitHubApp.clientSecretParameter", app.clientSecretParameter);
+  if (app.webhookSecretParameter !== undefined) {
+    parameterName(
+      "gitHubApp.webhookSecretParameter",
+      app.webhookSecretParameter,
+    );
+    if (
+      app.webhookSecretParameter.replace(/^\//, "") ===
+      app.clientSecretParameter.replace(/^\//, "")
+    ) {
+      throw new Error(
+        "gitHubApp.webhookSecretParameter must differ from clientSecretParameter",
+      );
+    }
+  }
   return app;
+}
+
+// Mirrors webhook::parameter in crates/zae-tunnel-issuer/src/webhook.rs.
+function webhookParameter(parameter: string): string {
+  const name = `${parameter}-webhook`;
+  parameterName(
+    "gitHubAppSetup.clientSecretParameter with -webhook appended",
+    name,
+  );
+  return name;
 }
 
 /** A parameter's name by Systems Manager's own rule: a name with a path begins with "/". */

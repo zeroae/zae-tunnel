@@ -52,6 +52,7 @@ const issuer = new Issuer(stack, "github", {
           installationId: required("installationId"),
           keyArn: required("appKeyArn"),
           clientSecretParameter: required("clientSecretParameter"),
+          webhookSecretParameter: context("webhookSecretParameter"),
         },
 });
 new CfnOutput(stack, "IssuerUrl", { value: issuer.url });
@@ -97,11 +98,30 @@ It needs bash, the AWS CLI v2, OpenSSL 3 and `jq`, and the AWS CLI's credentials
 
 GitHub doesn't return the saved callback URL to the wizard. After you deploy the broker, sign in once to check the callback and client secret together.
 
-**Distinguish a webhook ping from a sign-in callback.** During the [release check](https://github.com/zeroae/zae-tunnel/issues/423#issuecomment-7679773918), GitHub sent a [setup ping](https://docs.github.com/en/webhooks/webhook-events-and-payloads#ping) to `/github/webhook`. The tested build (`08a70ef`) returned `404` because it had no handler there. Leave webhook delivery disabled. Sign-in uses `/github/callback` and the issuer asks GitHub directly about membership. A `404` on the sign-in callback needs investigation.
+The wizard prints the example's CDK context, the settings for [`gitHubApp`](../reference/construct.md#githubapp), the addresses for [`clientDocuments`](../reference/construct.md#clientdocuments) and the page's origin for the issuer's and each broker's `pageOrigins`. It saves your progress in `./zae-tunnel-github-app.env`. If you stop, run it again to resume.
 
-It ends by printing what the issuer is given: the five values of [`gitHubApp`](../reference/construct.md#githubapp), also as the example's context, the addresses for [`clientDocuments`](../reference/construct.md#clientdocuments), and the page's origin for the issuer's and each broker's `pageOrigins`. None of those is a secret. It keeps them in `./zae-tunnel-github-app.env`, so stop it at any time and run it again: it goes on from the first step that is not done. With no broker, the context it prints is the App's five values alone, and it says that this is the issuer-only deploy. Run again once a broker is deployed, it prints the example's whole context, the broker's `-c organization` and `-c team` with the App's values, and says that a deploy of the App's values alone removes the broker.
+**Once you deploy a broker, run the wizard again.** At first setup the wizard prints only the App settings for the issuer-only deploy. Reusing those settings alone after adding a broker removes the broker. Use the updated context that includes `-c organization` and `-c team` alongside the App settings.
 
-A registration at the issuer passes neither secret through your machine, a chat, an issue or a log, and neither is in the template: the construct is given the key's ARN and the parameter's name.
+The wizard identifies credentials by the key ARN and parameter names. The secret values stay out of the terminal, saved settings and deployment template.
+
+### Checking a webhook ping
+
+GitHub can send a [setup ping](https://docs.github.com/en/webhooks/webhook-events-and-payloads#ping) even when the manifest requests that webhooks stay off. Keep delivery disabled. The issuer subscribes to no events and checks membership directly with GitHub.
+
+For a new App, the issuer stores GitHub's generated webhook secret in a second standard `SecureString`. Its name is the client secret parameter name followed by `-webhook`. The wizard includes `webhookSecretParameter` in the next deployment only if that write succeeded. Keep that setting in subsequent deployments, including key rotation. Omit it for an existing App without a webhook secret.
+
+If a ping fails, finish registration first. In the GitHub App's settings, open **Advanced**, find the failed `ping` and choose **Redeliver**. Check the response to `POST /github/webhook`.
+
+| Status | What to check                                                                                                                                                           |
+| ------ | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| 204    | The issuer verified the signature. No further action is needed.                                                                                                         |
+| 503    | The secret is unavailable. The first ping can arrive before GitHub returns the secret. If redelivery fails, check that the parameter exists and the issuer can read it. |
+| 401    | The signature is missing or invalid. Verify that the App and the issuer use the same webhook secret. Never substitute the OAuth client secret.                          |
+| 404    | Check the path, deployed version and webhook parameter setting. The issuer accepts only pings at this address.                                                          |
+
+If GitHub returned no secret or the issuer could not store it, sign-in can still work. To enable signed pings later, set a new webhook secret in the App settings and store the same value in a separate standard `SecureString` in the issuer's account and region. On every deployment, including a key rotation, add the parameter manually if the wizard did not save it. Pass its **name** as [`gitHubApp.webhookSecretParameter`](../reference/construct.md#githubapp). Never put the value in CDK context. A failure at `/github/callback` affects sign-in and needs a separate investigation.
+
+In our [live test](https://github.com/zeroae/zae-tunnel/blob/main/docs/research/2026-12-13-github-app-key-rotation-run-sheet.md#live-results), the issuer returned HTTP 204 for the initial ping and five redeliveries, including one after we retired the original App key. The first ping can still arrive before the secret is available.
 
 ### If setup stops part way
 
@@ -112,10 +132,10 @@ Run `setup` again, from the same folder. The issuer records the App's ids before
 | Before GitHub handed the App over: the page was closed, the answer was lost or late | The App's empty key, and maybe an App at GitHub | It asks whether an App from that run is there, and registers another only if you answer `n`. With one there, answer `y`, and go on as for one that exists |
 | The App was not as asked                                                            | That App at GitHub, and nothing else in AWS     | As above. Delete the App at GitHub and answer `n`                                                                                                         |
 | GitHub handed the App over, and AWS is being written                                | The App, and its ids                            | It says so and takes nothing: run it again in a minute                                                                                                    |
-| The App is made, one credential or both are not written                             | The App, and its ids                            | It asks for a new client secret, or a new private key, made on the App's page, for that one alone. Delete the first of each there, which nothing holds    |
+| The App is made, a sign-in credential is missing                                    | The App, and its ids                            | It asks for a new client secret, or a new private key, made on the App's page, for that one alone. Delete the first of each there, which nothing holds    |
 | The key is in KMS, and the issuer could not check it                                | The App, its ids and the key                    | It says so, and does not count the step as done. Installing the App checks the key, since GitHub answers only to it                                       |
 | The parameter holds a secret not recorded as the App's                              | The App, and its ids                            | It writes over no parameter: delete it, once nothing uses it, and run `setup` again                                                                       |
-| The App is not installed                                                            | Both credentials, in AWS                        | It opens a new link to the registration's page, where you install it                                                                                      |
+| The App is not installed                                                            | Sign-in credentials in AWS                      | It opens a new link to the registration's page, where you install it                                                                                      |
 
 The deploy that gives the issuer its App ends the registration: its paths answer `404`, and the issuer's role loses its grants to import into the key, to write the parameter and to encrypt its value. A link opens nothing from then on.
 
@@ -128,10 +148,10 @@ Answer `y` to the question whether the App is registered already, for an App you
 3. A private key, which you generate on the App's page. The script makes a KMS key that only signs for it, or uses the one a registration left, imports the `.pem` file your browser downloads, checks that KMS signs as that key, and deletes the file.
 4. The installation's id, after you install the App on your organisation.
 
-Then deploy the issuer again, with its App. This is an update, so use the command that keeps the issuer's URL ([Updating](../operate.md#updating)), with the context the script printed:
+The commands below include `-c webhookSecretParameter`. Omit that option if the wizard omitted it. Then deploy the issuer again, with its App. This is an update, so use the command that keeps the issuer's URL ([Updating](../operate.md#updating)), with the context the script printed:
 
 ```sh
-npx zae-tunnel-cdk-update zae-tunnel-home -c appId=<id> -c appClientId=<id> -c installationId=<id> -c appKeyArn=<the key's ARN> -c clientSecretParameter=<the parameter's name>
+npx zae-tunnel-cdk-update zae-tunnel-home -c appId=<id> -c appClientId=<id> -c installationId=<id> -c appKeyArn=<the key's ARN> -c clientSecretParameter=<client parameter> -c webhookSecretParameter=<webhook parameter>
 ```
 
 The issuer reads the secret from the parameter as it starts. It can now sign a person in at GitHub, and still gives nobody a token: no broker is admitted yet.
@@ -191,7 +211,7 @@ issuer.admit({
 ```
 
 ```sh
-npx zae-tunnel-cdk-update zae-tunnel-home -c appId=<id> -c appClientId=<id> -c installationId=<id> -c appKeyArn=<the key's ARN> -c clientSecretParameter=<the parameter's name> -c organization=<login> -c team=<name>
+npx zae-tunnel-cdk-update zae-tunnel-home -c appId=<id> -c appClientId=<id> -c installationId=<id> -c appKeyArn=<the key's ARN> -c clientSecretParameter=<client parameter> -c webhookSecretParameter=<webhook parameter> -c organization=<login> -c team=<name>
 ```
 
 It prints `BrokerUrl`, the one value a person is given. `broker.addresses` has every address the broker answers at, AWS's own and each of its [domain names](../operate.md#domain-names), and the policy names them all: a token names the one address its client asked at, and an address with no policy gets no token.
@@ -238,7 +258,7 @@ The lines at `ERROR` are the ones only you can put right. A team that is missing
 
 When GitHub cannot be asked, the issuer gives no token and spends nothing: a sign-in that was under way is started again, and a sign-in that a machine keeps holds, and renews with the same refresh token once GitHub answers.
 
-A person outside the organisation, a member who is on no team of the policy, a renamed and a deleted team, and GitHub that cannot be asked are each held by a test against a stand-in for GitHub, and were not seen live.
+We used a stand-in for GitHub to test cases we have not seen live, including people outside the organisation, renamed and deleted teams, and GitHub outages. In the live test, a member who lost access through a child team could no longer renew at the parent team's broker.
 
 ## Removing a person
 
@@ -282,28 +302,67 @@ The App's key and the parameter that holds its client secret are not the stack's
 
 ## Replacing the App's key
 
-The App's private key is what the issuer signs with to ask GitHub as the App's installation. Replace it when a copy of it may exist outside KMS, or when your organisation asks for a new one on a schedule. KMS takes no other material into a key that holds some, so the new private key goes into a new KMS key, and for a while there are two. The script walks you through it, from the values that `setup` kept:
+The App's private key is what the issuer signs with to ask GitHub as the App's installation. Replacing it is emergency recovery, not upkeep: zae-tunnel does not require replacing it on a schedule, and [a GitHub App's private key does not expire](https://docs.github.com/en/apps/creating-github-apps/authenticating-with-a-github-app/managing-private-keys-for-github-apps). Replace it when the issuer can no longer use it, because its KMS key is disabled, scheduled for deletion or gone, or because GitHub no longer takes it, or when someone else may hold it. KMS takes no other material into a key that holds some, so the new private key goes into a new KMS key, and until the old one is retired there are two. The script walks you through it, from the values that `setup` kept:
 
 ```sh
 scripts/github-app-wizard.sh rotate-key
 ```
 
-1. **Import the new key, and check it.** The script makes a new KMS key, has you generate a new private key on the App's page at GitHub, imports the file your browser downloads, checks that KMS signs as that key, and deletes the file. GitHub keeps the App's old key working beside the new one until you delete it there.
-2. **Switch the issuer to it.** Deploy the issuer with the new key's ARN, as `keyArn` of [`gitHubApp`](../reference/construct.md#githubapp) or the example's `-c appKeyArn`, with `npx zae-tunnel-cdk-update`. The script prints both. It asks first whether a broker of the deployment is deployed, and where one is, the example's context it prints is the whole of it, the broker's `-c organization` and `-c team` with the App's five values, as the command below the steps has it. An app of your own is given its whole context in the same way.
-3. **Check a real read as the installation.** Have a member of an admitted team sign in, with `zae-tunnel auth login` and the broker's host. The issuer reads the team as the App's installation, with a token it gets by signing with the new key, so a sign-in that works is the check. Until you tell the script that one did, it takes the issuer as still on the old key; to go back, deploy the issuer with the old key's ARN.
-4. **Retire the old key, after the overlap.** Keep the old key for as long as you may want to go back. Then the script names the old key by the fingerprint GitHub lists it under, for you to delete on the App's page, and schedules the old KMS key's deletion in 7 days, the least KMS waits. Until then `aws kms cancel-key-deletion` brings it back.
+It needs the AWS CLI's credentials for the issuer's account and region that may make a KMS key, import key material into it and sign with it, schedule a key's deletion, and read the issuer's function's configuration (`lambda:GetFunctionConfiguration`). Of that configuration it takes the issuer's address and the App's key's ARN alone, and shows nothing else. For an App that existed before `setup`, it asks once for the function's name, `zae-tunnel-github-issuer` in the example.
+
+1. **Import the new key, and check it.** The script makes a new KMS key, has you generate a new private key on the App's page at GitHub, imports the file your browser downloads, checks that KMS signs as that key, and deletes the file. GitHub keeps the App's old key working beside the new one until you delete it there ([GitHub's page on an App's private keys](https://docs.github.com/en/apps/creating-github-apps/authenticating-with-a-github-app/managing-private-keys-for-github-apps)). If KMS can't return the old public key, check the replacement's fingerprint on the App's page. The script asks again when you resume. If you're unsure, answer no. The script keeps the replacement because the issuer may already use it.
+2. **Switch the issuer to it.** Set `gitHubApp.keyArn` to the new key's ARN and deploy with `npx zae-tunnel-cdk-update`. If a broker is already deployed, the wizard prints the broker's `-c organization` and `-c team` with the App's settings. Keep `-c webhookSecretParameter` if configured. Omit it if the wizard omits it.
+3. **Check a real read as the installation.** Have a member of an admitted team sign in, with `zae-tunnel auth login` and the broker's host. The issuer reads the team as the App's installation. By AWS's documentation the issuer runs with the old settings [until the deploy's update of its function completes](https://docs.aws.amazon.com/lambda/latest/dg/functions-states.html), and with the new ones after it. The issuer reads its settings once, as its Lambda starts, so a Lambda that runs with the new key has signed nothing with the old one, and a sign-in made once the deploy has finished is signed with the new key. Then answer the script that it worked. The script records the switch only after the function reports the new key and a `Successful` update. Until then, the saved settings may lag behind the deployment.
+4. **Retire the old key, after the overlap.** If someone else may hold the old key, retire it as soon as the check succeeds. Otherwise you can keep it for a possible rollback. The script checks the function again before it tells you which key to delete. Match the old key's fingerprint on the App's page. If KMS can't supply it, the script shows the fingerprint to **keep**. Use your records to identify the old key and check who uses any others. If you can't identify it, stop and answer no. Never assume that another key on the page is the old one. Once you confirm that GitHub no longer lists the old key, the script checks the function again and schedules the old KMS key's deletion in 7 days, unless deletion is already scheduled or the key is gone.
 
 Answer no at a step that is not done yet, and run the script again when it is: it goes on from there.
 
-The deploy of step 2 has the whole context of your deployment's last deploy, with the new key's ARN in it. The example makes no broker without `-c organization`, so a deploy with the App's five values alone removes the broker:
+The deploy of step 2 has the whole context of your deployment's last deploy, with the new key's ARN in it. The example makes no broker without `-c organization`, so a deploy with the App's settings alone removes the broker:
 
 ```sh
-npx zae-tunnel-cdk-update zae-tunnel-home -c appId=<id> -c appClientId=<id> -c installationId=<id> -c appKeyArn=<the new key's ARN> -c clientSecretParameter=<the parameter's name> -c organization=<login> -c team=<name>
+npx zae-tunnel-cdk-update zae-tunnel-home -c appId=<id> -c appClientId=<id> -c installationId=<id> -c appKeyArn=<the new key's ARN> -c clientSecretParameter=<client parameter> -c webhookSecretParameter=<webhook parameter> -c organization=<login> -c team=<name>
 ```
+
+**Where someone else may hold the old key**, the replacement is containment, and there is no going back to that key:
+
+- Where you suspect access to your AWS account, and not only a copy of the key, close that access first: whoever may sign with KMS keys there may sign with the new one too.
+- Replace it at once, without waiting for a quiet time, and retire the old key as soon as a sign-in has worked, with no overlap. Until you delete it at GitHub, whoever holds it can act as your App, which reads your organisation's members. A new key, then the issuer updated to it, then the old key deleted, is [the order GitHub advises](https://docs.github.com/en/apps/creating-github-apps/about-creating-github-apps/best-practices-for-creating-a-github-app).
+- Deleting it at GitHub as soon as the new one is generated ends that sooner, and sign-ins and renewals can then fail until the issuer has the new key. The script names no key to delete before then.
+- Never use `rotate-key --back` or redeploy the old key's ARN if someone else may hold that key.
+- An installation token that someone made with the old key [lasts up to an hour](https://docs.github.com/en/apps/creating-github-apps/authenticating-with-a-github-app/generating-an-installation-access-token-for-a-github-app), and GitHub's documentation does not say that deleting the key ends it.
+
+**If the replacement fails before you confirm the switch**, fix the deployment and run `rotate-key` again to resume. If you need a different replacement, save the failed key's fingerprint and ARN, remove only the `NEW_APP_KEY_ARN` line from `zae-tunnel-github-app.env`, then run `rotate-key` again. This clears the wizard's saved choice without changing the deployed function. Keep the failed key until you have verified a sign-in with the working replacement and the function check below shows `Successful` and the working key's ARN. Then retire the failed key separately, checking its fingerprint at GitHub before scheduling its KMS deletion.
+
+**Going back to the old key, where nobody else may hold it.** The old key is the way back until you delete it at GitHub. GitHub keeps only the public half of a key, and a new key is always one GitHub makes, so one deleted there cannot be put back.
+
+| Where you are                                                                        | How to go back                                                                                                                                                                                                                                                                                                         |
+| ------------------------------------------------------------------------------------ | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Before step 2, or the deploy is made and you have not answered that a sign-in worked | Use `rotate-key --back`. If the old key is disabled or pending deletion, restore it first as described below                                                                                                                                                                                                           |
+| You answered that a sign-in worked, and the old key is still at GitHub               | `scripts/github-app-wizard.sh rotate-key --back`. It asks whether GitHub still lists the old key, prints its deploy, and records the way back only once you have made the deploy, a member has signed in and the issuer's function has the old key. Both keys are kept, and `rotate-key` switches to the new one again |
+| The old key is deleted at GitHub                                                     | There is no way back to it. The way to another key is `rotate-key` again                                                                                                                                                                                                                                               |
+
+To give the new key up after going back, first make sure that the issuer is still on the old one, with the function's name in place of the example's:
+
+```sh
+aws lambda get-function-configuration --function-name zae-tunnel-github-issuer --query '[LastUpdateStatus, Environment.Variables.ZAE_TUNNEL_ISSUER_APP_KEY]' --output text
+```
+
+Only where that prints `Successful` and the old key's ARN, delete the new key on the App's page, take the `NEW_APP_KEY_ARN` line out of `zae-tunnel-github-app.env`, and schedule that KMS key's deletion.
+
+A KMS key whose deletion is scheduled can be kept until the 7 days end. Cancelling leaves it disabled, so enable it too:
+
+```sh
+aws kms cancel-key-deletion --key-id <the key's ARN>
+aws kms enable-key --key-id <the key's ARN>
+```
+
+That serves only while GitHub still lists the key, such as where you deleted the other one there by mistake. Once the script has scheduled the old key's deletion it keeps the new key alone, and `rotate-key --back` has nothing to return to: deploy the old key's ARN yourself, and write it as `APP_KEY_ARN` in `zae-tunnel-github-app.env`.
 
 **What the overlap costs.** A KMS key is about $1 a month at list price, which is about $0.03 a day. While the old key and the new one are both there, the two bill about $0.07 a day, where the one billed about $0.03 before. That is computed from AWS's price for a key over a month of 30 days, and not measured.
 
-**What is unverified.** This procedure has never been run at GitHub and AWS: the script's tests run it against AWS's emulator, with a person's answers typed for them. Nothing claims that it needs no downtime, since no run has shown that sign-ins and renewals go on while the issuer moves to the new key. So switch when few people sign in, and keep the old key until you are sure. That GitHub lets an App hold two private keys at once, which the overlap relies on, is from GitHub's documentation, and we have not tried it.
+**What the live test showed.** In a [disposable deployment](https://github.com/zeroae/zae-tunnel/blob/main/docs/research/2026-12-13-github-app-key-rotation-run-sheet.md#live-results), we switched to a new key, switched back to the original key and then deployed the new key again. GitHub accepted both keys during the overlap. After we retired the original, GitHub rejected it and the issuer signed with the replacement. A team member signed in and renewed access more than 50 minutes later, after the issuer's cached installation token had expired.
+
+We observed no failures. A brief interruption between checks could still affect sign-ins or renewals. If you suspect the old key is compromised, replace it immediately. Only wait for a quiet period if you still trust the key and it works.
 
 ## What your site must provide
 
@@ -339,7 +398,7 @@ The issuer's metadata lists no endpoint for the first two, and a broker at it li
 
 For the original design and the limits of the prototype, see [ADR 0013](https://github.com/zeroae/zae-tunnel/blob/main/docs/adr/0013-an-issuer-of-ours-admits-a-person-to-a-broker-by-github-team.md). For the rules that apply to every issuer, see [ADR 0012](https://github.com/zeroae/zae-tunnel/blob/main/docs/adr/0012-a-broker-takes-the-tokens-of-one-issuer-which-a-client-finds-from-the-broker-s-host-by-the-standards.md).
 
-- **Seen live** in the [release checks](https://github.com/zeroae/zae-tunnel/blob/main/docs/research/2026-12-13-live-sign-in-acceptance.md). We registered an App from a phone, verified the key import and secret storage, and checked that setup permissions disappeared after configuration. We signed in and out with the CLI and a browser, checked broker isolation, removed and restored a team member, and tested the 0.1.1 client and agent. We verified organisation-wide admission and access through a child team. The earlier prototype also rejected an unlisted client document with `invalid_client`.
-- **Held by tests against stand-ins alone**. These cover people outside the organisation, pending membership, removal from the organisation, login and team renames, deleted teams, GitHub outages, token signing failures, removal before code exchange, renewal retries, pre-registered clients, key rotation and the update guard against API replacement.
+- **Seen live** in the [release checks](https://github.com/zeroae/zae-tunnel/blob/main/docs/research/2026-12-13-live-sign-in-acceptance.md). We registered an App from a phone, verified the key import and secret storage, and checked that setup permissions disappeared after configuration. We signed in and out with the CLI and a browser, checked broker isolation, removed and restored a team member, and tested the 0.1.1 client and agent. We verified organisation-wide admission and access through a child team. In a separate [recovery test](https://github.com/zeroae/zae-tunnel/blob/main/docs/research/2026-12-13-github-app-key-rotation-run-sheet.md#live-results), we verified signed webhook pings, switched App keys, rolled back and confirmed sign-in after retiring the original key. The earlier prototype also rejected an unlisted client document with `invalid_client`.
+- **Held by tests against stand-ins alone**. These cover people outside the organisation, pending membership, removal from the organisation, login and team renames, deleted teams, GitHub outages, token signing failures, removal before code exchange, renewal retries, pre-registered clients and the update guard against API replacement.
 - **Computed, and not measured**. The idle cost, daily sign-in cost and cost of overlapping keys use AWS list prices.
-- **Verified by nobody** on this project. We have no live results for SAML single sign-on, App key rotation or a single deployment of both issuer and broker with an explicit dependency. We cannot promise uninterrupted service during rotation. GitHub documents support for two private keys at once. The issuer pins an exact version of `oauth-as`, a young library with one maintainer and no outside audit.
+- **Verified by nobody** on this project. We have no live results for SAML single sign-on or a single deployment of both issuer and broker with an explicit dependency. We cannot promise uninterrupted service during rotation. GitHub documents support for two private keys at once. The issuer pins an exact version of `oauth-as`, a young library with one maintainer and no outside audit.

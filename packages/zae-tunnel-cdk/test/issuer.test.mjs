@@ -183,7 +183,9 @@ function role(resources) {
           Object.fromEntries(
             Object.entries(keys).map(([key, value]) => [
               key,
-              text(value, resources),
+              Array.isArray(value)
+                ? value.map((v) => text(v, resources))
+                : text(value, resources),
             ]),
           ),
         ]),
@@ -682,15 +684,21 @@ test("with gitHubAppSetup and no App, the issuer registers it: the empty App key
       ],
       Resource: "{AWS::KMS::Key.Arn}",
     },
-    { Action: ["ssm:GetParameter", "ssm:PutParameter"], Resource: parameter },
+    {
+      Action: ["ssm:GetParameter", "ssm:PutParameter"],
+      Resource: [parameter, `${parameter}-webhook`],
+    },
     // What Systems Manager's guide says the write of a SecureString needs, held to
-    // that one parameter's, asked through Systems Manager.
+    // the two parameter names, asked through Systems Manager.
     {
       Action: "kms:Encrypt",
       Resource: "arn:{AWS::Partition}:kms:us-east-1:111122223333:key/*",
       Condition: {
         StringEquals: {
-          "kms:EncryptionContext:PARAMETER_ARN": parameter,
+          "kms:EncryptionContext:PARAMETER_ARN": [
+            parameter,
+            `${parameter}-webhook`,
+          ],
           "kms:ViaService": "ssm.us-east-1.{AWS::URLSuffix}",
         },
       },
@@ -940,4 +948,35 @@ test("an issuer of release 0.2 upgrades with its API as it was, so its URL, its 
       durable: Metadata["zae-tunnel:durable"],
     },
   );
+});
+
+test("the configured issuer verifies pings with a separate parameter and cannot write either secret", () => {
+  const webhookSecretParameter = "/zae-tunnel/ping";
+  const gitHubApp = { ...APP, webhookSecretParameter };
+  const { resources } = issuer({ props: { gitHubApp } });
+  assert.equal(
+    variables(resources).ZAE_TUNNEL_ISSUER_WEBHOOK_PARAMETER,
+    webhookSecretParameter,
+  );
+  const prefix = "arn:{AWS::Partition}:ssm:us-east-1:111122223333:parameter";
+  assert.deepEqual(role(resources).statements, [
+    ...OWN,
+    { Action: "kms:Sign", Resource: APP.keyArn },
+    {
+      Action: "ssm:GetParameter",
+      Resource: [
+        prefix + APP.clientSecretParameter,
+        prefix + webhookSecretParameter,
+      ],
+    },
+  ]);
+  for (const bad of [APP.clientSecretParameter, "relative/path", "*", ""]) {
+    assert.throws(
+      () =>
+        issuer({
+          props: { gitHubApp: { ...APP, webhookSecretParameter: bad } },
+        }),
+      /webhookSecretParameter/,
+    );
+  }
 });

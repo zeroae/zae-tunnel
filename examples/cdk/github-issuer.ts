@@ -49,6 +49,7 @@ const issuer = new Issuer(stack, "github", {
           installationId: required("installationId"),
           keyArn: required("appKeyArn"),
           clientSecretParameter: required("clientSecretParameter"),
+          webhookSecretParameter: context("webhookSecretParameter"),
         },
 });
 new CfnOutput(stack, "IssuerUrl", { value: issuer.url });
