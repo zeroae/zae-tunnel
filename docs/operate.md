@@ -1,12 +1,20 @@
 # Self-host and operate
 
-A deployment of zae-tunnel is one broker, with everything it runs on, in your own AWS account and region. This page is for whoever runs one: what lands in the account, what it costs, what the account and the devices must provide, and how to update and remove it. [Reference: construct](reference/construct.md) has every setting with its default and its limits, and how to install the construct.
+You run one broker per deployment in your AWS account. The broker registers devices and grants access to their services. Your [choice of issuer](sign-in.md) determines who can sign in.
 
-A deployment with nothing set signs its people in with the construct's own pool, a Cognito user pool that the construct makes. This page's sentences about the user pool, about Cognito and about a sign-in's life are the construct's own pool's. [Choose who signs in](sign-in.md) has the other choices of an issuer, and what holds under each.
+| If you want to…                                  | Start with                                                         |
+| ------------------------------------------------ | ------------------------------------------------------------------ |
+| Try a temporary broker and remove it afterwards  | [Your first tunnel](try.md)                                        |
+| Manage accounts in a permanent Cognito pool      | [The default CDK app](#the-construct-and-the-deployments-id) below |
+| Use GitHub team membership                       | [GitHub setup](sign-in/github.md)                                  |
+| Connect an existing identity service             | [Issuer requirements](sign-in/existing.md)                         |
+| Upgrade a deployment without changing its issuer | [Updating](#updating)                                              |
+
+Only the default setup creates a Cognito user pool. The [construct reference](reference/construct.md) covers installation, settings and defaults.
 
 ## The construct and the deployment's id
 
-A deployment is made by `Broker`, the CDK construct of `@zeroae/zae-tunnel-cdk`, in a CDK app of your own. It works with no settings, on AWS's own addresses:
+[Install the CDK package](reference/construct.md#install) in a bootstrapped account and region. The following app uses AWS-generated addresses and the default Cognito pool.
 
 ```ts title="examples/cdk/home.ts"
 import { Broker } from "@zeroae/zae-tunnel-cdk";
@@ -30,9 +38,11 @@ The construct's id, `home` above, in lower case, is the **deployment's id**. It 
 
 ## What the construct creates
 
+The diagram shows the default Cognito deployment. With an external issuer, the user pool is absent and the client signs in at that issuer.
+
 ![One deployment, zae-tunnel-<id>, in your AWS account: a user pool that signs people in, an HTTP API with the broker's Lambda behind it, a table, a signing key, the broker's role, which the Lambda runs as, the node role, which a device runs as, and a session document. A client signs in with the user pool and calls the HTTP API. The Lambda keeps tunnels, sessions and counts in the table, signs grants with the key, and starts sessions only with the session document. A device's agent reports its tunnel to the HTTP API and opens its channels with AWS's session service.](assets/diagrams/deployment.svg#gh-light-mode-only)![One deployment, zae-tunnel-<id>, in your AWS account: a user pool that signs people in, an HTTP API with the broker's Lambda behind it, a table, a signing key, the broker's role, which the Lambda runs as, the node role, which a device runs as, and a session document. A client signs in with the user pool and calls the HTTP API. The Lambda keeps tunnels, sessions and counts in the table, signs grants with the key, and starts sessions only with the session document. A device's agent reports its tunnel to the HTTP API and opens its channels with AWS's session service.](assets/diagrams/deployment-dark.svg#gh-dark-mode-only)
 
-- **The user pool**, where the deployment's issuer is the construct's own pool, as it is with nothing set: a Cognito user pool on the Essentials plan signs people in, with its sign-in address on managed login in Cognito's own look and a public app client. Nobody signs up: you add each person yourself, by their email address, in the Cognito console or with `aws cognito-idp admin-create-user --user-pool-id <the pool's id> --username <their email address>`. A deployment whose [`issuer`](reference/construct.md#issuer) is outside it has no user pool.
+- **The user pool** exists only in the default Cognito setup. It uses the Essentials plan, managed login and a public app client. Self-registration is disabled. [Add users by email](try.md#2-sign-in) in the Cognito console or with the AWS CLI.
 - **The HTTP API**, in API Gateway, checks that a caller's token is for one of the broker's own addresses, and passes the call to **the broker's Lambda**, `zae-tunnel-<id>-broker`. Its logs are kept for a month.
 - **The table**, in DynamoDB and billed by request, holds the tunnels, the sessions the broker started, and the counts of its caps.
 - **The signing key**, in KMS, signs the grants that a device's agent checks before it passes a stream on.
@@ -82,21 +92,17 @@ Every setting is optional. A setting outside its limits stops the construct, wit
 
 **The caps on sessions** are what keeps your bill in bounds, since each session that starts is paid for. An owner has at most `liveSessionLimit` live sessions, 10 by default, and starts at most `sessionStartLimit` in a day, 200 by default; the deployment starts at most `deploymentSessionStartLimit` in a day, of all its owners, 1000 by default. Past any of them the broker refuses with `cap_reached` before AWS is asked, and says when to ask again. A client process uses one session for each tunnel it reaches, and resumes it after a drop, which starts nothing and is free.
 
-**A grant** lives for `grantLife`, an hour by default, and a client that has a stream open gets a fresh one in time. A person you remove at your sign-in provider gets no new token, and moves nothing over what is open for longer than an access token's life and a grant's: [Choose who signs in](sign-in.md#how-long-a-removed-person-keeps-access) has the sum, and where each issuer sets the first of the two. Ending a removed person's sessions at once is not there yet ([#55](https://github.com/zeroae/zae-tunnel/issues/55)).
+**Session grants** last one hour by default. While a stream is open, the client requests fresh grants. If you remove a user, traffic can continue for [the remaining token lifetime plus one grant lifetime](sign-in.md#how-long-a-removed-person-keeps-access). Immediate termination on removal is tracked in [#55](https://github.com/zeroae/zae-tunnel/issues/55).
 
 ## How long a sign-in lasts
 
-At the construct's own pool, [`signInLife`](reference/construct.md#brokerissuerownpool), given to `BrokerIssuer.ownPool`, is how long a person's sign-in lasts: the life of the refresh token that the app client gives, 30 days by default, from an hour to 3650 days. It runs from when the person signs in, and renewing their token does not lengthen it, so they sign in again that long after they last did, however often they used it in between.
+For the default Cognito pool, [`signInLife`](reference/construct.md#brokerissuerownpool) sets the refresh token lifetime. It defaults to 30 days and accepts values from one hour to 3,650 days. Renewing an access token doesn’t reset that clock. The [GitHub issuer](sign-in/github.md#how-long-a-sign-in-lasts) defaults to eight hours. Other issuers set their own limits.
 
-It is also how long a listener that a person saved on a machine keeps working with nobody there: the machine's agent opens the listener's sessions with that person's sign-in, and when it runs out the listener stops until they sign in again on that machine. A device's own tunnels do not stop, since a device holds a key of its own and needs no sign-in.
-
-A shorter life ends a lost laptop's access sooner, and asks everyone to sign in more often; a longer one keeps saved listeners working longer unattended.
-
-At an issuer outside the deployment, a sign-in's life is that issuer's own setting, and the same holds of a saved listener there. How long a person you removed keeps access is another matter, and shorter: [Choose who signs in](sign-in.md#how-long-a-removed-person-keeps-access).
+A shorter lifetime limits how long someone can use a lost laptop. A longer lifetime lets saved listeners work unattended for longer. When sign-in expires, sign in again on that computer to restore the listeners. Registered devices use their own keys and keep serving their tunnels.
 
 ## What a page's origin needs
 
-A page in a browser that reaches a tunnel needs two settings, and no page may call the broker without them:
+Allow the page’s origin at the broker and its redirect URL at the issuer. The default Cognito pool uses the two settings below. For [GitHub](sign-in/github.md#say-which-clients-it-takes) or [another issuer](sign-in/existing.md#register-a-public-client), configure the redirect at that issuer instead. The broker still needs `pageOrigins`.
 
 - Its address in the own pool's [`pageRedirects`](reference/construct.md#brokerissuerownpool), given to `BrokerIssuer.ownPool`: where Cognito sends the browser back after a sign-in or a sign-out. A page signs out by naming one of these exactly as it is listed.
 - Its origin in [`pageOrigins`](reference/construct.md#pageorigins), written as a browser sends it, as `https://app.example.com`, with no path and no slash at the end. The broker then answers that origin's calls, with the headers `authorization` and `content-type`.
@@ -114,9 +120,9 @@ new Broker(stack, "home", {
 
 ### A page's own sign-in
 
-At the construct's own pool, `PageSignIn`, of the npm package, does what follows for a page ([Write a client](client.md#sign-in)). A page that signs its person in by itself asks for a token for this broker: in its request to the `authorization_endpoint` it sends the `scope` of the metadata document, read at the broker's URL ([Reference: construct](reference/construct.md#what-the-broker-answers)), and the broker's URL, as it was given, as `resource` (RFC 8707). That is the origin alone, with no slash at the end: `resource=https%3A%2F%2Ftunnel.example.com`. The scope is that address's own, and Cognito refuses it for another `resource` with `invalid_target`. The token's `aud` is then that URL. The page should check that it is, since a broker that is not yours could name your sign-in to get a token for you; the broker takes no token that names another audience or none. A renewal sends no `resource` and keeps the audience.
+[`PageSignIn`](client.md#browser) handles discovery, redirects and token renewal. For the default Cognito pool, it requests the scope for the broker address and sends the broker URL as `resource`. For example, `https://tunnel.example.com` becomes `resource=https%3A%2F%2Ftunnel.example.com`. There’s no trailing slash. Cognito rejects a scope for a different resource with `invalid_target`.
 
-To sign a person out, the page revokes the refresh token at the `revocation_endpoint` (RFC 7009), with `token` and `client_id`, and then sends the browser to the `logout_endpoint` with `client_id` and, as `logout_uri`, one of its `pageRedirects`, exactly as it is listed (`PageSignIn` sends its own `redirect`): that ends the user pool's own sign-in in the browser, so the next sign-in there asks the person again, and the user pool sends the browser back to that address.
+On sign-out the page clears its local state and requests refresh token revocation. For Cognito, the browser returns to an exact URL in `pageRedirects`. [Sign-out works differently with other issuers](sign-in.md#what-signing-out-ends).
 
 ## IAM names and the permissions boundary
 
@@ -141,7 +147,7 @@ new Broker(stack, "home", {
 
 ## What it costs
 
-A deployment has one fixed cost: the signing key, about $1 a month at AWS's price for a KMS key. Everything else bills per use, at AWS's prices for each service: the user pool's active people, the HTTP API's calls, the Lambda's time, the table's requests and the logs. We have not measured those for a deployment, so this page gives no figure for them. A deployment with an issuer of its own, as the one that admits by GitHub team, has that issuer's two keys too, about $3 a month in all while idle, which is computed from AWS's price for a key and not measured ([Admit by GitHub team](sign-in/github.md#what-it-costs-idle)).
+Budget about $1 a month for the broker’s KMS signing key. The GitHub issuer adds two keys, bringing the idle estimate to about $3 a month for one broker. These figures are computed from list prices and not measured ([Admit by GitHub team](sign-in/github.md#what-it-costs-idle)). Active users, API calls, Lambda execution, DynamoDB storage and requests, logs and signatures can add charges. Check your identity provider’s pricing separately.
 
 What we have measured is what a session costs, from Cost Explorer and CloudTrail in our own account, `zeroae-code`, in `us-east-1`, read on 2026-12-02 for that day, whose figures AWS marked as estimates ([#16](https://github.com/zeroae/zae-tunnel/issues/16)):
 
@@ -187,21 +193,23 @@ Spec [#51](https://github.com/zeroae/zae-tunnel/issues/51) rests on ten site ass
 
 ## Several deployments in one account
 
-One account and region can hold several deployments, each with an id of its own, such as one for a team and one to try a new release on. Each names and tags everything with its own id, and its broker's role may start sessions only to the nodes that carry its tag, only with its own session document, so neither broker can start a session to the other's tunnels. Each has an issuer of its own, at the construct's own pool a user pool of its own, so a person signs in to each as they would to two brokers, and is an owner at each apart ([Choose who signs in](sign-in.md#one-issuer-for-each-deployment)).
+Give each deployment in an account and region a unique ID. A broker can start sessions only for nodes tagged with its own ID, using its own session document. Each default Cognito deployment has its own pool. Several brokers can share an external issuer, but users [sign in separately](sign-in.md#one-issuer-for-each-deployment) and each broker keeps its own tunnel records.
 
 A deployment whose id is taken in the account and region fails to deploy. An id may be used again in another region: the region is in the names of the roles. What they share is the account's: its 3 session starts a second, and the region's list of activations. AWS lets nobody limit a role to some activations when it lists them or deletes them, so each broker's role may list and delete any of the region's activations; each broker deletes only activations with its own deployment's tag.
 
 ## Updating
 
-A deployment changes only when you deploy it. To update it, install a newer `@zeroae/zae-tunnel-cdk` in your CDK app, keep each construct's id, and update the stack with the command the package carries, in the app's folder, as here for the stack `zae-tunnel-home`:
+Install the new version of `@zeroae/zae-tunnel-cdk` in your CDK app. Keep your construct IDs, issuer URL and subject claim unchanged. If the stack uses CDK context, pass **all** the previous settings again, including the organisation and team for the [GitHub example](sign-in/github.md#deploy-the-brokers).
+
+Run the update command from the app directory. This example is for a stack that needs no context.
 
 ```sh
 npx zae-tunnel-cdk-update zae-tunnel-home
 ```
 
-It takes `cdk deploy`'s options after the stack's name, such as `-c` and `--profile`, and needs AWS's command line, `aws`, besides CDK's, signed in as for `cdk deploy`. It has CDK make a CloudFormation change set and not apply it, reads the change set, and applies it only where it replaces and removes nothing that owns a URL the deployment cannot change, which is an [issuer's API](#an-issuers-url) or a [broker's](#a-brokers-address). Where it would, it deletes the change set, says what depends on the URL, and stops with nothing applied. `npx cdk deploy` updates a stack too, and checks none of this.
+Sign in to the AWS CLI as you would for `cdk deploy`. Put options such as `--profile` and `-c` after the stack name. The command prepares a CloudFormation change set and checks it before applying it. If it would remove or replace the API that owns a broker or issuer URL, the command deletes the change set and stops. Running `cdk deploy` directly skips that protection.
 
-A broker or an issuer in a CDK `NestedStack` of the stack is checked the same way, at any depth: the command reads each nested stack's own change set, and stops where the update would replace or remove an API in one, or remove the nested stack that holds it. That needs version 2.1124.0 or newer of CDK's command line, which includes nested stacks in the change set it makes, and an update without `--revert-drift`, with which it does not. Where a nested stack changes and the change set leaves it out, or where the command cannot read it, it applies nothing and says why, whatever the nested stack holds.
+For a CDK `NestedStack`, the command follows changes into each nested stack. Use CDK CLI 2.1124.0 or later and omit `--revert-drift`. If a nested change set is missing or unreadable, the command stops without applying the update.
 
 What CloudFormation answers for the change sets, as the command reads them, nested ones included, was recorded on live runs, and the command's tests replay it ([the recordings](https://github.com/zeroae/zae-tunnel/blob/main/packages/zae-tunnel-cdk/test/recorded/README.md)). Those runs made each change set and executed none.
 
@@ -217,15 +225,15 @@ A stop at the second step applies nothing either, but there CDK leaves the chang
 
 The command refuses `--yes` and `-y`, and stops before it runs CDK or calls AWS, with nothing made or applied. CDK's `--yes` answers each of its questions with the recommended answer, not only the one about IAM: whether to roll back a stack that a failed deployment left paused, and then deploy, is one of them. Given to the command, it would reach only the step that makes the change set, so CDK could still ask at the step that applies it. To apply a change that broadens IAM with no question from CDK, give `--require-approval never` instead: it holds at both steps, as the live run above showed, and turns off nothing else. The command refuses each word that CDK's command line may read as `--yes`: `--yes` and `--y`, with or without a value or a key after a `.`, as in `--yes.x`, `--no-yes` and `--no-y` with such a key, and any word of one dash with a `y` in it before an `=`, such as `-ey`, which CDK reads as `-e` and `-y`. CDK also reads it from the environment, as `CDK_YES` or `CDK_Y`. The command does not look there: a setting in the environment reaches both steps, and every other command of CDK's you run.
 
-The table, the signing key and the user pool are kept, so tunnels, people and sign-ins stay, and the broker's Lambda is replaced with the one in the package. An issuer keeps its API, its table and its keys, so its URL, its owners and their tunnels stay, and its Lambda is replaced with the one in the package.
+An ordinary package upgrade updates the Lambda code and keeps the broker’s table, signing key and any Cognito pool. The bundled issuer keeps its API, table and keys.
 
-Each release of the construct has a [`lowestAgentVersion`](reference/construct.md#lowestagentversion): the lowest version of zae-tunnel whose agent the deployment accepts, `0.1.0` in this release. A release raises it when its broker stops serving an older agent. An agent older than that says so in its log, after the tunnel's name, as here for the tunnel `desk` and a lowest version of `0.2.0`:
+**Check agent compatibility.** The default [`lowestAgentVersion`](reference/construct.md#lowestagentversion) is 0.1.0 for the default pool and 0.2.0 for an external issuer. Older agents log a notice when they start. For example, a device hosting `desk` might report the following.
 
 ```text
 desk: a newer zae-tunnel is needed: this one is 0.1.0, and its broker accepts 0.2.0 or newer
 ```
 
-and runs on. It does not update itself, so the person at each device installs the newer program the way they installed it before. An agent reads the lowest version when it reports its tunnel, as it starts, so it sees a higher one after it next starts. You can set `lowestAgentVersion` yourself, to the release's or higher, so that the agents of your deployment that are older say so.
+The agent keeps running. It doesn’t update itself. A 0.1.x agent at an external issuer can only use the hostname it registered through. [Install the newer CLI](command-line.md#install) on the device and restart the agent to use the other hostnames.
 
 ### An issuer's URL
 

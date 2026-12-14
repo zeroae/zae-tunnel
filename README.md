@@ -1,33 +1,42 @@
 <h1><img alt="zae-tunnel" src="docs/assets/brand/wordmark.svg#gh-light-mode-only" width="360"><img alt="zae-tunnel" src="docs/assets/brand/wordmark-dark.svg#gh-dark-mode-only" width="360"></h1>
 
-A tunnel that runs in your own AWS account: a client reaches a local port on a device behind NAT, carried over AWS Systems Manager's sessions. The device opens no port to the internet, and nothing but your own account and AWS's session service is on the way. You deploy a broker in your account, register a tunnel on the device, and reach its services from the command line, from a Rust, Node or Python program, or from a page in a browser. A client holds no AWS credentials: the broker signs its people in and grants each session.
+Reach a service on a device behind NAT without opening an inbound port. For example, you can run a web server on a lab machine and open it from your laptop. The device connects out to AWS Systems Manager. You run the broker in your own AWS account.
 
-Every session is encrypted between the client and the device's agent, so AWS's session service, which carries it, cannot read or alter what a tunnel carries. The one exception is a plain session, which has no tunnel layer and so no encryption: a device takes one only for a service whose [plain access](https://zeroae.github.io/zae-tunnel/command-line/#plain-access) a person at it turned on. The promise does not hold against a compromised broker: the broker vouches for the keys of both ends, so it could place itself in the middle. [Architecture and trust](https://zeroae.github.io/zae-tunnel/architecture/) says who holds what and who sees what, and where the promise ends.
+**Already have a broker address?** [Install the CLI](https://zeroae.github.io/zae-tunnel/command-line/#install), replace `tunnel.example.com` with your broker’s hostname and sign in on a machine with a browser.
+
+```sh
+zae-tunnel auth login tunnel.example.com
+zae-tunnel list tunnel.example.com
+```
+
+**Setting up a broker?** [Your first tunnel](https://zeroae.github.io/zae-tunnel/try/) uses the default Amazon Cognito user pool. With 0.2.0 you can also create a deployment to [grant access by GitHub team](docs/sign-in/github.md) or [use a compatible issuer you already run](docs/sign-in/existing.md). Choose once at setup. Existing Cognito deployments keep their pool when you upgrade.
 
 ## How the parts fit
 
 ![A client on its machine sends its streams, encrypted, through AWS's session service to the agent on the device, which passes them on to a service on the device's loopback. Dashed lines: the client signs in and asks the broker in your AWS account for a session; the broker starts the session with AWS's session service; the agent reports the tunnel's key to the broker.](docs/assets/diagrams/architecture.svg#gh-light-mode-only)![A client on its machine sends its streams, encrypted, through AWS's session service to the agent on the device, which passes them on to a service on the device's loopback. Dashed lines: the client signs in and asks the broker in your AWS account for a session; the broker starts the session with AWS's session service; the agent reports the tunnel's key to the broker.](docs/assets/diagrams/architecture-dark.svg#gh-dark-mode-only)
 
-The solid lines carry a tunnel's traffic, encrypted between the client and the agent, which passes each stream on, in plain, to a service on the device's `127.0.0.1`. The dashed lines carry sign-in and grants: the client signs its person in with the broker and asks it for a session, and the agent checks the broker's grant before it passes a stream on.
+**Dashed lines show who grants access.** You sign in through the [issuer your deployment trusts](docs/sign-in.md). The broker checks your access token and issues a short-lived grant for a specific service. The agent on the device checks the grant. You don’t need AWS credentials on your laptop.
+
+**Solid lines show where data travels.** AWS Session Manager carries encrypted traffic between the client and the agent. The agent forwards it to the service. The broker vouches for both ends, so a compromised broker could intercept traffic. If someone at the device enables [plain access](https://zeroae.github.io/zae-tunnel/command-line/#plain-access) for a service, a plain session bypasses tunnel encryption. See [Architecture and trust](https://zeroae.github.io/zae-tunnel/architecture/#what-the-hybrid-key-exchange-does-not-protect) for the limits of the hybrid key exchange.
 
 ## Install
 
-A release publishes every part at one version, each to the registry of its language. The program, which is the command line at both ends, comes from crates.io, with Rust 1.99 or later:
+Install the same CLI on your computer and on the device. With Rust 1.99 or later, run the following command.
 
 ```sh
 cargo install zae-tunnel --locked
 ```
 
-A release also puts the program's binary for each platform it is built for on its GitHub release, for a machine with no Rust: [Use the command line](https://zeroae.github.io/zae-tunnel/command-line/#install) says how to install it from there.
+If you don’t have Rust, [download a prebuilt binary](https://zeroae.github.io/zae-tunnel/command-line/#install) for your platform.
 
-The client for Node and a page comes from the public npm registry, with no token, and the client for Python from PyPI:
+Install the JavaScript client for Node or the browser from npm, or install the Python client from PyPI.
 
 ```sh
 npm install @zeroae/zae-tunnel
 pip install zae-tunnel
 ```
 
-The client for Rust comes from crates.io, at the release's version, `X.Y.Z`, in your `Cargo.toml`:
+For Rust, add the client to the dependencies in `Cargo.toml`. Replace `X.Y.Z` with the release version.
 
 ```toml
 zae-tunnel-client = "X.Y.Z"
@@ -43,21 +52,24 @@ A pre-release is one on every registry, so a plain install never takes it. [Use 
 
 ## Where to start
 
-The handbook has a page for each task. Its addresses are the site's, which GitHub Pages serves: one handbook for each release, and `main`'s as `dev`. An address with no version opens the newest stable release's, or `main`'s until the first stable release.
+The published handbook defaults to the latest stable release. For features on `main`, use the [handbook in this repository](docs/index.md).
 
-| Your task                                         | Guide                                                                                 |
-| ------------------------------------------------- | ------------------------------------------------------------------------------------- |
-| Go from nothing to a working tunnel               | [Your first tunnel](https://zeroae.github.io/zae-tunnel/try/)                         |
-| Work with tunnels day to day, at either end       | [Use the command line](https://zeroae.github.io/zae-tunnel/command-line/)             |
-| Reach a tunnel from code or a page                | [Write a client](https://zeroae.github.io/zae-tunnel/client/)                         |
-| Run a deployment                                  | [Self-host and operate](https://zeroae.github.io/zae-tunnel/operate/)                 |
-| Decide whether to trust it                        | [Architecture and trust](https://zeroae.github.io/zae-tunnel/architecture/)           |
-| Look up a command or an option                    | [Reference: commands](https://zeroae.github.io/zae-tunnel/reference/cli/)             |
-| Look up a setting of the construct                | [Reference: construct](https://zeroae.github.io/zae-tunnel/reference/construct/)      |
-| Look up a file or an environment variable         | [Reference: configuration](https://zeroae.github.io/zae-tunnel/reference/config/)     |
-| Look up an error by its name                      | [Reference: errors](https://zeroae.github.io/zae-tunnel/reference/errors/)            |
-| Check that it runs for you, and what is not there | [Reference: tested platforms](https://zeroae.github.io/zae-tunnel/reference/support/) |
-| Work on zae-tunnel                                | [Develop and release](https://zeroae.github.io/zae-tunnel/develop/)                   |
+| I want to…                                                              | Start here                                                                  |
+| ----------------------------------------------------------------------- | --------------------------------------------------------------------------- |
+| Try a complete setup and clean up afterwards                            | [Your first tunnel](https://zeroae.github.io/zae-tunnel/try/)               |
+| Register a device or connect to a service                               | [Use the command line](https://zeroae.github.io/zae-tunnel/command-line/)   |
+| Connect from Rust, Node, Python or a browser                            | [Write a client](https://zeroae.github.io/zae-tunnel/client/)               |
+| Estimate costs, deploy a broker or update a stack                       | [Self-host and operate](https://zeroae.github.io/zae-tunnel/operate/)       |
+| Compare sign-in options and understand what happens when someone leaves | [Choose who signs in](docs/sign-in.md)                                      |
+| Give a GitHub team access                                               | [Set up GitHub team access](docs/sign-in/github.md)                         |
+| Check whether our identity service will work                            | [Use an existing issuer](docs/sign-in/existing.md)                          |
+| Understand what AWS and the broker can see                              | [Architecture and trust](https://zeroae.github.io/zae-tunnel/architecture/) |
+| Look up a command or flag                                               | [Commands](https://zeroae.github.io/zae-tunnel/reference/cli/)              |
+| Configure a broker or issuer                                            | [CDK constructs](https://zeroae.github.io/zae-tunnel/reference/construct/)  |
+| Find a file or environment variable                                     | [Configuration](https://zeroae.github.io/zae-tunnel/reference/config/)      |
+| Troubleshoot an error                                                   | [Errors](https://zeroae.github.io/zae-tunnel/reference/errors/)             |
+| Check platform support and known limitations                            | [Tested platforms](https://zeroae.github.io/zae-tunnel/reference/support/)  |
+| Build, test or publish a release                                        | [Develop and release](https://zeroae.github.io/zae-tunnel/develop/)         |
 
 ## Read the handbook from a checkout
 

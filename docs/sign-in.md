@@ -1,123 +1,111 @@
 # Choose who signs in
 
-A deployment's broker takes the tokens of one issuer, and that issuer decides who signs in. This page is for whoever runs a deployment, and holds what is true whichever issuer you choose: what the choice fixes, how a client finds the issuer, how long a removed person keeps access, and what signing out ends. A sign-in provider's own page has its setup from top to bottom. [What each claim rests on](#what-each-claim-rests-on) says which of the claims below were seen live, which a test holds on loopback alone, and which nobody has verified.
+When you create a deployment, choose **one issuer**. The issuer decides who can sign in and issues access tokens. The broker checks those tokens and grants access to tunnels. People using the CLI or a browser only need the broker hostname.
 
 ## One issuer for each deployment
 
-A broker trusts one issuer, the one its discovery document names, and takes no other's tokens. Each deployment makes its own choice, with [`issuer`](reference/construct.md#issuer), a setting of the `Broker` that holds one of two values:
+| Who manages access?                        | Broker setting                                          | Setup                                                        | Version for full support |
+| ------------------------------------------ | ------------------------------------------------------- | ------------------------------------------------------------ | ------------------------ |
+| You manage users in Amazon Cognito         | Omit `issuer` or use `BrokerIssuer.ownPool()`           | [First tunnel](try.md) or [permanent deployment](operate.md) | 0.1.0                    |
+| GitHub team owners manage membership       | `BrokerIssuer.at(issuer.url)` with the bundled `Issuer` | [Set up GitHub team access](sign-in/github.md)               | 0.2.0                    |
+| Your organisation runs a compatible issuer | `BrokerIssuer.at(url)`                                  | [Use an existing issuer](sign-in/existing.md)                | 0.2.0                    |
 
-- **The construct's own pool**, `BrokerIssuer.ownPool()`, which is also what a deployment with nothing set has: a Cognito user pool that the construct makes, to which you add each person yourself.
-- **An issuer at an address**, `BrokerIssuer.at(<the issuer's URL>)`: an issuer outside the deployment, which the broker knows by its URL and nothing else. The deployment then has no user pool. zae-tunnel ships one such issuer, the `Issuer` construct, which admits people by GitHub organisation and team. Any other issuer that gives a token as the broker needs it can be named the same way: the token's `aud` is the address of the one broker it is for, its `iss` is the issuer's URL, it carries the broker's scope, and it names its person in a subject.
+The last two options create no Cognito resources. You can use different issuers for different deployments. One issuer can also serve several brokers, each with its own access policy. A token for one broker grants no access to another.
 
-| Sign-in provider                                     | `issuer`                                                  | Its setup                                                                                                             | The lowest release of its clients and agents |
-| ---------------------------------------------------- | --------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------- | -------------------------------------------- |
-| The construct's own pool                             | Nothing, or `BrokerIssuer.ownPool()`                      | [Self-host and operate](operate.md), and [Your first tunnel](try.md) for the walk                                     | 0.1.0                                        |
-| A GitHub organisation's teams, by the issuer we ship | `BrokerIssuer.at(issuer.url)`, with an `Issuer` beside it | [Admit by GitHub team](sign-in/github.md); [Reference: construct](reference/construct.md#the-issuer) has its settings | 0.2.0                                        |
-| Another issuer of your own                           | `BrokerIssuer.at(<its URL>)`                              | No page: [`BrokerIssuer.at`](reference/construct.md#brokerissuerat) has what the broker asks of it                    | 0.2.0                                        |
+**Upgrading from 0.1.x?** Keep the existing Cognito pool and its settings. An upgrade preserves your users and tunnels. Switching providers or linking accounts across issuers is [outside this release](#what-is-not-in-this-release). Access to a broker through a team still gives each person their own tunnels.
 
-At a broker whose issuer is outside the deployment, a client of 0.1.x cannot sign in: it reads only release 0.1.0's document, which such a broker does not serve, and it prints `broker unreachable`, which is the wrong name for what happened and cannot be changed in a client that is already released. An agent of 0.1.x at such a broker says once that a newer one is needed and runs on, at the address its device registered through and at none of the broker's other addresses ([`lowestAgentVersion`](reference/construct.md#lowestagentversion)).
+**Using a 0.1.x client with a new issuer?** Upgrade the client. It only knows the old discovery path and can report `broker unreachable` even when the broker is online. A 0.1.x device agent logs an upgrade notice once and continues on the hostname it registered through. Upgrade it to use the broker’s other hostnames too.
 
 We tested GitHub and the construct's own Cognito pool live. A local test also runs the broker and clients against an independent OpenID Connect issuer. We have not tested Microsoft Entra ID, Okta, Keycloak or Auth0. Check the audience carefully with Entra. Its usual application ID differs from the broker URL that the broker expects.
 
-**The issuer is chosen when the deployment is set up, and so is the claim that holds the subject.** An owner is one subject of one issuer: at an issuer outside the deployment, the issuer's URL, the name of the claim and the subject are each part of every owner's name. Changing an existing deployment's sign-in provider, and linking a person's owners across two issuers, are [not in this release](#what-is-not-in-this-release). zae-tunnel never takes a person at one issuer for the same person at another: they are two owners, and the second has none of the first's tunnels.
-
 ## A person outside your sign-in provider
 
-Your organisation is at one sign-in provider, and somebody you want to let in is not: a contractor with a GitHub account alone, where your people are in another directory. zae-tunnel has no feature for them, since a broker takes one issuer. There are three things you can do:
+If a contractor uses a different identity service, consider these options before you deploy.
 
-- **Make them a guest at your provider**, where it has guests and lets one in with the account the person has. Then they are one of its people, with a subject of its own, and nothing differs for the deployment.
-- **Put an issuer of your own in front of both.** The broker's one issuer is then yours, and it signs people in through each provider in turn and names each person once. zae-tunnel ships no such issuer: the one it ships signs people in through GitHub alone.
-- **Run a second deployment** for them, with its own id and its own issuer. Its tunnels are its own, and a person who uses both signs in to each as to two brokers.
+- Invite them as a guest if your provider supports it.
+- Use a single issuer that can authenticate people through both services and give each person a stable identity. The bundled issuer supports GitHub alone.
+- Run a second deployment with its own issuer. Users sign in separately and the deployments have separate tunnels.
 
 ## How a client gets its client id
 
-A person types the broker's host and nothing else, and no client holds code for a sign-in provider. The client reads the broker's discovery document, finds the one issuer in it, reads that issuer's metadata, and then needs a client id at that issuer. It takes, in this order:
+The **client ID** identifies the program asking to sign you in. Your **subject** identifies you. Approving an application doesn’t grant its users access.
 
-1. The client id the discovery document carries, where you registered one at the issuer beforehand and gave it to the broker.
-2. Otherwise the address of its own client document (a client ID metadata document, by its standard's name), where the issuer's metadata says that it takes one. The command line's is `https://zeroae.github.io/zae-tunnel/oauth/cli.json`, and a page publishes its own beside itself ([Write a client](client.md#sign-in)).
-3. Otherwise it stops before a browser opens, and names both remedies for you.
+For example, when you run `zae-tunnel auth login tunnel.example.com`, the CLI reads the [discovery document](reference/construct.md#what-the-broker-answers) at the broker and looks up the issuer’s OAuth endpoints. It then chooses a client ID in this order.
 
-A client never registers itself: no client of zae-tunnel's sends a registration request, also where the issuer offers one.
+1. **A registered ID.** If the broker publishes `zae_tunnel.client_id`, all clients use it. The default Cognito setup creates this registration for you.
+2. **A client document URL.** If the issuer accepts client ID metadata documents, the CLI uses `https://zeroae.github.io/zae-tunnel/oauth/cli.json` as its ID. The file tells the issuer which redirects and grants the CLI uses. A [browser app](client.md#sign-in) supplies its own URL.
+3. **Neither is available.** Sign-in stops before the browser opens. The operator must configure a registration or enable client documents. The clients never create a registration themselves.
 
-Which clients an issuer takes is a setting at the issuer, and yours to make there. It is apart from admission, which is about a person: listing a client admits nobody, and a person who is admitted still signs in only with a client the issuer takes. At the construct's own pool there is nothing to do: the construct makes the one registration and the broker publishes its id. At the issuer we ship, you list each client document by its exact address, or a client registered beforehand by its exact id ([`clientDocuments`](reference/construct.md#clientdocuments), [`registeredClients`](reference/construct.md#registeredclients)).
-
-A sign-in with a client document depends on the host that serves the document, since the issuer fetches it at each sign-in: for the command line that host is `zeroae.github.io`. Where your issuer takes no client document, or must not depend on that host, register the clients at the issuer yourself and give the broker the id, as [`clientId`](reference/construct.md#brokerissuerat) of `BrokerIssuer.at`. Such a registration must allow:
-
-- a public client, with no secret;
-- the authorization code grant with PKCE's `S256`;
-- renewal by the refresh token grant, with no secret;
-- for the command line, a redirect to `http://127.0.0.1/callback` at any port;
-- for each page, its exact redirect, and calls to the token endpoint, and the revocation endpoint where there is one, from the page's origin;
-- the broker's scope, `tunnels` unless you set another, and a token whose `aud` is the broker's address, which the client asks for as `resource`.
-
-We have signed in with a client id registered beforehand only against issuers on loopback. Whether a named product takes a client document is its own to say, and we have tried none.
+The bundled GitHub issuer checks the URL against [`clientDocuments`](reference/construct.md#clientdocuments) and fetches the file at sign-in. No user credentials go to GitHub Pages. If the issuer can’t reach that site, [register a public client](sign-in/existing.md#register-a-public-client) instead. For the bundled issuer, add it to [`registeredClients`](reference/construct.md#registeredclients) and publish the same `clientId` through [`BrokerIssuer.at`](reference/construct.md#brokerissuerat).
 
 ## How long a removed person keeps access
 
-Removing a person is done at the sign-in provider: you take them out of the user pool, or off the team. What every issuer promises is that a removed person gets no new token. So the bound is a sum of two lives:
+Remove access at the provider. Once the issuer refuses renewals, **two deadlines matter**.
 
-**an access token's life, set at the issuer, plus a grant's life, [`grantLife`](reference/construct.md#grantlife).**
+1. An existing access token can still start sessions until it expires.
+2. A session can still carry traffic until its last grant expires. The broker could issue that grant just before the access token expires.
 
-Once the access token they hold runs out, they start no session and ask the broker for nothing. A stream that is open moves nothing after the last grant the broker gave for it runs out, which is at most a grant's life after that. With both at an hour, a removed person is out within two hours; with five minutes and an hour, within an hour and five minutes.
+Once the issuer stops issuing tokens, the upper bound is **access token lifetime + [grant lifetime](reference/construct.md#grantlife)**. The default grant lasts one hour.
 
-| Sign-in provider         | Where an access token's life is set                                                             | Its default | Out within, with a grant's default hour                                          |
-| ------------------------ | ----------------------------------------------------------------------------------------------- | ----------- | -------------------------------------------------------------------------------- |
-| The construct's own pool | Nowhere in the construct: it is Cognito's own default for the pool's app client                 | An hour     | 2 hours                                                                          |
-| The issuer we ship       | [`accessTokenLife`](reference/construct.md#accesstokenlife), a setting of the `Issuer`          | 5 minutes   | An hour and 5 minutes ([Removing a person](sign-in/github.md#removing-a-person)) |
-| Another issuer           | At that issuer, which also has to refuse a removed person's renewal: the broker cannot check it | Its own     | Its own, and an hour                                                             |
+| Issuer   | Default access token lifetime                       | Time from last token issue with the default grant                  |
+| -------- | --------------------------------------------------- | ------------------------------------------------------------------ |
+| Cognito  | 1 hour                                              | 2 hours                                                            |
+| GitHub   | [5 minutes](reference/construct.md#accesstokenlife) | [An hour and 5 minutes](sign-in/github.md#removing-a-person)       |
+| Your own | Set by your issuer                                  | Token lifetime plus one hour, provided your issuer refuses renewal |
 
-Cognito documents a one-hour access token lifetime for the own pool. We have not measured that lifetime or tested renewal after removing a pool user. In a [live GitHub test](https://github.com/zeroae/zae-tunnel/blob/main/docs/research/2026-12-13-live-sign-in-acceptance.md#how-long-a-removed-member-could-still-use-the-tunnel) with shortened lifetimes, the issuer refused the next renewal and the open session stopped carrying traffic within the configured bound.
+For example, a GitHub user who receives their last token at 10:00 can start a session until 10:05 with the default settings. Traffic could continue until 11:05. The eight-hour GitHub sign-in window doesn’t extend either deadline.
 
-The sum bounds a person who was removed. A sign-in that nobody removes ends by its own life, which is a different setting at each: the own pool's `signInLife` ([How long a sign-in lasts](operate.md#how-long-a-sign-in-lasts)), and the `Issuer`'s [`signInLife`](reference/construct.md#signinlife_1).
+In a [live GitHub test](https://github.com/zeroae/zae-tunnel/blob/main/docs/research/2026-12-13-live-sign-in-acceptance.md#how-long-a-removed-member-could-still-use-the-tunnel) with shortened lifetimes, the issuer refused the next renewal and the open session stopped carrying traffic within the configured bound.
 
-Ending a removed person's sessions at once is not there ([#55](https://github.com/zeroae/zae-tunnel/issues/55)). Removing a tunnel ends its sessions at once.
+The GitHub issuer checks membership again when the client exchanges its authorization code. If GitHub reports that the user has lost access, even a code issued before removal yields no tokens.
+
+For Cognito, these figures assume its default access token lifetime and refusal of renewal after removal. We haven’t measured either. For other issuers, verify that removing a user blocks renewal. The broker can’t look up membership itself.
+
+[Deleting a tunnel](command-line.md#remove-a-tunnel) ends its sessions immediately. Removing a user doesn’t delete their tunnels.
 
 ## What signing out ends
 
-`zae-tunnel auth logout`, and a page's sign-out, end three things, the first always and the others where the issuer can:
+`zae-tunnel auth logout` clears the local sign-in. In a browser, `PageSignIn.signOut()` clears the current tab. Both attempt to revoke the refresh token when the issuer advertises a revocation endpoint. Local sign-out still happens if revocation fails.
 
-- **What the machine or the tab keeps**: always, whatever else fails.
-- **The refresh token**, at the issuer: where its metadata lists a revocation endpoint. Where it lists none the sign-out says so once and is complete, and the refresh token holds at the issuer until the sign-in's own life ends, so a copy of it taken from the machine before the sign-out would still renew.
-- **The browser's sign-in**, which is the issuer's and no part of a sign-in: only where the broker's discovery document lists addresses for a sign-out to come back to. Today that is the construct's own pool alone. Elsewhere the sign-out says once that it left the browser's sign-in alone, and the next sign-in in that browser may ask for no password.
+| Issuer   | Refresh token                     | Browser session                                                      |
+| -------- | --------------------------------- | -------------------------------------------------------------------- |
+| Cognito  | Revocation requested              | Redirects to Cognito for sign-out when the broker lists a return URL |
+| GitHub   | Revocation requested              | You stay signed in to GitHub                                         |
+| Your own | Revocation requested if supported | You stay signed in to the issuer                                     |
 
-| Sign-in provider         | The refresh token                         | The browser's sign-in                                                         |
-| ------------------------ | ----------------------------------------- | ----------------------------------------------------------------------------- |
-| The construct's own pool | Revoked                                   | Ended: the browser is sent to Cognito's sign-out page                         |
-| The issuer we ship       | Revoked                                   | Left standing, which here is GitHub's own: the broker lists no return address |
-| Another issuer           | Revoked where its metadata says it can be | Left standing                                                                 |
+The CLI tells you when it leaves the browser signed in. A browser app stays on its page without displaying a built-in notice. On a shared computer, sign out of the identity provider separately.
 
-Signing out leaves existing access tokens valid until they expire. Open sessions can continue until their grants expire. Other machines and browsers keep their own sign-ins. We [tested sign-out](https://github.com/zeroae/zae-tunnel/blob/main/docs/research/2026-12-13-live-sign-in-acceptance.md#checking-sign-out) with the GitHub-backed issuer on the command line and in a browser.
+An unrevoked copy of a refresh token can still work until it expires. Signing out leaves existing access tokens valid until they expire. Open sessions can continue until their grants expire. Other machines and browsers keep their own sign-ins. We [tested sign-out](https://github.com/zeroae/zae-tunnel/blob/main/docs/research/2026-12-13-live-sign-in-acceptance.md#checking-sign-out) with the GitHub-backed issuer on the command line and in a browser.
 
 ## The name `auth whoami` shows
 
-`zae-tunnel auth whoami` shows, for each broker, the first of `preferred_username`, `username` and `email` that the access token holds, and the token's `sub` where it holds none of them ([Use the command line](command-line.md#sign-in-to-brokers)). The name is for a person to recognise and names nobody to the broker, which goes by the subject alone. To have a name shown, have your issuer put one of the three claims in its access tokens. The issuer we ship puts none there, so `auth whoami` shows its subject, `github:` and GitHub's number for the person, which stays the same when they change their login.
+`zae-tunnel auth whoami` displays the first available claim in this order — `preferred_username`, `username`, `email`, then `sub`. For GitHub you’ll see `github:` followed by your numeric account ID. Renaming your GitHub account leaves your tunnels intact.
 
 ## Naming another claim as the subject
 
-Where an issuer's `sub` is not a subject, because it differs for each client registration a token was given to, `BrokerIssuer.at` takes the name of the claim that is, as [`subjectClaim`](reference/construct.md#brokerissuerat). The reference has the four promises such a claim must keep, which nothing but you can check, and why an email address or a user name does not keep them. Naming the claim is a decision of setup, as the issuer is: the claim's name is part of every owner's name, so another name at a deployment that has owners leaves them behind.
+The broker normally uses `sub` to identify an owner. If it differs between the CLI and the browser for the same user, choose a [stable subject claim](reference/construct.md#brokerissuerat) that both clients receive. Email addresses and usernames can change or be reassigned.
+
+For an external issuer the broker derives ownership from the issuer URL, the claim name and the claim value. Changing any of them can leave existing tunnels inaccessible.
 
 ## A machine with no browser
 
-`auth login` signs a person in through a browser on the same machine. A machine with no browser signs in by the device authorization grant, and that grant is the issuer's to offer: the construct's own pool offers none, and neither does the issuer we ship. The command line does not ask for it yet either, at any issuer; the build is tracked in [#343](https://github.com/zeroae/zae-tunnel/issues/343). A device needs no sign-in, so this is about a machine that connects as a client. [What is not there yet](reference/support.md#what-is-not-there-yet) says the same beside the rest.
+You need a browser on the machine running `auth login`. The CLI doesn’t implement the device authorization grant ([#343](https://github.com/zeroae/zae-tunnel/issues/343)), even if your issuer offers it. Neither the default Cognito setup nor the bundled GitHub issuer offers this grant.
 
-A program on such a machine cannot borrow a sign-in from elsewhere either: `zae-tunnel auth token` prints an access token, alone or with `--json` as a document that says how long it has left, from a sign-in on the machine it runs on ([Use the command line](command-line.md#sign-in-to-brokers), and [Reference: commands](reference/cli.md#zae-tunnel-auth-token) for the option).
+The device hosting a service needs no browser. [Register the tunnel](try.md#4-register-it-on-a-device) with a one-time code from a signed-in machine. See [Known limitations](reference/support.md#what-is-not-there-yet).
 
 ## What is not in this release
 
-- **Changing an existing deployment's sign-in provider.** You choose one issuer when you set a deployment up. Nothing moves a deployment's owners or their tunnels to another issuer, takes them back, or ends the sessions open at such a change, and this handbook describes no way to do it.
-- **Linking owners across issuers.** A person at two issuers is two owners.
-- **Listing and removing the tunnels of an owner who can no longer sign in** ([#321](https://github.com/zeroae/zae-tunnel/issues/321)).
-- **Ending a removed person's sessions at once** ([#55](https://github.com/zeroae/zae-tunnel/issues/55)).
-- **The device authorization grant** ([#343](https://github.com/zeroae/zae-tunnel/issues/343)).
-- **Return addresses for a sign-out at an issuer outside the deployment**, which is why the browser's sign-in is left standing there.
-- **A client that registers itself** (RFC 7591).
+- **Changing an existing deployment's sign-in provider.** There is no ownership migration.
+- **Linking owners across issuers.** Accounts at different issuers are separate owners.
+- Managing an absent owner’s tunnels ([#321](https://github.com/zeroae/zae-tunnel/issues/321)) or immediately ending their sessions on removal ([#55](https://github.com/zeroae/zae-tunnel/issues/55)).
+- Device authorization, dynamic client registration (RFC 7591) or browser sign-out redirects for external issuers.
 
-Two things that were planned for later are in this release: `zae-tunnel auth token --json`, whose document's members are on [Use the command line](command-line.md#sign-in-to-brokers) and in [Reference: commands](reference/cli.md#zae-tunnel-auth-token), and `subjectClaim`, whose promises are in [Reference: construct](reference/construct.md#brokerissuerat). Like the issuer, `subjectClaim` is chosen when the deployment is set up.
+**Available in 0.2.0.** [Programs](command-line.md#sign-in-to-brokers) can use [`zae-tunnel auth token --json`](reference/cli.md#zae-tunnel-auth-token) to read a token and its remaining lifetime. Operators can set [`subjectClaim`](reference/construct.md#brokerissuerat). Choose the issuer and `subjectClaim` together at setup.
 
 ## What each claim rests on
 
-The decisions behind this page are [ADR 0012](https://github.com/zeroae/zae-tunnel/blob/main/docs/adr/0012-a-broker-takes-the-tokens-of-one-issuer-which-a-client-finds-from-the-broker-s-host-by-the-standards.md), for every issuer, and [ADR 0013](https://github.com/zeroae/zae-tunnel/blob/main/docs/adr/0013-an-issuer-of-ours-admits-a-person-to-a-broker-by-github-team.md), for the issuer we ship; each ends with its own list of what was seen.
+- **Seen live** in the [December 13 release checks](https://github.com/zeroae/zae-tunnel/blob/main/docs/research/2026-12-13-live-sign-in-acceptance.md). The 0.1.1 CLI and the 0.2.0 candidate both signed in to the default Cognito pool. With the GitHub-backed issuer we tested CLI and browser sign-in, broker isolation, the 0.1.1 upgrade notice and client error, removal during an open session, expiry and sign-out.
+- **Tested locally**. We used local fixtures for pre-registered clients, an independent OpenID Connect issuer, `auth token` with and without `--json`, and a custom `subjectClaim`.
+- **Unverified**. We have no live measurements of Cognito token lifetime or renewal after removing a pool user. For other external issuers, check what happens when you disable a user before you rely on the access bound.
 
-- **Seen live** in the [December 13 release checks](https://github.com/zeroae/zae-tunnel/blob/main/docs/research/2026-12-13-live-sign-in-acceptance.md). Both CLI versions signed in to the own pool. With the GitHub-backed issuer we tested CLI and browser sign-in, broker isolation, the 0.1.1 upgrade notice and client error, removal during an open session, expiry and sign-out.
-- **Held by tests on loopback alone**. We used local fixtures for pre-registered clients, an independent OpenID Connect issuer, `auth token` with and without `--json`, and a custom `subjectClaim`.
-- **Verified by nobody** on this project. We have no live measurements of Cognito token lifetime or renewal after removing a pool user. For other external issuers, check what happens when you disable a user before you rely on the access bound.
+See [ADR 0012](https://github.com/zeroae/zae-tunnel/blob/main/docs/adr/0012-a-broker-takes-the-tokens-of-one-issuer-which-a-client-finds-from-the-broker-s-host-by-the-standards.md) for the shared contract and [ADR 0013](https://github.com/zeroae/zae-tunnel/blob/main/docs/adr/0013-an-issuer-of-ours-admits-a-person-to-a-broker-by-github-team.md) for the GitHub issuer.

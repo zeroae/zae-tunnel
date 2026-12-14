@@ -9,10 +9,9 @@
 //! The stand-in for API Gateway checks a token as the authorizer is configured to
 //! (`packages/zae-tunnel-cdk/src/broker.ts`): its signature by a key the issuer publishes at
 //! the `jwks_uri` of its OpenID configuration, `iss`, `aud` among the broker's addresses,
-//! `exp`, and the scope `tunnels`. That it is AWS's authorizer that refuses a token for
-//! another broker, before the broker's code acts, no test here shows: AWS's emulator
-//! verifies no signature, so that rests on the live run (spec #360, "The emulator's
-//! limit").
+//! `exp`, and the scope `tunnels`. AWS's emulator does not verify signatures.
+//! The live check for rejection at a second broker is tracked in #384.
+//! See `docs/sign-in/github.md` for what the prototype established.
 
 // Each program that takes it in uses a part of it.
 #![allow(dead_code)]

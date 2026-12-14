@@ -1,6 +1,8 @@
 # Use the command line
 
-`zae-tunnel` is one program for both ends of a tunnel: the owner's machine, where you make tunnels and connect to them, and the device, where a tunnel is registered and its agent runs. This page takes the commands in the order you need them. [Reference: commands](reference/cli.md) has every command and option in the words of the program's help, and [Reference: configuration](reference/config.md) says where the program keeps things on a machine.
+Install `zae-tunnel` on both machines. Sign in and connect on your computer. Register the tunnel and run the agent on the device that hosts your service. You can also use one machine for both roles.
+
+See [Commands](reference/cli.md) for all options and [Configuration](reference/config.md) for file locations.
 
 ## Install
 
@@ -10,14 +12,15 @@ With Rust 1.99 or later, install the program from crates.io, where each release 
 cargo install zae-tunnel --locked
 ```
 
-`--locked` builds it with the versions of its dependencies that the release was tested with. Cargo takes a pre-release only when it is named, as `cargo install zae-tunnel --locked --version 0.2.0-rc.1`.
+`--locked` uses the dependency versions tested for this release. To install a specific release, add `--version X.Y.Z`. Cargo only installs a pre-release if you name it explicitly.
 
-Without Rust, take the program's binary from the GitHub release. A release puts one for each platform it is built for on its GitHub release at [github.com/zeroae/zae-tunnel/releases](https://github.com/zeroae/zae-tunnel/releases), which anyone can download from, in a browser or with GitHub's own `gh` signed in to any account. With `gh`:
+**Without Rust**, download the archive for your platform from [GitHub Releases](https://github.com/zeroae/zae-tunnel/releases). For GitHub sign-in or another external issuer, choose version 0.2.0 or later. This example downloads the latest stable release on Linux x86-64 using the GitHub CLI.
 
 ```sh
-gh release view --repo zeroae/zae-tunnel          # the newest release, and the files it has
-gh release download v0.1.1 --repo zeroae/zae-tunnel --pattern 'zae-tunnel-0.1.1-x86_64-unknown-linux-gnu.tar.gz'
-tar -xzf zae-tunnel-0.1.1-x86_64-unknown-linux-gnu.tar.gz
+version=$(gh release view --repo zeroae/zae-tunnel --json tagName --jq .tagName)
+archive="zae-tunnel-${version#v}-x86_64-unknown-linux-gnu.tar.gz"
+gh release download "$version" --repo zeroae/zae-tunnel --pattern "$archive"
+tar -xzf "$archive"
 ```
 
 Each platform has an archive of its own, named by the release's version and the platform's Rust target. It holds a folder of the same name, with the program and its licence:
@@ -45,30 +48,42 @@ The same program is installed at both ends. A device needs no AWS credentials an
 
 ## Sign in to brokers
 
-A broker is the part of a deployment that signs people in and grants sessions. It is named by its host, as `tunnel.example.com`, or by its URL, `https://tunnel.example.com`: the two name the same broker.
+Ask your operator for the broker hostname or URL. Both `tunnel.example.com` and `https://tunnel.example.com` identify the same broker. You don’t need to know which provider handles sign-in.
 
 ```sh
 zae-tunnel auth login tunnel.example.com
+zae-tunnel auth whoami
+zae-tunnel list tunnel.example.com
 ```
 
-`auth login` opens the broker's sign-in page in your browser, and prints the address it opens, so that a browser that does not open can be given it by hand. The sign-in is kept on this machine until you sign out.
+Complete sign-in in your browser. If the browser doesn’t open, copy the URL the CLI prints into a browser on the same machine. The CLI saves your sign-in locally and renews it until it expires or the issuer refuses renewal.
 
-You can be signed in to several brokers at once, as one at work and one at home. The first broker you sign in to on a machine is the **default broker**, and so is one you sign in to while there is no default. `auth switch` makes another the default, and `auth whoami` lists every broker of the machine, who is signed in to each, and which is the default. It renews each sign-in to say whether it still works, and asks nothing. The name it shows is the first of `preferred_username`, `username` and `email` that the access token holds, and the token's `sub` where it holds none, so what you see depends on what the broker's issuer puts in its tokens ([Choose who signs in](sign-in.md#the-name-auth-whoami-shows)).
+### Work with several brokers
+
+The first broker you sign in to becomes your default. Commands without a broker use that default. `auth whoami` tries to renew each saved sign-in and shows which broker is the default. It displays the first available claim in this order — `preferred_username`, `username`, `email`, then `sub`. [What name will I see?](sign-in.md#the-name-auth-whoami-shows)
 
 ```sh
-zae-tunnel auth login home.example.net    # a second broker; the first stays the default
+zae-tunnel auth login home.example.net    # the first broker stays the default
+zae-tunnel auth switch home.example.net   # make the second broker the default
 zae-tunnel auth whoami
-zae-tunnel auth switch home.example.net   # now the default
 ```
 
-`auth login` with no broker signs in again to the default broker. `auth logout` signs out of the default broker, `auth logout home.example.net` out of that one, and `auth logout --all` out of every one. It revokes the sign-in where the issuer has an endpoint for that, and, where the broker lists addresses for a sign-out to come back to, opens the issuer's sign-out page in your browser, so that the next sign-in there asks for your password again; sign-ins on other machines and in other browsers hold. At the construct's own pool it does both. At an issuer outside the deployment it leaves the browser's sign-in standing, and where that issuer cannot revoke, the refresh token too ([Choose who signs in](sign-in.md#what-signing-out-ends)). What it leaves as it is, it says once, and the sign-out is complete. Signing out of the default broker leaves no default: while you are signed in to another, `auth login` and `auth logout` with no broker fail and name the brokers left, until `auth switch` or your next sign-in sets one.
+### Sign out
 
-A program of your own, in a language that has no sign-in of zae-tunnel's, gets an access token from the command line: `auth token` prints one for the default broker, and `auth token home.example.net` for that one, with a newline and nothing else on its standard output. It renews the sign-in at each call, since nothing keeps an access token on the machine. A program holds the token in memory and calls again before it expires. With `--json` it prints one JSON document in place of the token and its newline: the token as `access_token`, and the whole seconds it has left as `expires_in`, which the issuer said when it gave the token, or else the token's own `exp` says, and `0` where neither did. Where there is no sign-in to give one, it prints nothing on its standard output, with `--json` as without, says `sign-in needed` on its standard error and fails.
+Use `auth logout` for the default broker, `auth logout home.example.net` for one broker or `auth logout --all` for all brokers on this machine. After signing out of the default, use `auth switch` to select another one or name a broker when you sign in again.
+
+The CLI requests refresh token revocation when the issuer supports it. With the default Cognito pool it also opens the browser’s sign-out page. With GitHub or another external issuer, the browser stays signed in. The CLI reports what it left active. See [What signing out ends](sign-in.md#what-signing-out-ends).
+
+### Get a token for a program
+
+Run `zae-tunnel auth token` for the default broker or supply a hostname. Each call renews the sign-in. Standard output contains only the token and a newline, or one JSON document with `--json`. Treat the output as a secret. Keep it in memory and out of logs.
 
 ```sh
 TOKEN=$(zae-tunnel auth token)
-zae-tunnel auth token --json   # access_token and expires_in, as one JSON document
+TOKEN_INFO=$(zae-tunnel auth token home.example.net --json)
 ```
+
+The JSON fields are `access_token` and `expires_in` (whole seconds remaining). The CLI uses the issuer’s lifetime, then the token’s `exp`. If neither is available, it reports zero. If you need to sign in again, the command exits unsuccessfully, leaves standard output empty and prints `sign-in needed` on standard error.
 
 ## A tunnel's full name
 
