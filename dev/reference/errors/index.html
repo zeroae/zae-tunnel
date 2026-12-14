@@ -313,6 +313,53 @@
   
   
   
+    
+    
+    
+    
+    
+    <li class="md-nav__item md-nav__item--nested">
+      
+        
+        
+        <input class="md-nav__toggle md-toggle " type="checkbox" id="__nav_3" >
+        
+          
+          <label class="md-nav__link" for="__nav_3" id="__nav_3_label" tabindex="0">
+            
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Use a tunnel
+  
+
+    
+  </span>
+  
+  
+
+            <span class="md-nav__icon md-icon"></span>
+          </label>
+        
+        <nav class="md-nav" data-md-level="1" aria-labelledby="__nav_3_label" aria-expanded="false">
+          <label class="md-nav__title" for="__nav_3">
+            <span class="md-nav__icon md-icon"></span>
+            
+  
+    Use a tunnel
+  
+
+          </label>
+          <ul class="md-nav__list" data-md-scrollfix>
+            
+              
+                
+  
+  
+  
+  
     <li class="md-nav__item">
       <a href="../../command-line/" class="md-nav__link">
         
@@ -321,7 +368,7 @@
   <span class="md-ellipsis">
     
   
-    Use the command line
+    Command line
   
 
     
@@ -333,9 +380,10 @@
     </li>
   
 
-    
-      
-      
+              
+            
+              
+                
   
   
   
@@ -348,7 +396,7 @@
   <span class="md-ellipsis">
     
   
-    Write a client
+    Client libraries
   
 
     
@@ -360,30 +408,11 @@
     </li>
   
 
-    
+              
+            
+          </ul>
+        </nav>
       
-      
-  
-  
-  
-  
-    <li class="md-nav__item">
-      <a href="../../operate/" class="md-nav__link">
-        
-  
-  
-  <span class="md-ellipsis">
-    
-  
-    Self-host and operate
-  
-
-    
-  </span>
-  
-  
-
-      </a>
     </li>
   
 
@@ -403,17 +432,17 @@
       
         
         
-        <input class="md-nav__toggle md-toggle " type="checkbox" id="__nav_6" >
+        <input class="md-nav__toggle md-toggle " type="checkbox" id="__nav_4" >
         
           
-          <label class="md-nav__link" for="__nav_6" id="__nav_6_label" tabindex="0">
+          <label class="md-nav__link" for="__nav_4" id="__nav_4_label" tabindex="0">
             
   
   
   <span class="md-ellipsis">
     
   
-    Choose who signs in
+    Run a deployment
   
 
     
@@ -424,16 +453,44 @@
             <span class="md-nav__icon md-icon"></span>
           </label>
         
-        <nav class="md-nav" data-md-level="1" aria-labelledby="__nav_6_label" aria-expanded="false">
-          <label class="md-nav__title" for="__nav_6">
+        <nav class="md-nav" data-md-level="1" aria-labelledby="__nav_4_label" aria-expanded="false">
+          <label class="md-nav__title" for="__nav_4">
             <span class="md-nav__icon md-icon"></span>
             
   
-    Choose who signs in
+    Run a deployment
   
 
           </label>
           <ul class="md-nav__list" data-md-scrollfix>
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../operate/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Deploy and operate
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
             
               
                 
@@ -477,7 +534,35 @@
   <span class="md-ellipsis">
     
   
-    Admit by GitHub team
+    Set up GitHub team access
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../sign-in/existing/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Use an existing issuer
   
 
     
@@ -542,10 +627,10 @@
       
         
         
-        <input class="md-nav__toggle md-toggle " type="checkbox" id="__nav_8" checked>
+        <input class="md-nav__toggle md-toggle " type="checkbox" id="__nav_6" checked>
         
           
-          <label class="md-nav__link" for="__nav_8" id="__nav_8_label" tabindex="0">
+          <label class="md-nav__link" for="__nav_6" id="__nav_6_label" tabindex="0">
             
   
   
@@ -563,8 +648,8 @@
             <span class="md-nav__icon md-icon"></span>
           </label>
         
-        <nav class="md-nav" data-md-level="1" aria-labelledby="__nav_8_label" aria-expanded="true">
-          <label class="md-nav__title" for="__nav_8">
+        <nav class="md-nav" data-md-level="1" aria-labelledby="__nav_6_label" aria-expanded="true">
+          <label class="md-nav__title" for="__nav_6">
             <span class="md-nav__icon md-icon"></span>
             
   
@@ -1128,7 +1213,7 @@
 
 
 <h1 id="reference-errors">Reference: errors<a class="headerlink" href="#reference-errors" title="Permanent link">&para;</a></h1>
-<p>Every error of a client has a name, and the name is the same in every client: the Rust client, the npm package in Node and in a page, the Python package, and the command line. An app tells errors apart by name, and a person looks up what the command line printed by the name it starts with. Beside its name, an error holds its reason, in words for a person, and none holds a token.</p>
+<p>Look up the first part of the CLI message here. Each client uses the same error names. In code, match on the name and show the reason to the user. The reason may change between releases.</p>
 <table>
 <thead>
 <tr>
@@ -1160,27 +1245,28 @@
 </tr>
 </tbody>
 </table>
-<p>Each prints as its name, a colon and its reason, and a command that fails prints it that way and exits with 1. A later client may have an error that an older one does not know; Python gives such an error as <code>zae_tunnel.errors.Error</code> with the name it has.</p>
+<p>The CLI prints the error name followed by a colon and the reason, then exits with status 1. Python reports an unknown error as <code>zae_tunnel.errors.Error</code> with the original name.</p>
 <h2 id="sign-in-needed"><code>sign-in needed</code><a class="headerlink" href="#sign-in-needed" title="Permanent link">&para;</a></h2>
-<p>Nobody is signed in to the broker, or the sign-in no longer holds: the refresh token was revoked or ran out, the issuer refused a renewal, as where it no longer admits the person, which the reason gives in the issuer's own words, or the broker does not take the access token. A person runs <code>zae-tunnel auth login</code> with the broker, and an app signs its person in again. Where the broker does not take the access token that a new sign-in gives either, the reason has a line for the broker's operator, and the client asks for no other. On a machine, the agent closes a saved listener whose broker has no working sign-in, says "sign-in needed" for it in <code>zae-tunnel agent status</code>, and opens it again at its first look after a sign-in.</p>
+<p>Run <code>zae-tunnel auth login</code> with the broker hostname. Your sign-in may be missing or expired, or the issuer no longer admits you. If a new sign-in also fails, give the operator the reason shown by the client. For GitHub, the operator can <a href="../../sign-in/github/#a-person-who-is-refused">check the admission logs</a>.</p>
+<p>The agent closes saved listeners that need this sign-in. Check <code>zae-tunnel agent status</code>. After you sign in again the agent reopens them on its next check.</p>
 <h2 id="broker-unreachable"><code>broker unreachable</code><a class="headerlink" href="#broker-unreachable" title="Permanent link">&para;</a></h2>
-<p>The broker, or the authorization server it names, cannot be reached, or answered something else than it should, such as a page that is not an answer of its, or a grant that cannot be used. It is neither of the two limits below. A renewal that the issuer could not answer keeps the sign-in, and the reason names the issuer. A person checks the network and the broker's address, as <code>zae-tunnel list</code> shows it; an app reports it and may ask again later. Where the broker takes no client below a version above this one's, a sign-in stops before a browser opens, and the reason names the version needed.</p>
+<p>Check the hostname and network first. This error also covers an unavailable issuer, an unexpected response or an incompatible client. If the message gives a minimum version, update the client. A 0.1.x client can show this error at a <a href="../../sign-in/#one-issuer-for-each-deployment">broker using an external issuer</a>.</p>
+<p>A temporary renewal failure preserves your saved sign-in. Try again later. If it persists after a configuration change, ask the operator to check the issuer and client registration. Reload a browser app to refresh its discovery information.</p>
 <h2 id="sign-out-incomplete"><code>sign-out incomplete</code><a class="headerlink" href="#sign-out-incomplete" title="Permanent link">&para;</a></h2>
-<p>A sign-out removed what it could, and not all of it: the refresh token may still hold because the broker could not be asked to revoke it, the browser's sign-in may still hold, or the file could not be removed. The reason says which. The sign-in on this machine is gone all the same. A person signs out again once the network is back, or sees to what the reason names.</p>
+<p>Read the reason to see which step failed. The client may have cleared local credentials even if the issuer couldn’t revoke the refresh token or the browser didn’t return. If the client couldn’t delete its local file, check file permissions. On a shared machine, sign out at the provider too. See <a href="../../sign-in/#what-signing-out-ends">What signing out ends</a>.</p>
 <h2 id="name-taken"><code>name taken</code><a class="headerlink" href="#name-taken" title="Permanent link">&para;</a></h2>
-<p>The person already has a tunnel of that name at the broker. A person or an app picks another name, or uses the tunnel that has it.</p>
+<p>You already own a tunnel with this name at this broker. Choose another name or use the existing tunnel.</p>
 <h2 id="invalid-name"><code>invalid name</code><a class="headerlink" href="#invalid-name" title="Permanent link">&para;</a></h2>
-<p>The name is not one a tunnel can have. The reason says why, and a person or an app picks a name that does not break that rule.</p>
+<p>The reason identifies the naming rule that failed. Choose a different tunnel name.</p>
 <h2 id="cap-reached"><code>cap reached</code><a class="headerlink" href="#cap-reached" title="Permanent link">&para;</a></h2>
-<p>The broker refused to start a session because the person, or the deployment, has had as much as the deployment's owner allows: as many live sessions as a person may have at once, or as many starts as a person or the whole deployment may make in a day. The reason says which. No session started, so none is paid for.</p>
-<p>The error holds <code>retryAfter</code>, how long to wait before asking again, as the broker said it: <code>retryAfter</code> in seconds in Node and in a page, <code>retry_after</code> in seconds in Python, and <code>retry_after</code> as a <code>Duration</code> in Rust. Until then, asking gets the same answer, unless the cap is on live sessions and one of the person's sessions ended meanwhile. An app waits that long, or tells its person, who can end a session elsewhere when the cap is on live sessions. It is a limit that the deployment's owner set and can raise.</p>
+<p>You reached the limit for live sessions, daily starts per user or daily starts across the deployment. The reason identifies the limit. No session started, so there’s no session charge.</p>
+<p>Wait for the retry interval or close an existing session if you hit the live session limit. Node and browser clients report <code>retryAfter</code> in seconds. Python reports <code>retry_after</code> in seconds and Rust uses a <code>Duration</code>. The operator can raise these limits.</p>
 <h2 id="busy"><code>busy</code><a class="headerlink" href="#busy" title="Permanent link">&para;</a></h2>
-<p>AWS starts no more sessions in the account for now: its published quota allows only a few to start each second in an account and region, whoever asks. It is not the deployment's cap, and it passes in seconds. No session started, so none is paid for. An app asks again: the client waits before its next start to the tunnel, a second at first and longer each time up to a minute, so asking again at once does not loop.</p>
-<p><code>cap reached</code> is a limit of the deployment, with a time to wait; <code>busy</code> is AWS's, and the client paces itself. <code>broker unreachable</code> is neither: the broker could not be asked, or answered something else.</p>
+<p>AWS is temporarily limiting session starts in this account and region. Retry later. The client waits one second before the next attempt and increases the delay up to one minute. No session started, so there’s no session charge.</p>
 <h2 id="tunnel-offline"><code>tunnel offline</code><a class="headerlink" href="#tunnel-offline" title="Permanent link">&para;</a></h2>
-<p>The tunnel's agent is not running, or does not answer. A person at the device checks <code>zae-tunnel agent status</code> there, and starts the agent with <code>zae-tunnel agent run</code> or <code>zae-tunnel agent install</code>. An app asks again later, or tells its person that the device is away.</p>
+<p>On the device, run <code>zae-tunnel agent status</code>. If the agent isn’t running, start it with <code>zae-tunnel agent run</code> or install it with <code>zae-tunnel agent install</code>. If it’s running, check its network connection.</p>
 <h2 id="no-such-service"><code>no such service</code><a class="headerlink" href="#no-such-service" title="Permanent link">&para;</a></h2>
-<p>As far as the broker knows, the person has no such service of the tunnel, or no such tunnel. A person checks the names with <code>zae-tunnel list</code> and <code>zae-tunnel show</code>: the service may have been removed at the device, or the tunnel may be another person's or at another broker.</p>
+<p>Check the broker, tunnel and service with <code>zae-tunnel list</code> and <code>zae-tunnel show</code>. The service may have been removed, or the tunnel may belong to a different account.</p>
 <h2 id="refused"><code>refused</code><a class="headerlink" href="#refused" title="Permanent link">&para;</a></h2>
 <p>The tunnel's agent refused the client, or a stream of its, and the error holds the agent's reason (<code>refusal</code> in Node and in a page):</p>
 <ul>

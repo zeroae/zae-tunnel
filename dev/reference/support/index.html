@@ -313,6 +313,53 @@
   
   
   
+    
+    
+    
+    
+    
+    <li class="md-nav__item md-nav__item--nested">
+      
+        
+        
+        <input class="md-nav__toggle md-toggle " type="checkbox" id="__nav_3" >
+        
+          
+          <label class="md-nav__link" for="__nav_3" id="__nav_3_label" tabindex="0">
+            
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Use a tunnel
+  
+
+    
+  </span>
+  
+  
+
+            <span class="md-nav__icon md-icon"></span>
+          </label>
+        
+        <nav class="md-nav" data-md-level="1" aria-labelledby="__nav_3_label" aria-expanded="false">
+          <label class="md-nav__title" for="__nav_3">
+            <span class="md-nav__icon md-icon"></span>
+            
+  
+    Use a tunnel
+  
+
+          </label>
+          <ul class="md-nav__list" data-md-scrollfix>
+            
+              
+                
+  
+  
+  
+  
     <li class="md-nav__item">
       <a href="../../command-line/" class="md-nav__link">
         
@@ -321,7 +368,7 @@
   <span class="md-ellipsis">
     
   
-    Use the command line
+    Command line
   
 
     
@@ -333,9 +380,10 @@
     </li>
   
 
-    
-      
-      
+              
+            
+              
+                
   
   
   
@@ -348,7 +396,7 @@
   <span class="md-ellipsis">
     
   
-    Write a client
+    Client libraries
   
 
     
@@ -360,30 +408,11 @@
     </li>
   
 
-    
+              
+            
+          </ul>
+        </nav>
       
-      
-  
-  
-  
-  
-    <li class="md-nav__item">
-      <a href="../../operate/" class="md-nav__link">
-        
-  
-  
-  <span class="md-ellipsis">
-    
-  
-    Self-host and operate
-  
-
-    
-  </span>
-  
-  
-
-      </a>
     </li>
   
 
@@ -403,17 +432,17 @@
       
         
         
-        <input class="md-nav__toggle md-toggle " type="checkbox" id="__nav_6" >
+        <input class="md-nav__toggle md-toggle " type="checkbox" id="__nav_4" >
         
           
-          <label class="md-nav__link" for="__nav_6" id="__nav_6_label" tabindex="0">
+          <label class="md-nav__link" for="__nav_4" id="__nav_4_label" tabindex="0">
             
   
   
   <span class="md-ellipsis">
     
   
-    Choose who signs in
+    Run a deployment
   
 
     
@@ -424,16 +453,44 @@
             <span class="md-nav__icon md-icon"></span>
           </label>
         
-        <nav class="md-nav" data-md-level="1" aria-labelledby="__nav_6_label" aria-expanded="false">
-          <label class="md-nav__title" for="__nav_6">
+        <nav class="md-nav" data-md-level="1" aria-labelledby="__nav_4_label" aria-expanded="false">
+          <label class="md-nav__title" for="__nav_4">
             <span class="md-nav__icon md-icon"></span>
             
   
-    Choose who signs in
+    Run a deployment
   
 
           </label>
           <ul class="md-nav__list" data-md-scrollfix>
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../operate/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Deploy and operate
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
             
               
                 
@@ -477,7 +534,35 @@
   <span class="md-ellipsis">
     
   
-    Admit by GitHub team
+    Set up GitHub team access
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../sign-in/existing/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Use an existing issuer
   
 
     
@@ -542,10 +627,10 @@
       
         
         
-        <input class="md-nav__toggle md-toggle " type="checkbox" id="__nav_8" checked>
+        <input class="md-nav__toggle md-toggle " type="checkbox" id="__nav_6" checked>
         
           
-          <label class="md-nav__link" for="__nav_8" id="__nav_8_label" tabindex="0">
+          <label class="md-nav__link" for="__nav_6" id="__nav_6_label" tabindex="0">
             
   
   
@@ -563,8 +648,8 @@
             <span class="md-nav__icon md-icon"></span>
           </label>
         
-        <nav class="md-nav" data-md-level="1" aria-labelledby="__nav_8_label" aria-expanded="true">
-          <label class="md-nav__title" for="__nav_8">
+        <nav class="md-nav" data-md-level="1" aria-labelledby="__nav_6_label" aria-expanded="true">
+          <label class="md-nav__title" for="__nav_6">
             <span class="md-nav__icon md-icon"></span>
             
   
@@ -886,42 +971,48 @@
 
 
 <h1 id="reference-tested-platforms">Reference: tested platforms<a class="headerlink" href="#reference-tested-platforms" title="Permanent link">&para;</a></h1>
-<p>The platforms that a release of zae-tunnel is built for, what has tested each one, and what is not there yet. <a href="../../command-line/#install">Use the command line</a> says where a release is published and how to install it.</p>
+<p>The CLI and Python wheels ship for four platforms. The npm client uses WebAssembly in Node and browsers. The CDK package includes arm64 Lambda builds for the broker and issuer.</p>
+<p><a href="../../command-line/#install">Install the CLI</a> or check <a href="../../sign-in/#one-issuer-for-each-deployment">which client version your issuer requires</a>.</p>
 <h2 id="platforms">Platforms<a class="headerlink" href="#platforms" title="Permanent link">&para;</a></h2>
-<p>A release builds the program, <code>zae-tunnel</code>, and the Python package's wheel for four platforms (<a href="https://github.com/zeroae/zae-tunnel/issues/91">#91</a>). The npm package is the same on every platform: it runs the client as WebAssembly, in Node or in a page. The construct ships the broker's Lambda built for AWS Lambda's arm64.</p>
-<p>A release runs, at its tag and before it publishes anything, the checks that a pull request runs, and then the examples against our test deployment as the release deployed it (<code>.github/workflows/release.yml</code>): their full list on Linux on x86-64, and their short subset on Windows and macOS, which runs the Rust, Python, Node and browser examples with the parts built from the tag on that runner. A release that fails any of them publishes nothing, so each release on the registries passed them. The first release, <code>0.1.0</code>, did on 2026-12-09 (<a href="https://github.com/zeroae/zae-tunnel/actions/runs/48299734353">run 48299734353</a>). The table says what has run, and when, from the tree and at each release. The checks are those of <code>.github/workflows/checks.yml</code> that every pull request and every push to <code>main</code> runs, with no AWS. The runs against AWS are of the examples (<code>.github/workflows/examples.yml</code>) and of the pairings with AWS's own agent and client (<code>.github/workflows/pairings.yml</code>), against our test deployment.</p>
+<p>Before publishing, <code>.github/workflows/release.yml</code> runs the examples against the test deployment. It runs their full list on Linux x86-64. It runs their short subset on Windows and macOS. The subset exercises Rust, Python, Node and a browser. See the <a href="https://github.com/zeroae/zae-tunnel/actions/runs/48299734353">first release run</a> for an example.</p>
 <table>
 <thead>
 <tr>
 <th>Platform</th>
-<th>What tested it</th>
+<th>Rust target</th>
+<th>What CI checks</th>
 </tr>
 </thead>
 <tbody>
 <tr>
-<td>Linux on arm64 (<code>aarch64-unknown-linux-gnu</code>)</td>
-<td>From 2026-12-03 to 2026-12-08, on every pull request, on zeroae/ci-runner's arm64 runners: the workspace's tests, with the broker's against AWS's emulator; the Python package's tests; the npm packages' tests, in Node and in headless Chromium; and <code>agent install</code>, in a container whose first process is systemd, for a person who is not root. Against AWS in that time: the examples' short subset after each deploy of the test deployment to <code>main</code>, and their full list every week, the browser example in Playwright's Chromium, the last on 2026-12-07. Since 2026-12-08, on GitHub's arm64 Ubuntu runner (<code>ubuntu-24.04-arm</code>): the release build's dry run on every pull request, which builds the program, the wheel and the broker's Lambda and tests none of them. No check runs the tests on it since. The rate on <a href="../../operate/#the-rate-a-session-carries">Self-host and operate</a> was measured on the owner's machine, Linux on arm64, on 2026-12-05.</td>
+<td>Linux x86-64</td>
+<td><code>x86_64-unknown-linux-gnu</code></td>
+<td>Rust, Python, npm, headless Chromium, AWS emulator, systemd installation and release builds</td>
 </tr>
 <tr>
-<td>Linux on x86-64 (<code>x86_64-unknown-linux-gnu</code>)</td>
-<td>Since 2026-12-08, the day the repository became public, on GitHub's Ubuntu runners on x86-64 (<code>ubuntu-latest</code>), on every pull request and every push to <code>main</code>: the workspace's tests, with the broker's against AWS's emulator; the Python package's tests; the npm packages' tests, in Node and in headless Chromium; <code>agent install</code>, in a container whose first process is systemd, for a person who is not root; and the release build's dry run. Against AWS since then: the examples' short subset after each deploy of the test deployment to <code>main</code>; the examples' weekly full list and the pairings' weekly run run there from their next runs. Before, on the same runners: the checks' first three runs, on 2026-12-03, before they moved to zeroae/ci-runner's; <code>agent install</code> on every pull request from 2026-12-03 to 2026-12-06; and the pairings, started by hand on 2026-12-04 and 2026-12-06. GitHub started none of the repository's jobs on its own runners from 2026-12-06 to 2026-12-08 (<a href="https://github.com/zeroae/zae-tunnel/issues/180">#180</a>), so the pairings' weekly run of 2026-12-07 did not start. At the release of <code>0.1.0</code> on 2026-12-09, there: the checks at its tag, and the examples' full list against the test deployment (<a href="https://github.com/zeroae/zae-tunnel/actions/runs/48299734353">run 48299734353</a>).</td>
+<td>Linux arm64</td>
+<td><code>aarch64-unknown-linux-gnu</code></td>
+<td>Release builds. Regular tests moved to x86-64 on 8 December 2026.</td>
 </tr>
 <tr>
-<td>macOS on arm64 (<code>aarch64-apple-darwin</code>)</td>
-<td>On every pull request from 2026-12-03 to 2026-12-06, and again since <a href="https://github.com/zeroae/zae-tunnel/issues/256">#256</a>, on GitHub's macOS runners on arm64 (macOS 26 at the last run before 2026-12-06): the workspace's tests but the broker's, which need AWS's emulator and run on Linux alone, and <code>agent install</code>, as a LaunchAgent. Since <a href="https://github.com/zeroae/zae-tunnel/issues/256">#256</a>, the release build's dry run too. Nothing ran on it from 2026-12-06 until <a href="https://github.com/zeroae/zae-tunnel/issues/256">#256</a>: GitHub started none of the repository's jobs on its own runners until the repository became public on 2026-12-08 (<a href="https://github.com/zeroae/zae-tunnel/issues/180">#180</a>), and the checks left macOS out until then. At the release of <code>0.1.0</code> on 2026-12-09, on GitHub's macOS runner on arm64: the checks at its tag, and the examples' short subset against the test deployment, the browser example in Playwright's Chromium (<a href="https://github.com/zeroae/zae-tunnel/actions/runs/48299734353">run 48299734353</a>); the examples have run on it at no other time.</td>
+<td>macOS arm64</td>
+<td><code>aarch64-apple-darwin</code></td>
+<td>Rust tests that don’t require the AWS emulator, LaunchAgent installation and release builds</td>
 </tr>
 <tr>
-<td>Windows on x86-64 (<code>x86_64-pc-windows-msvc</code>)</td>
-<td>On every pull request from 2026-12-03 to 2026-12-06, and again since <a href="https://github.com/zeroae/zae-tunnel/issues/256">#256</a>, on GitHub's Windows runners on x86-64 (Windows Server 2025 at the last run before 2026-12-06): the workspace's tests but the broker's, which need AWS's emulator and run on Linux alone, and <code>agent install</code>, as a value of the Run key. Since <a href="https://github.com/zeroae/zae-tunnel/issues/256">#256</a>, the native crate's tests of its files, among them its tests of Windows, and the release build's dry run too. Nothing ran on it from 2026-12-06 until <a href="https://github.com/zeroae/zae-tunnel/issues/256">#256</a>: GitHub started none of the repository's jobs on its own runners until the repository became public on 2026-12-08 (<a href="https://github.com/zeroae/zae-tunnel/issues/180">#180</a>), and the checks left Windows out until then. At the release of <code>0.1.0</code> on 2026-12-09, on GitHub's Windows runner on x86-64: the checks at its tag, and the examples' short subset against the test deployment, the browser example in Playwright's Chromium (<a href="https://github.com/zeroae/zae-tunnel/actions/runs/48299734353">run 48299734353</a>); the examples have run on it at no other time.</td>
+<td>Windows x86-64</td>
+<td><code>x86_64-pc-windows-msvc</code></td>
+<td>Rust tests that don’t require the AWS emulator, Windows file permissions, Run key installation and release builds</td>
 </tr>
 </tbody>
 </table>
-<p>The Python package has a wheel for each of the four platforms, for Python 3.10 and later, and each Linux wheel carries a <code>manylinux</code> tag, which names the oldest glibc it runs on. Elsewhere, <code>pip</code> builds the package from its source distribution, given a Rust toolchain of version 1.99 or later. Since <a href="https://github.com/zeroae/zae-tunnel/issues/263">#263</a>, the release build's dry run builds the source distribution on every pull request on GitHub's Ubuntu runner on x86-64 (<code>ubuntu-latest</code>), builds a wheel from it alone there, in a folder outside the checkout, with Rust 1.99.0 and the crates its lock file names, and runs the Python package's tests against that wheel. No other platform has built the package from its source distribution.</p>
-<p>The Python package's tests have run on Linux alone, on arm64 until 2026-12-08 and on x86-64 since. On macOS and Windows a release runs the Python example against AWS, with the package built from its tag on that runner, so the wheels it publishes for them are <strong>untested</strong> themselves. The npm packages' tests have run on Linux alone, and a release runs the Node and browser examples on macOS and Windows too. The examples' full list, which proves the protocol's limits, has run on Linux alone. <code>examples.yml</code> can run their short subset on Windows or macOS when it is started by hand too.</p>
+<p><strong>Python 3.10 and later.</strong> Each Linux wheel’s <code>manylinux</code> tag indicates its minimum glibc version. If no wheel matches, <code>pip</code> builds from source and needs Rust 1.99 or later. CI builds and tests a wheel from the source distribution on Linux x86-64. The release examples on macOS and Windows use a local build, so they don’t test the published wheels themselves.</p>
+<p><strong>Browser and Node.</strong> The npm test suite runs on Linux. The release examples also exercise Node and Chromium on macOS and Windows. The full set of protocol tests runs only on Linux.</p>
+<p>See <a href="https://github.com/zeroae/zae-tunnel/blob/main/.github/workflows/checks.yml">the checks workflow</a> for the current matrix and <a href="../../develop/">Develop and release</a> to run the tests yourself.</p>
 <h2 id="what-is-not-there-yet">What is not there yet<a class="headerlink" href="#what-is-not-there-yet" title="Permanent link">&para;</a></h2>
 <ul>
-<li><strong>Signing in on a machine without a browser.</strong> <code>auth login</code> signs a person in in a browser on the same machine, which comes back to the program on the machine's loopback, so a machine with no browser cannot sign in, and cannot connect as a client. A device needs no sign-in: a tunnel is registered there with a registration code made on a machine that has a browser (<a href="../../command-line/#make-a-tunnel">Make a tunnel</a>). Such a machine signs in by the device authorization grant, which is the issuer's to offer: the construct's own pool offers none, neither does the issuer we ship, and the command line does not ask for it yet at any issuer. The build is tracked in <a href="https://github.com/zeroae/zae-tunnel/issues/343">#343</a> (<a href="../../sign-in/#a-machine-with-no-browser">Choose who signs in</a>).</li>
-<li><strong>Ending a removed person's sessions at once</strong> (<a href="https://github.com/zeroae/zae-tunnel/issues/55">#55</a>). A person you remove at your sign-in provider gets no new token, and moves nothing over what is open for longer than an access token's life and a grant's, which at the construct's own pool is an hour and, by default, an hour more (<a href="../../sign-in/#how-long-a-removed-person-keeps-access">Choose who signs in</a>). Removing a tunnel ends its sessions at once.</li>
+<li><strong>Headless client sign-in.</strong> The CLI doesn’t implement the device authorization grant (<a href="https://github.com/zeroae/zae-tunnel/issues/343">#343</a>). Neither the default Cognito setup nor the bundled GitHub issuer offers this grant. Use a browser on the machine running <code>auth login</code>. A <a href="../../sign-in/#a-machine-with-no-browser">device hosting a service</a> can still register with a one-time code.</li>
+<li><strong>Immediate removal from open sessions</strong> (<a href="https://github.com/zeroae/zae-tunnel/issues/55">#55</a>). Existing tokens and grants can remain valid. See <a href="../../sign-in/#how-long-a-removed-person-keeps-access">how long access can continue</a>.</li>
 </ul>
 
 

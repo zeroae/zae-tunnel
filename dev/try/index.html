@@ -470,6 +470,53 @@
   
   
   
+    
+    
+    
+    
+    
+    <li class="md-nav__item md-nav__item--nested">
+      
+        
+        
+        <input class="md-nav__toggle md-toggle " type="checkbox" id="__nav_3" >
+        
+          
+          <label class="md-nav__link" for="__nav_3" id="__nav_3_label" tabindex="0">
+            
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Use a tunnel
+  
+
+    
+  </span>
+  
+  
+
+            <span class="md-nav__icon md-icon"></span>
+          </label>
+        
+        <nav class="md-nav" data-md-level="1" aria-labelledby="__nav_3_label" aria-expanded="false">
+          <label class="md-nav__title" for="__nav_3">
+            <span class="md-nav__icon md-icon"></span>
+            
+  
+    Use a tunnel
+  
+
+          </label>
+          <ul class="md-nav__list" data-md-scrollfix>
+            
+              
+                
+  
+  
+  
+  
     <li class="md-nav__item">
       <a href="../command-line/" class="md-nav__link">
         
@@ -478,7 +525,7 @@
   <span class="md-ellipsis">
     
   
-    Use the command line
+    Command line
   
 
     
@@ -490,9 +537,10 @@
     </li>
   
 
-    
-      
-      
+              
+            
+              
+                
   
   
   
@@ -505,7 +553,7 @@
   <span class="md-ellipsis">
     
   
-    Write a client
+    Client libraries
   
 
     
@@ -517,30 +565,11 @@
     </li>
   
 
-    
+              
+            
+          </ul>
+        </nav>
       
-      
-  
-  
-  
-  
-    <li class="md-nav__item">
-      <a href="../operate/" class="md-nav__link">
-        
-  
-  
-  <span class="md-ellipsis">
-    
-  
-    Self-host and operate
-  
-
-    
-  </span>
-  
-  
-
-      </a>
     </li>
   
 
@@ -560,17 +589,17 @@
       
         
         
-        <input class="md-nav__toggle md-toggle " type="checkbox" id="__nav_6" >
+        <input class="md-nav__toggle md-toggle " type="checkbox" id="__nav_4" >
         
           
-          <label class="md-nav__link" for="__nav_6" id="__nav_6_label" tabindex="0">
+          <label class="md-nav__link" for="__nav_4" id="__nav_4_label" tabindex="0">
             
   
   
   <span class="md-ellipsis">
     
   
-    Choose who signs in
+    Run a deployment
   
 
     
@@ -581,16 +610,44 @@
             <span class="md-nav__icon md-icon"></span>
           </label>
         
-        <nav class="md-nav" data-md-level="1" aria-labelledby="__nav_6_label" aria-expanded="false">
-          <label class="md-nav__title" for="__nav_6">
+        <nav class="md-nav" data-md-level="1" aria-labelledby="__nav_4_label" aria-expanded="false">
+          <label class="md-nav__title" for="__nav_4">
             <span class="md-nav__icon md-icon"></span>
             
   
-    Choose who signs in
+    Run a deployment
   
 
           </label>
           <ul class="md-nav__list" data-md-scrollfix>
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../operate/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Deploy and operate
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
             
               
                 
@@ -634,7 +691,35 @@
   <span class="md-ellipsis">
     
   
-    Admit by GitHub team
+    Set up GitHub team access
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../sign-in/existing/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Use an existing issuer
   
 
     
@@ -697,10 +782,10 @@
       
         
         
-        <input class="md-nav__toggle md-toggle " type="checkbox" id="__nav_8" >
+        <input class="md-nav__toggle md-toggle " type="checkbox" id="__nav_6" >
         
           
-          <label class="md-nav__link" for="__nav_8" id="__nav_8_label" tabindex="0">
+          <label class="md-nav__link" for="__nav_6" id="__nav_6_label" tabindex="0">
             
   
   
@@ -718,8 +803,8 @@
             <span class="md-nav__icon md-icon"></span>
           </label>
         
-        <nav class="md-nav" data-md-level="1" aria-labelledby="__nav_8_label" aria-expanded="false">
-          <label class="md-nav__title" for="__nav_8">
+        <nav class="md-nav" data-md-level="1" aria-labelledby="__nav_6_label" aria-expanded="false">
+          <label class="md-nav__title" for="__nav_6">
             <span class="md-nav__icon md-icon"></span>
             
   
@@ -1060,9 +1145,26 @@
 
 
 <h1 id="your-first-tunnel">Your first tunnel<a class="headerlink" href="#your-first-tunnel" title="Permanent link">&para;</a></h1>
-<p>This page takes you from nothing to a working tunnel in your own AWS account, and then removes everything it made. You deploy a broker, sign in to it, make a tunnel named <code>desk</code> and register it on a device, give it a service that leads to a small web server on the device, and fetch a file from that server through the tunnel from the command line.</p>
-<p>One machine can be both ends: your own machine, where you sign in and connect, and the device, where the tunnel is registered and its agent runs. Where a step says <strong>on the device</strong>, run it on the machine the tunnel is to be registered on, which may be the one you are at. Keep a few terminals open on it: the agent, the web server and <code>connect</code> each run until you stop them.</p>
-<p>The deployment costs about $1 a month while it stands, for its signing key, and each session that starts costs $0.05; this walk starts one or two (<a href="../operate/#what-it-costs">What it costs</a>).</p>
+<p>You’ll serve a file on a device and fetch it from your computer through a tunnel named <code>desk</code>. At the end you’ll delete the temporary deployment. You can run both ends on one machine.</p>
+<table>
+<thead>
+<tr>
+<th>Where</th>
+<th>What you’ll do</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Your computer</td>
+<td>Deploy a broker, sign in and create a registration code. Later, connect to the device at <code>127.0.0.1:8081</code>.</td>
+</tr>
+<tr>
+<td>Device</td>
+<td>Register <code>desk</code>, run the agent and serve <code>hello.txt</code> on <code>127.0.0.1:8080</code>.</td>
+</tr>
+</tbody>
+</table>
+<p>Keep separate terminals open for the agent, the web server and <code>connect</code>. The signing key costs about $1 per month while the deployment exists. This tutorial starts one or two sessions at $0.05 each. See <a href="../operate/#what-it-costs">What it costs</a>.</p>
 <h2 id="what-you-need">What you need<a class="headerlink" href="#what-you-need" title="Permanent link">&para;</a></h2>
 <ul>
 <li>An AWS account and a region in it where you may deploy with CDK, and AWS's command line, <code>aws</code>, signed in to that account.</li>
@@ -1073,14 +1175,14 @@
 </ul>
 <h2 id="how-a-registration-works">How a registration works<a class="headerlink" href="#how-a-registration-works" title="Permanent link">&para;</a></h2>
 <p><img alt="A person at the command line, signed in, asks the broker for a tunnel by its name. The broker checks that the person has no tunnel of that name, makes a one-use activation in AWS Systems Manager, and gives the person a registration code. The person carries the code to the device, where zae-tunnel create, with no sign-in, registers the device with Systems Manager as a managed node and keeps the tunnel's keys. The device's agent then reports the tunnel and its public key to the broker, and opens its channel with AWS's session service: the tunnel is online." src="../assets/diagrams/registration.svg#gh-light-mode-only" /><img alt="A person at the command line, signed in, asks the broker for a tunnel by its name. The broker checks that the person has no tunnel of that name, makes a one-use activation in AWS Systems Manager, and gives the person a registration code. The person carries the code to the device, where zae-tunnel create, with no sign-in, registers the device with Systems Manager as a managed node and keeps the tunnel's keys. The device's agent then reports the tunnel and its public key to the broker, and opens its channel with AWS's session service: the tunnel is online." src="../assets/diagrams/registration-dark.svg#gh-dark-mode-only" /></p>
-<p>The owner makes a tunnel at the broker, signed in, and gets a <strong>registration code</strong> for it: a one-use code that registers that tunnel on a device and signs nobody in. The code is what lets the device in, so the device needs no AWS credentials and no sign-in of its own, and the owner never gives it either. It is a secret while it holds, 10 minutes by default: carry it to the device as you would a password. Once the device is registered, its agent runs the tunnel, and a client reaches the tunnel's services through AWS's session service.</p>
+<p><strong>Treat the registration code like a password.</strong> It lets one device register this tunnel, expires after 10 minutes by default and works only once. You don’t need to copy AWS credentials or sign in on the device. Once registered, the agent connects out to AWS Session Manager.</p>
 <h2 id="before-you-start-the-program">Before you start: the program<a class="headerlink" href="#before-you-start-the-program" title="Permanent link">&para;</a></h2>
-<p>Install the program as <a href="../command-line/#install">Use the command line</a> says, on your own machine and on the device: from crates.io with <code>cargo</code>, or the binary of the GitHub release for the machine's platform. Then check it on each:</p>
+<p><a href="../command-line/#install">Install the CLI</a> on your computer and the device. Check the installed version on each machine.</p>
 <div class="highlight"><pre><span></span><code>zae-tunnel<span class="w"> </span>--version
 </code></pre></div>
-<p><strong>If it fails:</strong> where <code>cargo install</code> says that your Rust is too old, run <code>rustup update</code>; a build that stops on a missing compiler needs your system's C compiler. A shell that does not find <code>zae-tunnel</code> afterwards needs <code>~/.cargo/bin</code> on its <code>PATH</code>, or the folder you put the binary in.</p>
+<p>If Cargo says your Rust version is too old, run <code>rustup update</code>. If the build needs a C compiler, install one for your operating system. If your shell can’t find <code>zae-tunnel</code>, add the directory containing the binary to your <code>PATH</code>.</p>
 <h2 id="1-deploy-a-broker">1. Deploy a broker<a class="headerlink" href="#1-deploy-a-broker" title="Permanent link">&para;</a></h2>
-<p>A deployment is made by the CDK construct <code>Broker</code>, in a CDK app of your own. Make the app in a folder of its own, <code>~/zae-tunnel-try</code> here, with the two libraries the construct is built on and CDK's command line:</p>
+<p>On your computer, create a directory for a small CDK app. The app uses the <code>Broker</code> construct to deploy the AWS resources you need.</p>
 <div class="highlight"><pre><span></span><code>mkdir<span class="w"> </span>~/zae-tunnel-try
 <span class="nb">cd</span><span class="w"> </span>~/zae-tunnel-try
 npm<span class="w"> </span>init<span class="w"> </span>-y
@@ -1091,7 +1193,7 @@ npm<span class="w"> </span>install<span class="w"> </span>aws-cdk-lib<span class
 <p>Then install the construct in it. A release publishes the construct to the public npm registry, which asks for no token and no <code>.npmrc</code>:</p>
 <div class="highlight"><pre><span></span><code>npm<span class="w"> </span>install<span class="w"> </span>@zeroae/zae-tunnel-cdk
 </code></pre></div>
-<p>A pre-release is under the tag <code>next</code>, which a plain install never takes:</p>
+<p><strong>Optional.</strong> Only run the next command if you want to test a pre-release instead of the stable version.</p>
 <div class="highlight"><pre><span></span><code>npm<span class="w"> </span>install<span class="w"> </span>@zeroae/zae-tunnel-cdk@next
 </code></pre></div>
 <p>The construct holds the broker's Lambda, built, so the app builds nothing of zae-tunnel.</p>
@@ -1110,14 +1212,14 @@ npm<span class="w"> </span>install<span class="w"> </span>aws-cdk-lib<span class
 <p>Deploy it. An account and region need CDK's own stack, <code>CDKToolkit</code>, before their first CDK deploy. Ask whether it is there, with your region in place of <code>us-east-1</code>:</p>
 <div class="highlight"><pre><span></span><code>aws<span class="w"> </span>cloudformation<span class="w"> </span>describe-stacks<span class="w"> </span>--region<span class="w"> </span>us-east-1<span class="w"> </span>--stack-name<span class="w"> </span>CDKToolkit<span class="w"> </span>--query<span class="w"> </span><span class="s2">"Stacks[0].StackStatus"</span><span class="w"> </span>--output<span class="w"> </span>text
 </code></pre></div>
-<p>Where it says that the stack does not exist, make it with <code>npx cdk bootstrap</code>. Where the stack is there, leave it: <code>cdk bootstrap</code> would update it to the newest version that <code>cdk</code> knows, and in an account that limits IAM the update is refused (<a href="https://github.com/zeroae/zae-tunnel/blob/main/docs/research/2026-12-07-cdk-bootstrap-in-an-account-that-limits-iam.md">measured on 2026-12-07</a>). Then deploy:</p>
+<p>If the stack doesn’t exist, run <code>npx cdk bootstrap</code>. If it already exists, leave it alone. Bootstrapping again can trigger an upgrade that <a href="https://github.com/zeroae/zae-tunnel/blob/main/docs/research/2026-12-07-cdk-bootstrap-in-an-account-that-limits-iam.md">fails in accounts with IAM restrictions</a>. Then deploy the broker.</p>
 <div class="highlight"><pre><span></span><code>npx<span class="w"> </span>cdk<span class="w"> </span>deploy<span class="w"> </span>zae-tunnel-try
 </code></pre></div>
 <p><code>cdk deploy</code> lists the IAM changes and asks you to confirm them. When it is done, it prints the broker's URL, as here:</p>
 <div class="highlight"><pre><span></span><code>Outputs:
 zae-tunnel-try.BrokerUrl = https://abcde12345.execute-api.us-east-1.amazonaws.com
 </code></pre></div>
-<p>That URL is the one value you give the program. The steps below call it <code>&lt;the broker's URL&gt;</code>, and its host, <code>abcde12345.execute-api.us-east-1.amazonaws.com</code> here, begins the full name of each of its tunnels.</p>
+<p>Save the <code>BrokerUrl</code> output. You’ll use its hostname when you sign in. In this example the hostname is <code>abcde12345.execute-api.us-east-1.amazonaws.com</code>.</p>
 <p><strong>If it fails:</strong></p>
 <ul>
 <li><code>cdk</code> says that the environment has not been bootstrapped: run <code>npx cdk bootstrap</code>, in the same account and region.</li>
@@ -1128,14 +1230,16 @@ zae-tunnel-try.BrokerUrl = https://abcde12345.execute-api.us-east-1.amazonaws.co
 <li>When the first deploy fails, delete the stack with <code>npx cdk destroy zae-tunnel-try</code> and deploy again.</li>
 </ul>
 <h2 id="2-sign-in">2. Sign in<a class="headerlink" href="#2-sign-in" title="Permanent link">&para;</a></h2>
-<p>This walk's deployment signs people in with the construct's own pool, which is what a deployment with nothing set has; <a href="../sign-in/">Choose who signs in</a> has the other choices. Nobody signs up to a deployment: you add each person to its user pool yourself, by their email address. Find the pool's id, and add yourself, with your region in place of <code>us-east-1</code>:</p>
-<div class="highlight"><pre><span></span><code>aws<span class="w"> </span>cognito-idp<span class="w"> </span>list-user-pools<span class="w"> </span>--region<span class="w"> </span>us-east-1<span class="w"> </span>--max-results<span class="w"> </span><span class="m">60</span><span class="w"> </span>--query<span class="w"> </span><span class="s2">"UserPools[?Name=='zae-tunnel-try'].Id"</span><span class="w"> </span>--output<span class="w"> </span>text
-aws<span class="w"> </span>cognito-idp<span class="w"> </span>admin-create-user<span class="w"> </span>--region<span class="w"> </span>us-east-1<span class="w"> </span>--user-pool-id<span class="w"> </span>&lt;the<span class="w"> </span>pool<span class="err">'</span>s<span class="w"> </span>id&gt;<span class="w"> </span>--username<span class="w"> </span>&lt;your<span class="w"> </span>email<span class="w"> </span>address&gt;<span class="w"> </span>--user-attributes<span class="w"> </span><span class="nv">Name</span><span class="o">=</span>email,Value<span class="o">=</span>&lt;your<span class="w"> </span>email<span class="w"> </span>address&gt;<span class="w"> </span><span class="nv">Name</span><span class="o">=</span>email_verified,Value<span class="o">=</span><span class="nb">true</span><span class="w"> </span>--desired-delivery-mediums<span class="w"> </span>EMAIL
+<p>This tutorial uses the default Cognito user pool. For a permanent deployment, <a href="../sign-in/">compare sign-in options</a> before creating your broker.</p>
+<p>The default pool requires an invitation. Replace <code>you@example.com</code> with your email address. If you changed the region or deployment ID in <code>app.ts</code>, update the region and pool name below.</p>
+<div class="highlight"><pre><span></span><code><span class="nv">email</span><span class="o">=</span>you@example.com
+<span class="nv">pool</span><span class="o">=</span><span class="k">$(</span>aws<span class="w"> </span>cognito-idp<span class="w"> </span>list-user-pools<span class="w"> </span>--region<span class="w"> </span>us-east-1<span class="w"> </span>--max-results<span class="w"> </span><span class="m">60</span><span class="w"> </span>--query<span class="w"> </span><span class="s2">"UserPools[?Name=='zae-tunnel-try'].Id"</span><span class="w"> </span>--output<span class="w"> </span>text<span class="k">)</span>
+aws<span class="w"> </span>cognito-idp<span class="w"> </span>admin-create-user<span class="w"> </span>--region<span class="w"> </span>us-east-1<span class="w"> </span>--user-pool-id<span class="w"> </span><span class="s2">"</span><span class="nv">$pool</span><span class="s2">"</span><span class="w"> </span>--username<span class="w"> </span><span class="s2">"</span><span class="nv">$email</span><span class="s2">"</span><span class="w"> </span>--user-attributes<span class="w"> </span><span class="s2">"Name=email,Value=</span><span class="nv">$email</span><span class="s2">"</span><span class="w"> </span><span class="nv">Name</span><span class="o">=</span>email_verified,Value<span class="o">=</span><span class="nb">true</span><span class="w"> </span>--desired-delivery-mediums<span class="w"> </span>EMAIL
 </code></pre></div>
-<p>Cognito emails you a temporary password. Then sign in, on your own machine:</p>
-<div class="highlight"><pre><span></span><code>zae-tunnel<span class="w"> </span>auth<span class="w"> </span>login<span class="w"> </span>&lt;the<span class="w"> </span>broker<span class="err">'</span>s<span class="w"> </span>URL&gt;
+<p>Cognito emails you a temporary password. On your computer, replace the example hostname with yours and sign in.</p>
+<div class="highlight"><pre><span></span><code>zae-tunnel<span class="w"> </span>auth<span class="w"> </span>login<span class="w"> </span>abcde12345.execute-api.us-east-1.amazonaws.com
 </code></pre></div>
-<p>It opens the broker's sign-in page in your browser. Sign in with your email address and the temporary password, and choose a password of your own. The command says that you are signed in, and that this broker is your <strong>default broker</strong>, so a tunnel's name alone, as <code>desk</code>, is one of this broker's. <code>zae-tunnel auth whoami</code> says who is signed in to each broker of the machine.</p>
+<p>Enter your email address and temporary password in the browser, then choose a new password. If this is your first sign-in, the CLI makes this broker your <strong>default broker</strong>. Run <code>zae-tunnel auth whoami</code> to check. If another broker is already the default, run <code>zae-tunnel auth switch</code> with the new hostname before continuing.</p>
 <p><strong>If it fails:</strong></p>
 <ul>
 <li>No email comes: look in your spam folder, or reset the person's password in the Cognito console, under the user pool <code>zae-tunnel-try</code>.</li>
@@ -1176,7 +1280,7 @@ aws<span class="w"> </span>cognito-idp<span class="w"> </span>admin-create-user<
 <li>The agent says that an agent runs already: one runs for this user already, as one that <code>zae-tunnel agent install</code> started. <code>zae-tunnel agent status</code> says what it serves; it serves <code>desk</code> too, so skip <code>agent run</code>.</li>
 </ul>
 <h2 id="5-add-a-service">5. Add a service<a class="headerlink" href="#5-add-a-service" title="Permanent link">&para;</a></h2>
-<p>A <strong>service</strong> is what a tunnel leads to: a name, and a target on the device's side. On the device, start a small web server on its loopback, at port <code>8080</code>, in a terminal of its own, and leave it running:</p>
+<p>A <strong>service</strong> maps a name to a target the device can reach. On the device, open another terminal and start a web server that listens only on the loopback address.</p>
 <div class="highlight"><pre><span></span><code>mkdir<span class="w"> </span>~/zae-tunnel-hello
 <span class="nb">cd</span><span class="w"> </span>~/zae-tunnel-hello
 <span class="nb">echo</span><span class="w"> </span><span class="s1">'Hello through the tunnel'</span><span class="w"> </span>&gt;<span class="w"> </span>hello.txt
@@ -1194,7 +1298,7 @@ python3<span class="w"> </span>-m<span class="w"> </span>http.server<span class=
 <li>The web server says that the address is in use: something else holds port <code>8080</code>. Start the server at another port, and add the service with that port.</li>
 </ul>
 <h2 id="6-connect-from-the-command-line">6. Connect from the command line<a class="headerlink" href="#6-connect-from-the-command-line" title="Permanent link">&para;</a></h2>
-<p>On your own machine, open a port that leads to the service <code>web</code>, at <code>8081</code>, since the web server holds <code>8080</code> where the device is this machine. Leave it running:</p>
+<p>On your computer, forward local port <code>8081</code> to <code>web</code>. Leave this terminal open. Using different ports lets you run both ends on one machine.</p>
 <div class="highlight"><pre><span></span><code><span class="gp">$ </span>zae-tunnel<span class="w"> </span>connect<span class="w"> </span>desk<span class="w"> </span>web:8081
 <span class="go">This port leads to the service web of abcde12345.execute-api.us-east-1.amazonaws.com/desk. Any program on this machine can use it. To stop: Ctrl+C</span>
 <span class="go">127.0.0.1:8081  web</span>
@@ -1210,7 +1314,7 @@ python3<span class="w"> </span>-m<span class="w"> </span>http.server<span class=
 <li><code>tunnel offline</code>: the agent on the device is not running, or does not reach AWS. Check its terminal, and step 4.</li>
 <li><code>no such service</code>: the service is named as on the device; <code>zae-tunnel show desk</code> lists them.</li>
 <li><code>port unavailable</code>: another program holds port <code>8081</code>. Name another, as <code>web:8082</code>, and fetch from that.</li>
-<li><code>sign-in needed</code>: run <code>zae-tunnel auth login &lt;the broker's URL&gt;</code> again.</li>
+<li><code>sign-in needed</code>: repeat <a href="#2-sign-in">the sign-in step</a>.</li>
 <li><code>curl</code> gets no answer, or an empty one: the web server on the device is not running, or not at port <code>8080</code> of <code>127.0.0.1</code>.</li>
 <li>Any other error is named in <a href="../reference/errors/">Reference: errors</a>, with what to do.</li>
 </ul>
@@ -1292,13 +1396,13 @@ aws<span class="w"> </span>ssm<span class="w"> </span>deregister-managed-instanc
         
         
           
-          <a href="../command-line/" class="md-footer__link md-footer__link--next" aria-label="Next: Use the command line">
+          <a href="../command-line/" class="md-footer__link md-footer__link--next" aria-label="Next: Command line">
             <div class="md-footer__title">
               <span class="md-footer__direction">
                 Next
               </span>
               <div class="md-ellipsis">
-                Use the command line
+                Command line
               </div>
             </div>
             <div class="md-footer__button md-icon">

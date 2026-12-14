@@ -313,6 +313,53 @@
   
   
   
+    
+    
+    
+    
+    
+    <li class="md-nav__item md-nav__item--nested">
+      
+        
+        
+        <input class="md-nav__toggle md-toggle " type="checkbox" id="__nav_3" >
+        
+          
+          <label class="md-nav__link" for="__nav_3" id="__nav_3_label" tabindex="0">
+            
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Use a tunnel
+  
+
+    
+  </span>
+  
+  
+
+            <span class="md-nav__icon md-icon"></span>
+          </label>
+        
+        <nav class="md-nav" data-md-level="1" aria-labelledby="__nav_3_label" aria-expanded="false">
+          <label class="md-nav__title" for="__nav_3">
+            <span class="md-nav__icon md-icon"></span>
+            
+  
+    Use a tunnel
+  
+
+          </label>
+          <ul class="md-nav__list" data-md-scrollfix>
+            
+              
+                
+  
+  
+  
+  
     <li class="md-nav__item">
       <a href="../command-line/" class="md-nav__link">
         
@@ -321,7 +368,7 @@
   <span class="md-ellipsis">
     
   
-    Use the command line
+    Command line
   
 
     
@@ -333,9 +380,10 @@
     </li>
   
 
-    
-      
-      
+              
+            
+              
+                
   
   
   
@@ -348,7 +396,7 @@
   <span class="md-ellipsis">
     
   
-    Write a client
+    Client libraries
   
 
     
@@ -360,30 +408,11 @@
     </li>
   
 
-    
+              
+            
+          </ul>
+        </nav>
       
-      
-  
-  
-  
-  
-    <li class="md-nav__item">
-      <a href="../operate/" class="md-nav__link">
-        
-  
-  
-  <span class="md-ellipsis">
-    
-  
-    Self-host and operate
-  
-
-    
-  </span>
-  
-  
-
-      </a>
     </li>
   
 
@@ -405,17 +434,17 @@
       
         
         
-        <input class="md-nav__toggle md-toggle " type="checkbox" id="__nav_6" checked>
+        <input class="md-nav__toggle md-toggle " type="checkbox" id="__nav_4" checked>
         
           
-          <label class="md-nav__link" for="__nav_6" id="__nav_6_label" tabindex="0">
+          <label class="md-nav__link" for="__nav_4" id="__nav_4_label" tabindex="0">
             
   
   
   <span class="md-ellipsis">
     
   
-    Choose who signs in
+    Run a deployment
   
 
     
@@ -426,16 +455,44 @@
             <span class="md-nav__icon md-icon"></span>
           </label>
         
-        <nav class="md-nav" data-md-level="1" aria-labelledby="__nav_6_label" aria-expanded="true">
-          <label class="md-nav__title" for="__nav_6">
+        <nav class="md-nav" data-md-level="1" aria-labelledby="__nav_4_label" aria-expanded="true">
+          <label class="md-nav__title" for="__nav_4">
             <span class="md-nav__icon md-icon"></span>
             
   
-    Choose who signs in
+    Run a deployment
   
 
           </label>
           <ul class="md-nav__list" data-md-scrollfix>
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../operate/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Deploy and operate
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
             
               
                 
@@ -636,7 +693,35 @@
   <span class="md-ellipsis">
     
   
-    Admit by GitHub team
+    Set up GitHub team access
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="existing/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Use an existing issuer
   
 
     
@@ -699,10 +784,10 @@
       
         
         
-        <input class="md-nav__toggle md-toggle " type="checkbox" id="__nav_8" >
+        <input class="md-nav__toggle md-toggle " type="checkbox" id="__nav_6" >
         
           
-          <label class="md-nav__link" for="__nav_8" id="__nav_8_label" tabindex="0">
+          <label class="md-nav__link" for="__nav_6" id="__nav_6_label" tabindex="0">
             
   
   
@@ -720,8 +805,8 @@
             <span class="md-nav__icon md-icon"></span>
           </label>
         
-        <nav class="md-nav" data-md-level="1" aria-labelledby="__nav_8_label" aria-expanded="false">
-          <label class="md-nav__title" for="__nav_8">
+        <nav class="md-nav" data-md-level="1" aria-labelledby="__nav_6_label" aria-expanded="false">
+          <label class="md-nav__title" for="__nav_6">
             <span class="md-nav__icon md-icon"></span>
             
   
@@ -1062,168 +1147,149 @@
 
 
 <h1 id="choose-who-signs-in">Choose who signs in<a class="headerlink" href="#choose-who-signs-in" title="Permanent link">&para;</a></h1>
-<p>A deployment's broker takes the tokens of one issuer, and that issuer decides who signs in. This page is for whoever runs a deployment, and holds what is true whichever issuer you choose: what the choice fixes, how a client finds the issuer, how long a removed person keeps access, and what signing out ends. A sign-in provider's own page has its setup from top to bottom. <a href="#what-each-claim-rests-on">What each claim rests on</a> says which of the claims below were seen live, which a test holds on loopback alone, and which nobody has verified.</p>
+<p>When you create a deployment, choose <strong>one issuer</strong>. The issuer decides who can sign in and issues access tokens. The broker checks those tokens and grants access to tunnels. People using the CLI or a browser only need the broker hostname.</p>
 <h2 id="one-issuer-for-each-deployment">One issuer for each deployment<a class="headerlink" href="#one-issuer-for-each-deployment" title="Permanent link">&para;</a></h2>
-<p>A broker trusts one issuer, the one its discovery document names, and takes no other's tokens. Each deployment makes its own choice, with <a href="../reference/construct/#issuer"><code>issuer</code></a>, a setting of the <code>Broker</code> that holds one of two values:</p>
-<ul>
-<li><strong>The construct's own pool</strong>, <code>BrokerIssuer.ownPool()</code>, which is also what a deployment with nothing set has: a Cognito user pool that the construct makes, to which you add each person yourself.</li>
-<li><strong>An issuer at an address</strong>, <code>BrokerIssuer.at(&lt;the issuer's URL&gt;)</code>: an issuer outside the deployment, which the broker knows by its URL and nothing else. The deployment then has no user pool. zae-tunnel ships one such issuer, the <code>Issuer</code> construct, which admits people by GitHub organisation and team. Any other issuer that gives a token as the broker needs it can be named the same way: the token's <code>aud</code> is the address of the one broker it is for, its <code>iss</code> is the issuer's URL, it carries the broker's scope, and it names its person in a subject.</li>
-</ul>
 <table>
 <thead>
 <tr>
-<th>Sign-in provider</th>
-<th><code>issuer</code></th>
-<th>Its setup</th>
-<th>The lowest release of its clients and agents</th>
+<th>Who manages access?</th>
+<th>Broker setting</th>
+<th>Setup</th>
+<th>Version for full support</th>
 </tr>
 </thead>
 <tbody>
 <tr>
-<td>The construct's own pool</td>
-<td>Nothing, or <code>BrokerIssuer.ownPool()</code></td>
-<td><a href="../operate/">Self-host and operate</a>, and <a href="../try/">Your first tunnel</a> for the walk</td>
+<td>You manage users in Amazon Cognito</td>
+<td>Omit <code>issuer</code> or use <code>BrokerIssuer.ownPool()</code></td>
+<td><a href="../try/">First tunnel</a> or <a href="../operate/">permanent deployment</a></td>
 <td>0.1.0</td>
 </tr>
 <tr>
-<td>A GitHub organisation's teams, by the issuer we ship</td>
-<td><code>BrokerIssuer.at(issuer.url)</code>, with an <code>Issuer</code> beside it</td>
-<td><a href="github/">Admit by GitHub team</a>; <a href="../reference/construct/#the-issuer">Reference: construct</a> has its settings</td>
+<td>GitHub team owners manage membership</td>
+<td><code>BrokerIssuer.at(issuer.url)</code> with the bundled <code>Issuer</code></td>
+<td><a href="github/">Set up GitHub team access</a></td>
 <td>0.2.0</td>
 </tr>
 <tr>
-<td>Another issuer of your own</td>
-<td><code>BrokerIssuer.at(&lt;its URL&gt;)</code></td>
-<td>No page: <a href="../reference/construct/#brokerissuerat"><code>BrokerIssuer.at</code></a> has what the broker asks of it</td>
+<td>Your organisation runs a compatible issuer</td>
+<td><code>BrokerIssuer.at(url)</code></td>
+<td><a href="existing/">Use an existing issuer</a></td>
 <td>0.2.0</td>
 </tr>
 </tbody>
 </table>
-<p>At a broker whose issuer is outside the deployment, a client of 0.1.x cannot sign in: it reads only release 0.1.0's document, which such a broker does not serve, and it prints <code>broker unreachable</code>, which is the wrong name for what happened and cannot be changed in a client that is already released. An agent of 0.1.x at such a broker says once that a newer one is needed and runs on, at the address its device registered through and at none of the broker's other addresses (<a href="../reference/construct/#lowestagentversion"><code>lowestAgentVersion</code></a>).</p>
+<p>The last two options create no Cognito resources. You can use different issuers for different deployments. One issuer can also serve several brokers, each with its own access policy. A token for one broker grants no access to another.</p>
+<p><strong>Upgrading from 0.1.x?</strong> Keep the existing Cognito pool and its settings. An upgrade preserves your users and tunnels. Switching providers or linking accounts across issuers is <a href="#what-is-not-in-this-release">outside this release</a>. Access to a broker through a team still gives each person their own tunnels.</p>
+<p><strong>Using a 0.1.x client with a new issuer?</strong> Upgrade the client. It only knows the old discovery path and can report <code>broker unreachable</code> even when the broker is online. A 0.1.x device agent logs an upgrade notice once and continues on the hostname it registered through. Upgrade it to use the broker’s other hostnames too.</p>
 <p>We tested GitHub and the construct's own Cognito pool live. A local test also runs the broker and clients against an independent OpenID Connect issuer. We have not tested Microsoft Entra ID, Okta, Keycloak or Auth0. Check the audience carefully with Entra. Its usual application ID differs from the broker URL that the broker expects.</p>
-<p><strong>The issuer is chosen when the deployment is set up, and so is the claim that holds the subject.</strong> An owner is one subject of one issuer: at an issuer outside the deployment, the issuer's URL, the name of the claim and the subject are each part of every owner's name. Changing an existing deployment's sign-in provider, and linking a person's owners across two issuers, are <a href="#what-is-not-in-this-release">not in this release</a>. zae-tunnel never takes a person at one issuer for the same person at another: they are two owners, and the second has none of the first's tunnels.</p>
 <h2 id="a-person-outside-your-sign-in-provider">A person outside your sign-in provider<a class="headerlink" href="#a-person-outside-your-sign-in-provider" title="Permanent link">&para;</a></h2>
-<p>Your organisation is at one sign-in provider, and somebody you want to let in is not: a contractor with a GitHub account alone, where your people are in another directory. zae-tunnel has no feature for them, since a broker takes one issuer. There are three things you can do:</p>
+<p>If a contractor uses a different identity service, consider these options before you deploy.</p>
 <ul>
-<li><strong>Make them a guest at your provider</strong>, where it has guests and lets one in with the account the person has. Then they are one of its people, with a subject of its own, and nothing differs for the deployment.</li>
-<li><strong>Put an issuer of your own in front of both.</strong> The broker's one issuer is then yours, and it signs people in through each provider in turn and names each person once. zae-tunnel ships no such issuer: the one it ships signs people in through GitHub alone.</li>
-<li><strong>Run a second deployment</strong> for them, with its own id and its own issuer. Its tunnels are its own, and a person who uses both signs in to each as to two brokers.</li>
+<li>Invite them as a guest if your provider supports it.</li>
+<li>Use a single issuer that can authenticate people through both services and give each person a stable identity. The bundled issuer supports GitHub alone.</li>
+<li>Run a second deployment with its own issuer. Users sign in separately and the deployments have separate tunnels.</li>
 </ul>
 <h2 id="how-a-client-gets-its-client-id">How a client gets its client id<a class="headerlink" href="#how-a-client-gets-its-client-id" title="Permanent link">&para;</a></h2>
-<p>A person types the broker's host and nothing else, and no client holds code for a sign-in provider. The client reads the broker's discovery document, finds the one issuer in it, reads that issuer's metadata, and then needs a client id at that issuer. It takes, in this order:</p>
+<p>The <strong>client ID</strong> identifies the program asking to sign you in. Your <strong>subject</strong> identifies you. Approving an application doesn’t grant its users access.</p>
+<p>For example, when you run <code>zae-tunnel auth login tunnel.example.com</code>, the CLI reads the <a href="../reference/construct/#what-the-broker-answers">discovery document</a> at the broker and looks up the issuer’s OAuth endpoints. It then chooses a client ID in this order.</p>
 <ol>
-<li>The client id the discovery document carries, where you registered one at the issuer beforehand and gave it to the broker.</li>
-<li>Otherwise the address of its own client document (a client ID metadata document, by its standard's name), where the issuer's metadata says that it takes one. The command line's is <code>https://zeroae.github.io/zae-tunnel/oauth/cli.json</code>, and a page publishes its own beside itself (<a href="../client/#sign-in">Write a client</a>).</li>
-<li>Otherwise it stops before a browser opens, and names both remedies for you.</li>
+<li><strong>A registered ID.</strong> If the broker publishes <code>zae_tunnel.client_id</code>, all clients use it. The default Cognito setup creates this registration for you.</li>
+<li><strong>A client document URL.</strong> If the issuer accepts client ID metadata documents, the CLI uses <code>https://zeroae.github.io/zae-tunnel/oauth/cli.json</code> as its ID. The file tells the issuer which redirects and grants the CLI uses. A <a href="../client/#sign-in">browser app</a> supplies its own URL.</li>
+<li><strong>Neither is available.</strong> Sign-in stops before the browser opens. The operator must configure a registration or enable client documents. The clients never create a registration themselves.</li>
 </ol>
-<p>A client never registers itself: no client of zae-tunnel's sends a registration request, also where the issuer offers one.</p>
-<p>Which clients an issuer takes is a setting at the issuer, and yours to make there. It is apart from admission, which is about a person: listing a client admits nobody, and a person who is admitted still signs in only with a client the issuer takes. At the construct's own pool there is nothing to do: the construct makes the one registration and the broker publishes its id. At the issuer we ship, you list each client document by its exact address, or a client registered beforehand by its exact id (<a href="../reference/construct/#clientdocuments"><code>clientDocuments</code></a>, <a href="../reference/construct/#registeredclients"><code>registeredClients</code></a>).</p>
-<p>A sign-in with a client document depends on the host that serves the document, since the issuer fetches it at each sign-in: for the command line that host is <code>zeroae.github.io</code>. Where your issuer takes no client document, or must not depend on that host, register the clients at the issuer yourself and give the broker the id, as <a href="../reference/construct/#brokerissuerat"><code>clientId</code></a> of <code>BrokerIssuer.at</code>. Such a registration must allow:</p>
-<ul>
-<li>a public client, with no secret;</li>
-<li>the authorization code grant with PKCE's <code>S256</code>;</li>
-<li>renewal by the refresh token grant, with no secret;</li>
-<li>for the command line, a redirect to <code>http://127.0.0.1/callback</code> at any port;</li>
-<li>for each page, its exact redirect, and calls to the token endpoint, and the revocation endpoint where there is one, from the page's origin;</li>
-<li>the broker's scope, <code>tunnels</code> unless you set another, and a token whose <code>aud</code> is the broker's address, which the client asks for as <code>resource</code>.</li>
-</ul>
-<p>We have signed in with a client id registered beforehand only against issuers on loopback. Whether a named product takes a client document is its own to say, and we have tried none.</p>
+<p>The bundled GitHub issuer checks the URL against <a href="../reference/construct/#clientdocuments"><code>clientDocuments</code></a> and fetches the file at sign-in. No user credentials go to GitHub Pages. If the issuer can’t reach that site, <a href="existing/#register-a-public-client">register a public client</a> instead. For the bundled issuer, add it to <a href="../reference/construct/#registeredclients"><code>registeredClients</code></a> and publish the same <code>clientId</code> through <a href="../reference/construct/#brokerissuerat"><code>BrokerIssuer.at</code></a>.</p>
 <h2 id="how-long-a-removed-person-keeps-access">How long a removed person keeps access<a class="headerlink" href="#how-long-a-removed-person-keeps-access" title="Permanent link">&para;</a></h2>
-<p>Removing a person is done at the sign-in provider: you take them out of the user pool, or off the team. What every issuer promises is that a removed person gets no new token. So the bound is a sum of two lives:</p>
-<p><strong>an access token's life, set at the issuer, plus a grant's life, <a href="../reference/construct/#grantlife"><code>grantLife</code></a>.</strong></p>
-<p>Once the access token they hold runs out, they start no session and ask the broker for nothing. A stream that is open moves nothing after the last grant the broker gave for it runs out, which is at most a grant's life after that. With both at an hour, a removed person is out within two hours; with five minutes and an hour, within an hour and five minutes.</p>
+<p>Remove access at the provider. Once the issuer refuses renewals, <strong>two deadlines matter</strong>.</p>
+<ol>
+<li>An existing access token can still start sessions until it expires.</li>
+<li>A session can still carry traffic until its last grant expires. The broker could issue that grant just before the access token expires.</li>
+</ol>
+<p>Once the issuer stops issuing tokens, the upper bound is <strong>access token lifetime + <a href="../reference/construct/#grantlife">grant lifetime</a></strong>. The default grant lasts one hour.</p>
 <table>
 <thead>
 <tr>
-<th>Sign-in provider</th>
-<th>Where an access token's life is set</th>
-<th>Its default</th>
-<th>Out within, with a grant's default hour</th>
+<th>Issuer</th>
+<th>Default access token lifetime</th>
+<th>Time from last token issue with the default grant</th>
 </tr>
 </thead>
 <tbody>
 <tr>
-<td>The construct's own pool</td>
-<td>Nowhere in the construct: it is Cognito's own default for the pool's app client</td>
-<td>An hour</td>
+<td>Cognito</td>
+<td>1 hour</td>
 <td>2 hours</td>
 </tr>
 <tr>
-<td>The issuer we ship</td>
-<td><a href="../reference/construct/#accesstokenlife"><code>accessTokenLife</code></a>, a setting of the <code>Issuer</code></td>
-<td>5 minutes</td>
-<td>An hour and 5 minutes (<a href="github/#removing-a-person">Removing a person</a>)</td>
+<td>GitHub</td>
+<td><a href="../reference/construct/#accesstokenlife">5 minutes</a></td>
+<td><a href="github/#removing-a-person">An hour and 5 minutes</a></td>
 </tr>
 <tr>
-<td>Another issuer</td>
-<td>At that issuer, which also has to refuse a removed person's renewal: the broker cannot check it</td>
-<td>Its own</td>
-<td>Its own, and an hour</td>
+<td>Your own</td>
+<td>Set by your issuer</td>
+<td>Token lifetime plus one hour, provided your issuer refuses renewal</td>
 </tr>
 </tbody>
 </table>
-<p>Cognito documents a one-hour access token lifetime for the own pool. We have not measured that lifetime or tested renewal after removing a pool user. In a <a href="https://github.com/zeroae/zae-tunnel/blob/main/docs/research/2026-12-13-live-sign-in-acceptance.md#how-long-a-removed-member-could-still-use-the-tunnel">live GitHub test</a> with shortened lifetimes, the issuer refused the next renewal and the open session stopped carrying traffic within the configured bound.</p>
-<p>The sum bounds a person who was removed. A sign-in that nobody removes ends by its own life, which is a different setting at each: the own pool's <code>signInLife</code> (<a href="../operate/#how-long-a-sign-in-lasts">How long a sign-in lasts</a>), and the <code>Issuer</code>'s <a href="../reference/construct/#signinlife_1"><code>signInLife</code></a>.</p>
-<p>Ending a removed person's sessions at once is not there (<a href="https://github.com/zeroae/zae-tunnel/issues/55">#55</a>). Removing a tunnel ends its sessions at once.</p>
+<p>For example, a GitHub user who receives their last token at 10:00 can start a session until 10:05 with the default settings. Traffic could continue until 11:05. The eight-hour GitHub sign-in window doesn’t extend either deadline.</p>
+<p>In a <a href="https://github.com/zeroae/zae-tunnel/blob/main/docs/research/2026-12-13-live-sign-in-acceptance.md#how-long-a-removed-member-could-still-use-the-tunnel">live GitHub test</a> with shortened lifetimes, the issuer refused the next renewal and the open session stopped carrying traffic within the configured bound.</p>
+<p>The GitHub issuer checks membership again when the client exchanges its authorization code. If GitHub reports that the user has lost access, even a code issued before removal yields no tokens.</p>
+<p>For Cognito, these figures assume its default access token lifetime and refusal of renewal after removal. We haven’t measured either. For other issuers, verify that removing a user blocks renewal. The broker can’t look up membership itself.</p>
+<p><a href="../command-line/#remove-a-tunnel">Deleting a tunnel</a> ends its sessions immediately. Removing a user doesn’t delete their tunnels.</p>
 <h2 id="what-signing-out-ends">What signing out ends<a class="headerlink" href="#what-signing-out-ends" title="Permanent link">&para;</a></h2>
-<p><code>zae-tunnel auth logout</code>, and a page's sign-out, end three things, the first always and the others where the issuer can:</p>
-<ul>
-<li><strong>What the machine or the tab keeps</strong>: always, whatever else fails.</li>
-<li><strong>The refresh token</strong>, at the issuer: where its metadata lists a revocation endpoint. Where it lists none the sign-out says so once and is complete, and the refresh token holds at the issuer until the sign-in's own life ends, so a copy of it taken from the machine before the sign-out would still renew.</li>
-<li><strong>The browser's sign-in</strong>, which is the issuer's and no part of a sign-in: only where the broker's discovery document lists addresses for a sign-out to come back to. Today that is the construct's own pool alone. Elsewhere the sign-out says once that it left the browser's sign-in alone, and the next sign-in in that browser may ask for no password.</li>
-</ul>
+<p><code>zae-tunnel auth logout</code> clears the local sign-in. In a browser, <code>PageSignIn.signOut()</code> clears the current tab. Both attempt to revoke the refresh token when the issuer advertises a revocation endpoint. Local sign-out still happens if revocation fails.</p>
 <table>
 <thead>
 <tr>
-<th>Sign-in provider</th>
-<th>The refresh token</th>
-<th>The browser's sign-in</th>
+<th>Issuer</th>
+<th>Refresh token</th>
+<th>Browser session</th>
 </tr>
 </thead>
 <tbody>
 <tr>
-<td>The construct's own pool</td>
-<td>Revoked</td>
-<td>Ended: the browser is sent to Cognito's sign-out page</td>
+<td>Cognito</td>
+<td>Revocation requested</td>
+<td>Redirects to Cognito for sign-out when the broker lists a return URL</td>
 </tr>
 <tr>
-<td>The issuer we ship</td>
-<td>Revoked</td>
-<td>Left standing, which here is GitHub's own: the broker lists no return address</td>
+<td>GitHub</td>
+<td>Revocation requested</td>
+<td>You stay signed in to GitHub</td>
 </tr>
 <tr>
-<td>Another issuer</td>
-<td>Revoked where its metadata says it can be</td>
-<td>Left standing</td>
+<td>Your own</td>
+<td>Revocation requested if supported</td>
+<td>You stay signed in to the issuer</td>
 </tr>
 </tbody>
 </table>
-<p>Signing out leaves existing access tokens valid until they expire. Open sessions can continue until their grants expire. Other machines and browsers keep their own sign-ins. We <a href="https://github.com/zeroae/zae-tunnel/blob/main/docs/research/2026-12-13-live-sign-in-acceptance.md#checking-sign-out">tested sign-out</a> with the GitHub-backed issuer on the command line and in a browser.</p>
+<p>The CLI tells you when it leaves the browser signed in. A browser app stays on its page without displaying a built-in notice. On a shared computer, sign out of the identity provider separately.</p>
+<p>An unrevoked copy of a refresh token can still work until it expires. Signing out leaves existing access tokens valid until they expire. Open sessions can continue until their grants expire. Other machines and browsers keep their own sign-ins. We <a href="https://github.com/zeroae/zae-tunnel/blob/main/docs/research/2026-12-13-live-sign-in-acceptance.md#checking-sign-out">tested sign-out</a> with the GitHub-backed issuer on the command line and in a browser.</p>
 <h2 id="the-name-auth-whoami-shows">The name <code>auth whoami</code> shows<a class="headerlink" href="#the-name-auth-whoami-shows" title="Permanent link">&para;</a></h2>
-<p><code>zae-tunnel auth whoami</code> shows, for each broker, the first of <code>preferred_username</code>, <code>username</code> and <code>email</code> that the access token holds, and the token's <code>sub</code> where it holds none of them (<a href="../command-line/#sign-in-to-brokers">Use the command line</a>). The name is for a person to recognise and names nobody to the broker, which goes by the subject alone. To have a name shown, have your issuer put one of the three claims in its access tokens. The issuer we ship puts none there, so <code>auth whoami</code> shows its subject, <code>github:</code> and GitHub's number for the person, which stays the same when they change their login.</p>
+<p><code>zae-tunnel auth whoami</code> displays the first available claim in this order — <code>preferred_username</code>, <code>username</code>, <code>email</code>, then <code>sub</code>. For GitHub you’ll see <code>github:</code> followed by your numeric account ID. Renaming your GitHub account leaves your tunnels intact.</p>
 <h2 id="naming-another-claim-as-the-subject">Naming another claim as the subject<a class="headerlink" href="#naming-another-claim-as-the-subject" title="Permanent link">&para;</a></h2>
-<p>Where an issuer's <code>sub</code> is not a subject, because it differs for each client registration a token was given to, <code>BrokerIssuer.at</code> takes the name of the claim that is, as <a href="../reference/construct/#brokerissuerat"><code>subjectClaim</code></a>. The reference has the four promises such a claim must keep, which nothing but you can check, and why an email address or a user name does not keep them. Naming the claim is a decision of setup, as the issuer is: the claim's name is part of every owner's name, so another name at a deployment that has owners leaves them behind.</p>
+<p>The broker normally uses <code>sub</code> to identify an owner. If it differs between the CLI and the browser for the same user, choose a <a href="../reference/construct/#brokerissuerat">stable subject claim</a> that both clients receive. Email addresses and usernames can change or be reassigned.</p>
+<p>For an external issuer the broker derives ownership from the issuer URL, the claim name and the claim value. Changing any of them can leave existing tunnels inaccessible.</p>
 <h2 id="a-machine-with-no-browser">A machine with no browser<a class="headerlink" href="#a-machine-with-no-browser" title="Permanent link">&para;</a></h2>
-<p><code>auth login</code> signs a person in through a browser on the same machine. A machine with no browser signs in by the device authorization grant, and that grant is the issuer's to offer: the construct's own pool offers none, and neither does the issuer we ship. The command line does not ask for it yet either, at any issuer; the build is tracked in <a href="https://github.com/zeroae/zae-tunnel/issues/343">#343</a>. A device needs no sign-in, so this is about a machine that connects as a client. <a href="../reference/support/#what-is-not-there-yet">What is not there yet</a> says the same beside the rest.</p>
-<p>A program on such a machine cannot borrow a sign-in from elsewhere either: <code>zae-tunnel auth token</code> prints an access token, alone or with <code>--json</code> as a document that says how long it has left, from a sign-in on the machine it runs on (<a href="../command-line/#sign-in-to-brokers">Use the command line</a>, and <a href="../reference/cli/#zae-tunnel-auth-token">Reference: commands</a> for the option).</p>
+<p>You need a browser on the machine running <code>auth login</code>. The CLI doesn’t implement the device authorization grant (<a href="https://github.com/zeroae/zae-tunnel/issues/343">#343</a>), even if your issuer offers it. Neither the default Cognito setup nor the bundled GitHub issuer offers this grant.</p>
+<p>The device hosting a service needs no browser. <a href="../try/#4-register-it-on-a-device">Register the tunnel</a> with a one-time code from a signed-in machine. See <a href="../reference/support/#what-is-not-there-yet">Known limitations</a>.</p>
 <h2 id="what-is-not-in-this-release">What is not in this release<a class="headerlink" href="#what-is-not-in-this-release" title="Permanent link">&para;</a></h2>
 <ul>
-<li><strong>Changing an existing deployment's sign-in provider.</strong> You choose one issuer when you set a deployment up. Nothing moves a deployment's owners or their tunnels to another issuer, takes them back, or ends the sessions open at such a change, and this handbook describes no way to do it.</li>
-<li><strong>Linking owners across issuers.</strong> A person at two issuers is two owners.</li>
-<li><strong>Listing and removing the tunnels of an owner who can no longer sign in</strong> (<a href="https://github.com/zeroae/zae-tunnel/issues/321">#321</a>).</li>
-<li><strong>Ending a removed person's sessions at once</strong> (<a href="https://github.com/zeroae/zae-tunnel/issues/55">#55</a>).</li>
-<li><strong>The device authorization grant</strong> (<a href="https://github.com/zeroae/zae-tunnel/issues/343">#343</a>).</li>
-<li><strong>Return addresses for a sign-out at an issuer outside the deployment</strong>, which is why the browser's sign-in is left standing there.</li>
-<li><strong>A client that registers itself</strong> (RFC 7591).</li>
+<li><strong>Changing an existing deployment's sign-in provider.</strong> There is no ownership migration.</li>
+<li><strong>Linking owners across issuers.</strong> Accounts at different issuers are separate owners.</li>
+<li>Managing an absent owner’s tunnels (<a href="https://github.com/zeroae/zae-tunnel/issues/321">#321</a>) or immediately ending their sessions on removal (<a href="https://github.com/zeroae/zae-tunnel/issues/55">#55</a>).</li>
+<li>Device authorization, dynamic client registration (RFC 7591) or browser sign-out redirects for external issuers.</li>
 </ul>
-<p>Two things that were planned for later are in this release: <code>zae-tunnel auth token --json</code>, whose document's members are on <a href="../command-line/#sign-in-to-brokers">Use the command line</a> and in <a href="../reference/cli/#zae-tunnel-auth-token">Reference: commands</a>, and <code>subjectClaim</code>, whose promises are in <a href="../reference/construct/#brokerissuerat">Reference: construct</a>. Like the issuer, <code>subjectClaim</code> is chosen when the deployment is set up.</p>
+<p><strong>Available in 0.2.0.</strong> <a href="../command-line/#sign-in-to-brokers">Programs</a> can use <a href="../reference/cli/#zae-tunnel-auth-token"><code>zae-tunnel auth token --json</code></a> to read a token and its remaining lifetime. Operators can set <a href="../reference/construct/#brokerissuerat"><code>subjectClaim</code></a>. Choose the issuer and <code>subjectClaim</code> together at setup.</p>
 <h2 id="what-each-claim-rests-on">What each claim rests on<a class="headerlink" href="#what-each-claim-rests-on" title="Permanent link">&para;</a></h2>
-<p>The decisions behind this page are <a href="https://github.com/zeroae/zae-tunnel/blob/main/docs/adr/0012-a-broker-takes-the-tokens-of-one-issuer-which-a-client-finds-from-the-broker-s-host-by-the-standards.md">ADR 0012</a>, for every issuer, and <a href="https://github.com/zeroae/zae-tunnel/blob/main/docs/adr/0013-an-issuer-of-ours-admits-a-person-to-a-broker-by-github-team.md">ADR 0013</a>, for the issuer we ship; each ends with its own list of what was seen.</p>
 <ul>
-<li><strong>Seen live</strong> in the <a href="https://github.com/zeroae/zae-tunnel/blob/main/docs/research/2026-12-13-live-sign-in-acceptance.md">December 13 release checks</a>. Both CLI versions signed in to the own pool. With the GitHub-backed issuer we tested CLI and browser sign-in, broker isolation, the 0.1.1 upgrade notice and client error, removal during an open session, expiry and sign-out.</li>
-<li><strong>Held by tests on loopback alone</strong>. We used local fixtures for pre-registered clients, an independent OpenID Connect issuer, <code>auth token</code> with and without <code>--json</code>, and a custom <code>subjectClaim</code>.</li>
-<li><strong>Verified by nobody</strong> on this project. We have no live measurements of Cognito token lifetime or renewal after removing a pool user. For other external issuers, check what happens when you disable a user before you rely on the access bound.</li>
+<li><strong>Seen live</strong> in the <a href="https://github.com/zeroae/zae-tunnel/blob/main/docs/research/2026-12-13-live-sign-in-acceptance.md">December 13 release checks</a>. The 0.1.1 CLI and the 0.2.0 candidate both signed in to the default Cognito pool. With the GitHub-backed issuer we tested CLI and browser sign-in, broker isolation, the 0.1.1 upgrade notice and client error, removal during an open session, expiry and sign-out.</li>
+<li><strong>Tested locally</strong>. We used local fixtures for pre-registered clients, an independent OpenID Connect issuer, <code>auth token</code> with and without <code>--json</code>, and a custom <code>subjectClaim</code>.</li>
+<li><strong>Unverified</strong>. We have no live measurements of Cognito token lifetime or renewal after removing a pool user. For other external issuers, check what happens when you disable a user before you rely on the access bound.</li>
 </ul>
+<p>See <a href="https://github.com/zeroae/zae-tunnel/blob/main/docs/adr/0012-a-broker-takes-the-tokens-of-one-issuer-which-a-client-finds-from-the-broker-s-host-by-the-standards.md">ADR 0012</a> for the shared contract and <a href="https://github.com/zeroae/zae-tunnel/blob/main/docs/adr/0013-an-issuer-of-ours-admits-a-person-to-a-broker-by-github-team.md">ADR 0013</a> for the GitHub issuer.</p>
 
 
 
@@ -1259,7 +1325,7 @@
       <nav class="md-footer__inner md-grid" aria-label="Footer" >
         
           
-          <a href="../operate/" class="md-footer__link md-footer__link--prev" aria-label="Previous: Self-host and operate">
+          <a href="../operate/" class="md-footer__link md-footer__link--prev" aria-label="Previous: Deploy and operate">
             <div class="md-footer__button md-icon">
               
               <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M20 11v2H8l5.5 5.5-1.42 1.42L4.16 12l7.92-7.92L13.5 5.5 8 11z"/></svg>
@@ -1269,20 +1335,20 @@
                 Previous
               </span>
               <div class="md-ellipsis">
-                Self-host and operate
+                Deploy and operate
               </div>
             </div>
           </a>
         
         
           
-          <a href="github/" class="md-footer__link md-footer__link--next" aria-label="Next: Admit by GitHub team">
+          <a href="github/" class="md-footer__link md-footer__link--next" aria-label="Next: Set up GitHub team access">
             <div class="md-footer__title">
               <span class="md-footer__direction">
                 Next
               </span>
               <div class="md-ellipsis">
-                Admit by GitHub team
+                Set up GitHub team access
               </div>
             </div>
             <div class="md-footer__button md-icon">

@@ -313,6 +313,53 @@
   
   
   
+    
+    
+    
+    
+    
+    <li class="md-nav__item md-nav__item--nested">
+      
+        
+        
+        <input class="md-nav__toggle md-toggle " type="checkbox" id="__nav_3" >
+        
+          
+          <label class="md-nav__link" for="__nav_3" id="__nav_3_label" tabindex="0">
+            
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Use a tunnel
+  
+
+    
+  </span>
+  
+  
+
+            <span class="md-nav__icon md-icon"></span>
+          </label>
+        
+        <nav class="md-nav" data-md-level="1" aria-labelledby="__nav_3_label" aria-expanded="false">
+          <label class="md-nav__title" for="__nav_3">
+            <span class="md-nav__icon md-icon"></span>
+            
+  
+    Use a tunnel
+  
+
+          </label>
+          <ul class="md-nav__list" data-md-scrollfix>
+            
+              
+                
+  
+  
+  
+  
     <li class="md-nav__item">
       <a href="../../command-line/" class="md-nav__link">
         
@@ -321,7 +368,7 @@
   <span class="md-ellipsis">
     
   
-    Use the command line
+    Command line
   
 
     
@@ -333,9 +380,10 @@
     </li>
   
 
-    
-      
-      
+              
+            
+              
+                
   
   
   
@@ -348,7 +396,7 @@
   <span class="md-ellipsis">
     
   
-    Write a client
+    Client libraries
   
 
     
@@ -360,30 +408,11 @@
     </li>
   
 
-    
+              
+            
+          </ul>
+        </nav>
       
-      
-  
-  
-  
-  
-    <li class="md-nav__item">
-      <a href="../../operate/" class="md-nav__link">
-        
-  
-  
-  <span class="md-ellipsis">
-    
-  
-    Self-host and operate
-  
-
-    
-  </span>
-  
-  
-
-      </a>
     </li>
   
 
@@ -403,17 +432,17 @@
       
         
         
-        <input class="md-nav__toggle md-toggle " type="checkbox" id="__nav_6" >
+        <input class="md-nav__toggle md-toggle " type="checkbox" id="__nav_4" >
         
           
-          <label class="md-nav__link" for="__nav_6" id="__nav_6_label" tabindex="0">
+          <label class="md-nav__link" for="__nav_4" id="__nav_4_label" tabindex="0">
             
   
   
   <span class="md-ellipsis">
     
   
-    Choose who signs in
+    Run a deployment
   
 
     
@@ -424,16 +453,44 @@
             <span class="md-nav__icon md-icon"></span>
           </label>
         
-        <nav class="md-nav" data-md-level="1" aria-labelledby="__nav_6_label" aria-expanded="false">
-          <label class="md-nav__title" for="__nav_6">
+        <nav class="md-nav" data-md-level="1" aria-labelledby="__nav_4_label" aria-expanded="false">
+          <label class="md-nav__title" for="__nav_4">
             <span class="md-nav__icon md-icon"></span>
             
   
-    Choose who signs in
+    Run a deployment
   
 
           </label>
           <ul class="md-nav__list" data-md-scrollfix>
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../operate/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Deploy and operate
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
             
               
                 
@@ -477,7 +534,35 @@
   <span class="md-ellipsis">
     
   
-    Admit by GitHub team
+    Set up GitHub team access
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../sign-in/existing/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Use an existing issuer
   
 
     
@@ -542,10 +627,10 @@
       
         
         
-        <input class="md-nav__toggle md-toggle " type="checkbox" id="__nav_8" checked>
+        <input class="md-nav__toggle md-toggle " type="checkbox" id="__nav_6" checked>
         
           
-          <label class="md-nav__link" for="__nav_8" id="__nav_8_label" tabindex="0">
+          <label class="md-nav__link" for="__nav_6" id="__nav_6_label" tabindex="0">
             
   
   
@@ -563,8 +648,8 @@
             <span class="md-nav__icon md-icon"></span>
           </label>
         
-        <nav class="md-nav" data-md-level="1" aria-labelledby="__nav_8_label" aria-expanded="true">
-          <label class="md-nav__title" for="__nav_8">
+        <nav class="md-nav" data-md-level="1" aria-labelledby="__nav_6_label" aria-expanded="true">
+          <label class="md-nav__title" for="__nav_6">
             <span class="md-nav__icon md-icon"></span>
             
   
@@ -964,7 +1049,7 @@
 
 
 <h1 id="reference-configuration">Reference: configuration<a class="headerlink" href="#reference-configuration" title="Permanent link">&para;</a></h1>
-<p>Where <code>zae-tunnel</code> keeps things on a machine, and the environment variables that change where. <a href="../../command-line/">Use the command line</a> says what each command does with them, and <a href="../cli/">Reference: commands</a> has every command.</p>
+<p>Find your configuration folder, check what each file contains and override settings with environment variables. See <a href="../../command-line/">Use the command line</a> for examples and <a href="../cli/">Commands</a> for flags.</p>
 <h2 id="the-configuration-folder">The configuration folder<a class="headerlink" href="#the-configuration-folder" title="Permanent link">&para;</a></h2>
 <p>Everything that <code>zae-tunnel</code> keeps is in one folder of the user's own, in files that only that user can read, apart from what <code>agent install</code> sets (<a href="#what-the-agent-installs">What the agent installs</a>):</p>
 <table>
@@ -991,7 +1076,7 @@
 </table>
 <p><a href="#zae_tunnel_config_dir"><code>ZAE_TUNNEL_CONFIG_DIR</code></a> names another folder in its place. Each person on a machine has a folder of their own, so a tunnel that one person registers is served by that person's agent alone.</p>
 <p><code>zae-tunnel</code> makes the folder, and each folder in it, its user's alone, wherever the folder is. On Linux and macOS it has mode <code>0700</code>. On Windows it has permissions of its own, all access for its user, the system and the administrators, and none of what the folder it is in gives. What is made or written in it takes those; a file that was given permissions of its own by hand keeps them until <code>zae-tunnel</code> writes it again. A folder that another user owns is refused, since its owner may always let others read it. A machine's administrators can read it on Windows, as root can on Linux and macOS.</p>
-<p>Nothing in it reads, asks for or stores the AWS credentials of a person: a person holds a sign-in to a broker, and a device holds the keys of its tunnels.</p>
+<p>The CLI stores broker sign-ins and device keys here. It doesn’t need your personal AWS credentials. Treat this directory as private.</p>
 <table>
 <thead>
 <tr>
@@ -1008,8 +1093,8 @@
 </tr>
 <tr>
 <td><code>sign-in/</code></td>
-<td>A file for each broker signed in to, with the sign-in's refresh token. They are zae-tunnel's own, and not for a program to read: a program asks <code>zae-tunnel auth token</code> (<a href="../../command-line/#sign-in-to-brokers">Use the command line</a>)</td>
-<td><code>auth login</code>, <code>auth logout</code></td>
+<td>One file per broker, including a refresh token. Programs should never read these files directly. Instead, use <code>zae-tunnel auth token</code> (<a href="../../command-line/#sign-in-to-brokers">CLI guide</a>).</td>
+<td><code>auth login</code>, <code>auth logout</code> and renewal</td>
 </tr>
 <tr>
 <td><code>tunnels/</code></td>
