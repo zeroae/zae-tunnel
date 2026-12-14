@@ -63,6 +63,9 @@ class Archive:
         self.origin = folder / "origin.git"
         run("git", "init", "--quiet", "--bare", "--initial-branch=main",
             "--object-format=sha256", str(self.origin), cwd=folder)
+        # A push can leave Git repacking origin.git while TemporaryDirectory
+        # removes it. This disposable origin needs no background maintenance.
+        run("git", "config", "receive.autoGC", "false", cwd=self.origin)
         # The push job's push to GitHub reaches the origin instead.
         config = folder / "gitconfig"
         config.write_text(f'[url "{self.origin}"]\n'
@@ -109,7 +112,7 @@ class Archive:
         # A folder of its own each time, since main's handbook is added more than once.
         temp = Path(tempfile.mkdtemp(prefix=f"release-{version}-", dir=self.folder))
         clone = temp / "checkout"
-        # Not hard links into the origin, which a push's gc may be repacking.
+        # Keep the clone independent of the origin, as on the runner.
         run("git", "clone", "--quiet", "--no-local", str(self.origin), str(clone),
             cwd=self.folder, env=self.env)
         self.step(self.archive_step, clone, temp, VERSION=version)
