@@ -566,6 +566,17 @@
       <ul class="md-nav__list">
         
           <li class="md-nav__item">
+  <a href="#checking-a-webhook-ping" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Checking a webhook ping
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
   <a href="#if-setup-stops-part-way" class="md-nav__link">
     <span class="md-ellipsis">
       
@@ -1049,6 +1060,17 @@
       <ul class="md-nav__list">
         
           <li class="md-nav__item">
+  <a href="#checking-a-webhook-ping" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Checking a webhook ping
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
   <a href="#if-setup-stops-part-way" class="md-nav__link">
     <span class="md-ellipsis">
       
@@ -1284,6 +1306,7 @@
 <span class="w">          </span><span class="nx">installationId</span><span class="o">:</span><span class="w"> </span><span class="kt">required</span><span class="p">(</span><span class="s2">"installationId"</span><span class="p">),</span>
 <span class="w">          </span><span class="nx">keyArn</span><span class="o">:</span><span class="w"> </span><span class="kt">required</span><span class="p">(</span><span class="s2">"appKeyArn"</span><span class="p">),</span>
 <span class="w">          </span><span class="nx">clientSecretParameter</span><span class="o">:</span><span class="w"> </span><span class="kt">required</span><span class="p">(</span><span class="s2">"clientSecretParameter"</span><span class="p">),</span>
+<span class="w">          </span><span class="nx">webhookSecretParameter</span><span class="o">:</span><span class="w"> </span><span class="kt">context</span><span class="p">(</span><span class="s2">"webhookSecretParameter"</span><span class="p">),</span>
 <span class="w">        </span><span class="p">},</span>
 <span class="p">});</span>
 <span class="ow">new</span><span class="w"> </span><span class="nx">CfnOutput</span><span class="p">(</span><span class="nx">stack</span><span class="p">,</span><span class="w"> </span><span class="s2">"IssuerUrl"</span><span class="p">,</span><span class="w"> </span><span class="p">{</span><span class="w"> </span><span class="nx">value</span><span class="o">:</span><span class="w"> </span><span class="kt">issuer.url</span><span class="w"> </span><span class="p">});</span>
@@ -1317,8 +1340,40 @@
 <li>It asks whether a broker of the deployment is deployed already, and if one is, the team the example's broker admits. At this first setup there is none.</li>
 </ol>
 <p>No answer of GitHub's gives an App's callback URL, so the issuer cannot read it back. It is the one the registration's page shows and sends to GitHub.</p>
-<p>It ends by printing what the issuer is given: the five values of <a href="../../reference/construct/#githubapp"><code>gitHubApp</code></a>, also as the example's context, the addresses for <a href="../../reference/construct/#clientdocuments"><code>clientDocuments</code></a>, and the page's origin for the issuer's and each broker's <code>pageOrigins</code>. None of those is a secret. It keeps them in <code>./zae-tunnel-github-app.env</code>, so stop it at any time and run it again: it goes on from the first step that is not done. With no broker, the context it prints is the App's five values alone, and it says that this is the issuer-only deploy. Run again once a broker is deployed, it prints the example's whole context, the broker's <code>-c organization</code> and <code>-c team</code> with the App's values, and says that a deploy of the App's values alone removes the broker.</p>
-<p>A registration at the issuer passes neither secret through your machine, a chat, an issue or a log, and neither is in the template: the construct is given the key's ARN and the parameter's name.</p>
+<p>It ends by printing what the issuer is given: the settings for <a href="../../reference/construct/#githubapp"><code>gitHubApp</code></a>, also as the example's context, the addresses for <a href="../../reference/construct/#clientdocuments"><code>clientDocuments</code></a>, and the page's origin for the issuer's and each broker's <code>pageOrigins</code>. None of those is a secret. It keeps them in <code>./zae-tunnel-github-app.env</code>, so stop it at any time and run it again: it goes on from the first step that is not done. With no broker, the context it prints is the App's settings alone, and it says that this is the issuer-only deploy. Run again once a broker is deployed, it prints the example's whole context, the broker's <code>-c organization</code> and <code>-c team</code> with the App's values, and says that a deploy of the App's values alone removes the broker.</p>
+<p>The wizard identifies credentials by the key ARN and parameter names. The secret values stay out of the terminal, saved settings and deployment template.</p>
+<h3 id="checking-a-webhook-ping">Checking a webhook ping<a class="headerlink" href="#checking-a-webhook-ping" title="Permanent link">&para;</a></h3>
+<p>GitHub can send a <a href="https://docs.github.com/en/webhooks/webhook-events-and-payloads#ping">setup ping</a> even when the manifest requests that webhooks stay off. Keep delivery disabled. The issuer subscribes to no events and checks membership directly with GitHub.</p>
+<p>For a new App, the issuer stores GitHub's generated webhook secret in a second standard <code>SecureString</code>. Its name is the client secret parameter name followed by <code>-webhook</code>. The wizard includes <code>webhookSecretParameter</code> in the next deployment only if that write succeeded. Keep that setting in subsequent deployments, including key rotation. Omit it for an existing App without a webhook secret.</p>
+<p>If a ping fails, finish registration first. In the GitHub App's settings, open <strong>Advanced</strong>, find the failed <code>ping</code> and choose <strong>Redeliver</strong>. Check the response to <code>POST /github/webhook</code>.</p>
+<table>
+<thead>
+<tr>
+<th>Status</th>
+<th>What to check</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>204</td>
+<td>The issuer verified the signature. No further action is needed.</td>
+</tr>
+<tr>
+<td>503</td>
+<td>The secret is unavailable. The first ping can arrive before GitHub returns the secret. If redelivery fails, check that the parameter exists and the issuer can read it.</td>
+</tr>
+<tr>
+<td>401</td>
+<td>The signature is missing or invalid. Verify that the App and the issuer use the same webhook secret. Never substitute the OAuth client secret.</td>
+</tr>
+<tr>
+<td>404</td>
+<td>Check the path, deployed version and webhook parameter setting. The issuer accepts only pings at this address.</td>
+</tr>
+</tbody>
+</table>
+<p>If GitHub returned no secret or the issuer could not store it, sign-in can still work. To enable signed pings later, set a new webhook secret in the App settings and store the same value in a separate standard <code>SecureString</code> in the issuer's account and region. On every deployment, including a key rotation, add the parameter manually if the wizard did not save it. Pass its <strong>name</strong> as <a href="../../reference/construct/#githubapp"><code>gitHubApp.webhookSecretParameter</code></a>. Never put the value in CDK context. A failure at <code>/github/callback</code> affects sign-in and needs a separate investigation.</p>
+<p>We tested signature verification and redelivery locally. A live signed ping after registration remains to be checked.</p>
 <h3 id="if-setup-stops-part-way">If setup stops part way<a class="headerlink" href="#if-setup-stops-part-way" title="Permanent link">&para;</a></h3>
 <p>Run <code>setup</code> again, from the same folder. The issuer records the App's ids before it writes to AWS, so a later run registers no second App unless you ask it to. A page that shows the registration's form a second time says that GitHub may have made the App from it: do not make another there. GitHub hands the client secret and the key over once, so what did not reach AWS is made again on the App's page.</p>
 <table>
@@ -1346,7 +1401,7 @@
 <td>It says so and takes nothing: run it again in a minute</td>
 </tr>
 <tr>
-<td>The App is made, one credential or both are not written</td>
+<td>The App is made, a sign-in credential is missing</td>
 <td>The App, and its ids</td>
 <td>It asks for a new client secret, or a new private key, made on the App's page, for that one alone. Delete the first of each there, which nothing holds</td>
 </tr>
@@ -1362,7 +1417,7 @@
 </tr>
 <tr>
 <td>The App is not installed</td>
-<td>Both credentials, in AWS</td>
+<td>Sign-in credentials in AWS</td>
 <td>It opens a new link to the registration's page, where you install it</td>
 </tr>
 </tbody>
@@ -1376,8 +1431,8 @@
 <li>A private key, which you generate on the App's page. The script makes a KMS key that only signs for it, or uses the one a registration left, imports the <code>.pem</code> file your browser downloads, checks that KMS signs as that key, and deletes the file.</li>
 <li>The installation's id, after you install the App on your organisation.</li>
 </ol>
-<p>Then deploy the issuer again, with its App. This is an update, so use the command that keeps the issuer's URL (<a href="../../operate/#updating">Updating</a>), with the context the script printed:</p>
-<div class="highlight"><pre><span></span><code>npx<span class="w"> </span>zae-tunnel-cdk-update<span class="w"> </span>zae-tunnel-home<span class="w"> </span>-c<span class="w"> </span><span class="nv">appId</span><span class="o">=</span>&lt;id&gt;<span class="w"> </span>-c<span class="w"> </span><span class="nv">appClientId</span><span class="o">=</span>&lt;id&gt;<span class="w"> </span>-c<span class="w"> </span><span class="nv">installationId</span><span class="o">=</span>&lt;id&gt;<span class="w"> </span>-c<span class="w"> </span><span class="nv">appKeyArn</span><span class="o">=</span>&lt;the<span class="w"> </span>key<span class="s1">'s ARN&gt; -c clientSecretParameter=&lt;the parameter'</span>s<span class="w"> </span>name&gt;
+<p>The commands below include <code>-c webhookSecretParameter</code>. Omit that option if the wizard omitted it. Then deploy the issuer again, with its App. This is an update, so use the command that keeps the issuer's URL (<a href="../../operate/#updating">Updating</a>), with the context the script printed:</p>
+<div class="highlight"><pre><span></span><code>npx<span class="w"> </span>zae-tunnel-cdk-update<span class="w"> </span>zae-tunnel-home<span class="w"> </span>-c<span class="w"> </span><span class="nv">appId</span><span class="o">=</span>&lt;id&gt;<span class="w"> </span>-c<span class="w"> </span><span class="nv">appClientId</span><span class="o">=</span>&lt;id&gt;<span class="w"> </span>-c<span class="w"> </span><span class="nv">installationId</span><span class="o">=</span>&lt;id&gt;<span class="w"> </span>-c<span class="w"> </span><span class="nv">appKeyArn</span><span class="o">=</span>&lt;the<span class="w"> </span>key<span class="err">'</span>s<span class="w"> </span>ARN&gt;<span class="w"> </span>-c<span class="w"> </span><span class="nv">clientSecretParameter</span><span class="o">=</span>&lt;client<span class="w"> </span>parameter&gt;<span class="w"> </span>-c<span class="w"> </span><span class="nv">webhookSecretParameter</span><span class="o">=</span>&lt;webhook<span class="w"> </span>parameter&gt;
 </code></pre></div>
 <p>The issuer reads the secret from the parameter as it starts. It can now sign a person in at GitHub, and still gives nobody a token: no broker is admitted yet.</p>
 <h2 id="say-who-is-admitted">Say who is admitted<a class="headerlink" href="#say-who-is-admitted" title="Permanent link">&para;</a></h2>
@@ -1439,7 +1494,7 @@
 <span class="w">  </span><span class="nx">teams</span><span class="o">:</span><span class="w"> </span><span class="p">[</span><span class="nx">required</span><span class="p">(</span><span class="s2">"team"</span><span class="p">)],</span>
 <span class="p">});</span>
 </code></pre></div>
-<div class="highlight"><pre><span></span><code>npx<span class="w"> </span>zae-tunnel-cdk-update<span class="w"> </span>zae-tunnel-home<span class="w"> </span>-c<span class="w"> </span><span class="nv">appId</span><span class="o">=</span>&lt;id&gt;<span class="w"> </span>-c<span class="w"> </span><span class="nv">appClientId</span><span class="o">=</span>&lt;id&gt;<span class="w"> </span>-c<span class="w"> </span><span class="nv">installationId</span><span class="o">=</span>&lt;id&gt;<span class="w"> </span>-c<span class="w"> </span><span class="nv">appKeyArn</span><span class="o">=</span>&lt;the<span class="w"> </span>key<span class="s1">'s ARN&gt; -c clientSecretParameter=&lt;the parameter'</span>s<span class="w"> </span>name&gt;<span class="w"> </span>-c<span class="w"> </span><span class="nv">organization</span><span class="o">=</span>&lt;login&gt;<span class="w"> </span>-c<span class="w"> </span><span class="nv">team</span><span class="o">=</span>&lt;name&gt;
+<div class="highlight"><pre><span></span><code>npx<span class="w"> </span>zae-tunnel-cdk-update<span class="w"> </span>zae-tunnel-home<span class="w"> </span>-c<span class="w"> </span><span class="nv">appId</span><span class="o">=</span>&lt;id&gt;<span class="w"> </span>-c<span class="w"> </span><span class="nv">appClientId</span><span class="o">=</span>&lt;id&gt;<span class="w"> </span>-c<span class="w"> </span><span class="nv">installationId</span><span class="o">=</span>&lt;id&gt;<span class="w"> </span>-c<span class="w"> </span><span class="nv">appKeyArn</span><span class="o">=</span>&lt;the<span class="w"> </span>key<span class="err">'</span>s<span class="w"> </span>ARN&gt;<span class="w"> </span>-c<span class="w"> </span><span class="nv">clientSecretParameter</span><span class="o">=</span>&lt;client<span class="w"> </span>parameter&gt;<span class="w"> </span>-c<span class="w"> </span><span class="nv">webhookSecretParameter</span><span class="o">=</span>&lt;webhook<span class="w"> </span>parameter&gt;<span class="w"> </span>-c<span class="w"> </span><span class="nv">organization</span><span class="o">=</span>&lt;login&gt;<span class="w"> </span>-c<span class="w"> </span><span class="nv">team</span><span class="o">=</span>&lt;name&gt;
 </code></pre></div>
 <p>It prints <code>BrokerUrl</code>, the one value a person is given. <code>broker.addresses</code> has every address the broker answers at, AWS's own and each of its <a href="../../operate/#domain-names">domain names</a>, and the policy names them all: a token names the one address its client asked at, and an address with no policy gets no token.</p>
 <p>Several brokers may name one issuer. Each is <code>BrokerIssuer.at(issuer.url)</code>, each needs a policy of its own, and a token for one is refused at every other. Each further broker adds its own signing key to <a href="#what-it-costs-idle">what the deployment costs idle</a>, and nothing for the issuer.</p>
@@ -1539,13 +1594,13 @@
 </code></pre></div>
 <ol>
 <li><strong>Import the new key, and check it.</strong> The script makes a new KMS key, has you generate a new private key on the App's page at GitHub, imports the file your browser downloads, checks that KMS signs as that key, and deletes the file. GitHub keeps the App's old key working beside the new one until you delete it there.</li>
-<li><strong>Switch the issuer to it.</strong> Deploy the issuer with the new key's ARN, as <code>keyArn</code> of <a href="../../reference/construct/#githubapp"><code>gitHubApp</code></a> or the example's <code>-c appKeyArn</code>, with <code>npx zae-tunnel-cdk-update</code>. The script prints both. It asks first whether a broker of the deployment is deployed, and where one is, the example's context it prints is the whole of it, the broker's <code>-c organization</code> and <code>-c team</code> with the App's five values, as the command below the steps has it. An app of your own is given its whole context in the same way.</li>
+<li><strong>Switch the issuer to it.</strong> Deploy the issuer with the new key's ARN, as <code>keyArn</code> of <a href="../../reference/construct/#githubapp"><code>gitHubApp</code></a> or the example's <code>-c appKeyArn</code>, with <code>npx zae-tunnel-cdk-update</code>. The script prints both. It asks first whether a broker of the deployment is deployed, and where one is, the example's context it prints is the whole of it, the broker's <code>-c organization</code> and <code>-c team</code> with the App's settings, as the command below the steps has it. An app of your own is given its whole context in the same way.</li>
 <li><strong>Check a real read as the installation.</strong> Have a member of an admitted team sign in, with <code>zae-tunnel auth login</code> and the broker's host. The issuer reads the team as the App's installation, with a token it gets by signing with the new key, so a sign-in that works is the check. Until you tell the script that one did, it takes the issuer as still on the old key; to go back, deploy the issuer with the old key's ARN.</li>
 <li><strong>Retire the old key, after the overlap.</strong> Keep the old key for as long as you may want to go back. Then the script names the old key by the fingerprint GitHub lists it under, for you to delete on the App's page, and schedules the old KMS key's deletion in 7 days, the least KMS waits. Until then <code>aws kms cancel-key-deletion</code> brings it back.</li>
 </ol>
 <p>Answer no at a step that is not done yet, and run the script again when it is: it goes on from there.</p>
-<p>The deploy of step 2 has the whole context of your deployment's last deploy, with the new key's ARN in it. The example makes no broker without <code>-c organization</code>, so a deploy with the App's five values alone removes the broker:</p>
-<div class="highlight"><pre><span></span><code>npx<span class="w"> </span>zae-tunnel-cdk-update<span class="w"> </span>zae-tunnel-home<span class="w"> </span>-c<span class="w"> </span><span class="nv">appId</span><span class="o">=</span>&lt;id&gt;<span class="w"> </span>-c<span class="w"> </span><span class="nv">appClientId</span><span class="o">=</span>&lt;id&gt;<span class="w"> </span>-c<span class="w"> </span><span class="nv">installationId</span><span class="o">=</span>&lt;id&gt;<span class="w"> </span>-c<span class="w"> </span><span class="nv">appKeyArn</span><span class="o">=</span>&lt;the<span class="w"> </span>new<span class="w"> </span>key<span class="s1">'s ARN&gt; -c clientSecretParameter=&lt;the parameter'</span>s<span class="w"> </span>name&gt;<span class="w"> </span>-c<span class="w"> </span><span class="nv">organization</span><span class="o">=</span>&lt;login&gt;<span class="w"> </span>-c<span class="w"> </span><span class="nv">team</span><span class="o">=</span>&lt;name&gt;
+<p>The deploy of step 2 has the whole context of your deployment's last deploy, with the new key's ARN in it. The example makes no broker without <code>-c organization</code>, so a deploy with the App's settings alone removes the broker:</p>
+<div class="highlight"><pre><span></span><code>npx<span class="w"> </span>zae-tunnel-cdk-update<span class="w"> </span>zae-tunnel-home<span class="w"> </span>-c<span class="w"> </span><span class="nv">appId</span><span class="o">=</span>&lt;id&gt;<span class="w"> </span>-c<span class="w"> </span><span class="nv">appClientId</span><span class="o">=</span>&lt;id&gt;<span class="w"> </span>-c<span class="w"> </span><span class="nv">installationId</span><span class="o">=</span>&lt;id&gt;<span class="w"> </span>-c<span class="w"> </span><span class="nv">appKeyArn</span><span class="o">=</span>&lt;the<span class="w"> </span>new<span class="w"> </span>key<span class="err">'</span>s<span class="w"> </span>ARN&gt;<span class="w"> </span>-c<span class="w"> </span><span class="nv">clientSecretParameter</span><span class="o">=</span>&lt;client<span class="w"> </span>parameter&gt;<span class="w"> </span>-c<span class="w"> </span><span class="nv">webhookSecretParameter</span><span class="o">=</span>&lt;webhook<span class="w"> </span>parameter&gt;<span class="w"> </span>-c<span class="w"> </span><span class="nv">organization</span><span class="o">=</span>&lt;login&gt;<span class="w"> </span>-c<span class="w"> </span><span class="nv">team</span><span class="o">=</span>&lt;name&gt;
 </code></pre></div>
 <p><strong>What the overlap costs.</strong> A KMS key is about $1 a month at list price, which is about $0.03 a day. While the old key and the new one are both there, the two bill about $0.07 a day, where the one billed about $0.03 before. That is computed from AWS's price for a key over a month of 30 days, and not measured.</p>
 <p><strong>What is unverified.</strong> This procedure has never been run at GitHub and AWS: the script's tests run it against AWS's emulator, with a person's answers typed for them. Nothing claims that it needs no downtime, since no run has shown that sign-ins and renewals go on while the issuer moves to the new key. So switch when few people sign in, and keep the old key until you are sure. That GitHub lets an App hold two private keys at once, which the overlap relies on, is from GitHub's documentation, and we have not tried it.</p>
