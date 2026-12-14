@@ -41,3 +41,5 @@ For the deploy before its App, an issuer may be given the registration of a new 
 ## Licence
 
 MIT, in the crate's `LICENSE`. Copyright (c) 2026 Zero A.E., LLC.
+
+GitHub may send a ping during setup. The issuer saves the generated webhook secret in a separate SecureString with `-webhook` appended to the client secret parameter name. After setup, `Settings::webhook_secret_parameter` enables `POST /github/webhook` for signed pings only. The handler checks the raw body with HMAC-SHA256 and makes no access decisions. A delivery before the secret is available needs redelivery.

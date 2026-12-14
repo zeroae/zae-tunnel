@@ -272,7 +272,7 @@ It creates:
 - An HTTP API with no authorizer, `zae-tunnel-<id>-issuer`, since everyone who calls an issuer has no token yet, and the issuer's Lambda behind it, `zae-tunnel-<id>-issuer`, with its log group, which keeps logs for a month. The API answers no preflight itself: the issuer answers a page of an origin it lists ([`pageOrigins`](#issuer-settings)).
 - A DynamoDB table, `zae-tunnel-<id>-issuer`, billed by request, with an index `families`.
 - A KMS key that signs its tokens, RSA 2048, with the alias `zae-tunnel-<id>-issuer`: about $1 a month.
-- Its role, which is the Lambda's own, with a managed policy. It may write its log, use its table, sign with the token key and read the key's public half. With a GitHub App it may also sign with the App's key and do nothing else with it, and read the one parameter that holds the App's client secret. With [`gitHubAppSetup`](#githubappsetup) and no App it may instead import a private key into the App's key, put and read the parameter, and encrypt that one parameter's value through Systems Manager.
+- Its role, which is the Lambda's own, with a managed policy. It may write its log, use its table, sign with the token key and read the key's public half. With a GitHub App it may also sign with the App's key and do nothing else with it, and read the client secret parameter and the optional webhook secret parameter. With [`gitHubAppSetup`](#githubappsetup) and no App it may instead import a private key into the App's key, read and write the two setup parameters, and encrypt their values through Systems Manager.
 - With `gitHubAppSetup` and no App, the App's KMS key: RSA 2048, whose use is to sign, made with no material. It stays when the deploy that gives the issuer its App drops it from the stack.
 
 It creates no GitHub App and no parameter, and, without `gitHubAppSetup`, no key for the App. The App's private key is imported into a KMS key that only signs, and its client secret is put into a standard `SecureString` parameter of AWS's own key for Systems Manager; the construct is given the key's ARN and the parameter's name, and no secret is in the template. Nothing of it runs all month: an idle deployment with an issuer of its own has three KMS keys, the broker's, the issuer's and the App's, about $3 a month.
@@ -423,9 +423,16 @@ The ARN of the KMS key that holds the App's private key as imported material: an
 
 **`clientSecretParameter`**
 
-The name of the standard `SecureString` parameter that holds the App's client secret, in the issuer's account and region, encrypted with AWS's own key for Systems Manager. The issuer reads it as it starts, and its role may read that one parameter and no other ([measured](https://github.com/zeroae/zae-tunnel/blob/main/docs/research/2026-12-04-aws-session-behaviour.md#13-a-role-reads-a-securestring-of-awss-own-key-for-systems-manager-with-ssmgetparameter-alone)). A parameter encrypted with a key of your own needs a grant of that key's, which the role does not hold.
+The name of the standard `SecureString` parameter that holds the App's client secret, in the issuer's account and region, encrypted with AWS's own key for Systems Manager. The issuer reads it as it starts, and its role may read that parameter ([measured](https://github.com/zeroae/zae-tunnel/blob/main/docs/research/2026-12-04-aws-session-behaviour.md#13-a-role-reads-a-securestring-of-awss-own-key-for-systems-manager-with-ssmgetparameter-alone)). A parameter encrypted with a key of your own needs a grant of that key's, which the role does not hold.
 
 - **Limits:** a parameter's name as it is written, such as `/zae-tunnel/github-app-client-secret`: letters, digits, `_`, `.`, `-` and `/`, beginning with `/` where it has one.
+
+**`webhookSecretParameter`**
+
+The name of the separate standard `SecureString` holding the App's webhook secret. The issuer reads it only to verify signed pings at `POST /github/webhook`. See [Checking a webhook ping](../sign-in/github.md#checking-a-webhook-ping).
+
+- **Default:** omitted. The configured issuer has no webhook endpoint and no extra parameter grant.
+- **Limits:** the same naming rules as `clientSecretParameter`. The two names must be different.
 
 ### `gitHubAppSetup`
 
@@ -442,7 +449,7 @@ The organisation's login at GitHub, which the App is registered under.
 
 **`clientSecretParameter`**
 
-The name of the `SecureString` parameter the App's client secret goes into, in the issuer's account and region. It must not be there: a new App's secret is written over none.
+The name of the `SecureString` parameter the App's client secret goes into, in the issuer's account and region. Setup also reserves this name with `-webhook` appended for GitHub's generated webhook secret. Both names must be available. The issuer never overwrites either parameter. The operator is responsible for removing both parameters when retiring the App.
 
 - **Default:** `/zae-tunnel/github-app-client-secret`.
 - **Limits:** as `gitHubApp`'s.

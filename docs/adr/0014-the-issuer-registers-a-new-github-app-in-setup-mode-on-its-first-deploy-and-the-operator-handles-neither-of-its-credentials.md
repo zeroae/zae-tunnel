@@ -3,9 +3,12 @@
 status: accepted
 date: 2026-12-13
 supersedes: of 0013 decision 16 where it has the App's key supplied by the operator or the setup script, and of decision 22 where it has the operator of a new App type its client secret and download its key
+superseded-by: 0015, in decisions 3 and 4 for the webhook secret
 ---
 
 # The issuer registers a new GitHub App in setup mode on its first deploy, and the operator handles neither of its credentials
+
+> [ADR 0015](0015-the-issuer-verifies-signed-github-pings.md) amends decisions 3 and 4 for the webhook secret. The original record follows.
 
 ADR 0013's decision 22 has a setup script walk an operator through what only they can do, and counts among it typing the App's client secret into its parameter and downloading the App's private key, which the script imports and deletes. In the live acceptance run of #384 the operator did both. The proof the issuer was built from (#352) had needed neither: a local helper exchanged GitHub's one-time registration code and put both credentials in AWS. #418 asks for that again, for new Apps.
 

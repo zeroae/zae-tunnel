@@ -587,6 +587,13 @@ register_app() {
 # take_result: the App's ids, and what of its credentials did not reach AWS, from RESULT.
 take_result() {
   local installation
+  # Only a confirmed write enables pings on the next deploy. An old registration
+  # has no such field. The wizard never handles the webhook secret.
+  if [[ "$(result_field '.webhookStored | tostring')" == true ]]; then
+    write_env WEBHOOK_SECRET_PARAMETER "${CLIENT_SECRET_PARAMETER}-webhook"
+  else
+    warn "No webhook secret was recorded. Leave webhooks disabled. Sign-in is independent of pings."
+  fi
   write_env APP_ID "$(result_field .appId)"
   write_env APP_CLIENT_ID "$(result_field .clientId)"
   write_env APP_SLUG "$(result_field .slug)"
@@ -822,6 +829,9 @@ stack_values() {
   note "    installationId: \"$INSTALLATION_ID\","
   note "    keyArn: \"$APP_KEY_ARN\","
   note "    clientSecretParameter: \"$CLIENT_SECRET_PARAMETER\","
+  if known WEBHOOK_SECRET_PARAMETER; then
+    note "    webhookSecretParameter: \"$WEBHOOK_SECRET_PARAMETER\","
+  fi
   note "  },"
   printf '\n'
   example_context "$APP_KEY_ARN"
@@ -864,6 +874,9 @@ stack_values() {
 # broker without -c organization, and a deploy of the App's values alone removes it.
 example_context() {
   local app="-c appId=$APP_ID -c appClientId=$APP_CLIENT_ID -c installationId=$INSTALLATION_ID -c appKeyArn=$1 -c clientSecretParameter=$CLIENT_SECRET_PARAMETER"
+  if known WEBHOOK_SECRET_PARAMETER; then
+    app+=" -c webhookSecretParameter=$WEBHOOK_SECRET_PARAMETER"
+  fi
   if [[ "$BROKER_DEPLOYED" == yes ]]; then
     say "or, to examples/cdk/github-issuer.ts, as its whole context, the broker's with the App's:"
     printf '\n'

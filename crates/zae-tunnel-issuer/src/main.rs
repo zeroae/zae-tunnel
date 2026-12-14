@@ -36,9 +36,8 @@ fn setting(name: &str) -> Result<String, Error> {
     std::env::var(name).map_err(|error| format!("{name}: {error}").into())
 }
 
-/// The App's client secret, the one secret the program reads: from the `SecureString`
-/// parameter the construct names, which the Lambda's role may read and nothing else of
-/// Systems Manager's.
+/// Only the OAuth client secret is needed at startup. A webhook secret
+/// is read separately on ping delivery (webhook.rs).
 async fn client_secret(aws: &SdkConfig, parameter: &str) -> Result<String, Error> {
     let read = aws_sdk_ssm::Client::new(aws)
         .get_parameter()

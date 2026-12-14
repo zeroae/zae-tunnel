@@ -8,10 +8,9 @@
 //! which only someone who may write there can do, and opens it in their browser. The link
 //! works once and ties the flow to that browser by a cookie. The browser sends the
 //! manifest to GitHub, the operator approves the App there, and GitHub sends the browser
-//! back with a code, which the issuer exchanges once. The App's client secret goes into
-//! its parameter and its private key into its KMS key, and neither is kept anywhere else,
-//! logged or shown. What became of the App is kept in the table, where the wizard reads
-//! it.
+//! back with a code, which the issuer exchanges once. The OAuth and webhook secrets go
+//! into separate parameters and the private key into KMS. No credential is logged
+//! or shown. The wizard reads the registration status from the table.
 
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
@@ -40,7 +39,7 @@ use sha2::{Digest, Sha256};
 use url::{Url, form_urlencoded};
 use zae_tunnel_native::Http;
 
-use crate::{Issuer, keys::Key, sign_in};
+use crate::{Issuer, keys::Key, sign_in, webhook};
 
 /// The page of a registration: a link opens here, and the browser stays here.
 pub const PAGE: &str = "/setup/github";
@@ -121,7 +120,7 @@ enum Status {
     Refused,
     /// The App is made, and a credential of its did not reach AWS.
     Incomplete,
-    /// The App is made, and both its credentials are in AWS.
+    /// Both sign-in credentials are in AWS. Ping verification is independent.
     Registered,
 }
 
@@ -140,6 +139,8 @@ struct Registration {
     #[serde(skip_serializing_if = "Option::is_none")]
     slug: Option<String>,
     secret_stored: bool,
+    #[serde(default)]
+    webhook_stored: bool,
     /// The key is in KMS and is known to sign as the App.
     key_imported: bool,
     /// Set while the credentials are being written: the second by which the program that
@@ -152,12 +153,13 @@ struct Registration {
     problem: Option<String>,
 }
 
-/// The App as GitHub hands it over. No `Debug`: it holds both credentials.
+/// The App as GitHub hands it over. No `Debug`: it holds credentials.
 struct Made {
     id: String,
     client_id: String,
     slug: String,
     client_secret: String,
+    webhook_secret: Option<String>,
     pem: String,
 }
 
@@ -332,6 +334,10 @@ fn made(app: &Value, organization: &str, address: &str) -> Result<Made, String> 
         client_id,
         slug,
         client_secret,
+        webhook_secret: app["webhook_secret"]
+            .as_str()
+            .filter(|s| !s.is_empty())
+            .map(str::to_owned),
         pem: pem.to_owned(),
     })
 }
@@ -377,20 +383,23 @@ impl Registering {
         Ok(app)
     }
 
-    /// Why the App's two places cannot take a new App's credentials, if they cannot.
+    /// Check every destination before sending the operator to GitHub.
     async fn why_not_free(&self) -> Result<Option<String>, String> {
-        let read = self.ssm.get_parameter().name(&self.setup.parameter);
-        match read.send().await {
-            Ok(_) => {
-                return Ok(Some(format!(
-                    "The parameter {} is there already, and a new App's secret is never written over it.",
-                    self.setup.parameter
-                )));
-            }
-            Err(error) => {
-                let error = error.into_service_error();
-                if !error.is_parameter_not_found() {
-                    return Err(format!("{error:?}"));
+        let webhook = webhook::parameter(&self.setup.parameter);
+        for name in [&self.setup.parameter, &webhook] {
+            let read = self.ssm.get_parameter().name(name);
+            match read.send().await {
+                Ok(_) => {
+                    return Ok(Some(format!(
+                        "The parameter {} is there already, and a new App's secret is never written over it.",
+                        name
+                    )));
+                }
+                Err(error) => {
+                    let error = error.into_service_error();
+                    if !error.is_parameter_not_found() {
+                        return Err(format!("{error:?}"));
+                    }
                 }
             }
         }
@@ -401,9 +410,9 @@ impl Registering {
             .then(|| "The App's KMS key holds a key already, or cannot take one.".to_owned()))
     }
 
-    /// Puts the client secret into its parameter, and never over one that is there.
-    async fn store_secret(&self, secret: &str) -> Result<(), String> {
-        let put = self.ssm.put_parameter().name(&self.setup.parameter);
+    /// Puts a secret into its parameter, and never over one that is there.
+    async fn store_secret(&self, name: &str, secret: &str) -> Result<(), String> {
+        let put = self.ssm.put_parameter().name(name);
         let put = put.value(secret).r#type(ParameterType::SecureString);
         put.overwrite(false)
             .send()
@@ -612,6 +621,7 @@ impl Issuer {
             client_id: None,
             slug: None,
             secret_stored: false,
+            webhook_stored: false,
             key_imported: false,
             writing_until: None,
             installation_id: None,
@@ -635,8 +645,8 @@ impl Issuer {
             "description": "Signs people in to a zae-tunnel issuer.",
             "redirect_url": format!("{}{CALLBACK}", self.address),
             "callback_urls": [callback],
-            // Off, so nothing is sent to it.
-            "hook_attributes": {"url": format!("{}/github/webhook", self.address), "active": false},
+            // GitHub can still send a setup ping with delivery off (#423).
+            "hook_attributes": {"url": format!("{}{}", self.address, webhook::PATH), "active": false},
             "public": false,
             "default_permissions": {"members": "read"},
             "default_events": [],
@@ -705,6 +715,11 @@ impl Issuer {
                 "At registration its client secret did not reach AWS. The setup wizard asks for a new one, if it has not already.",
             );
         }
+        if !registration.webhook_stored {
+            said += &paragraph(
+                "The webhook secret was not stored. Leave webhook delivery disabled. Sign-in does not depend on pings.",
+            );
+        }
         if !registration.key_imported {
             said += &paragraph(
                 "At registration AWS did not confirm that it holds the App's private key. Installing the App checks it, and where the key did not get there the setup wizard asks for a new one.",
@@ -744,7 +759,7 @@ impl Issuer {
         kept.map_err(|error| tracing::error!(%error, "a registration could not be recorded"))
     }
 
-    /// GitHub's return to the browser: exchanges its code, once, and puts the App's two
+    /// GitHub's return to the browser: exchanges its code, once, and puts the App's
     /// credentials in their places.
     pub(crate) async fn setup_callback(
         &self,
@@ -831,7 +846,20 @@ impl Issuer {
         if self.remember(&registration).await.is_err() {
             return later();
         }
-        match registering.store_secret(&made.client_secret).await {
+        // A missing webhook credential must not discard the two sign-in credentials
+        // GitHub returns only once. The wizard enables pings only after a confirmed write.
+        if let Some(secret) = made.webhook_secret {
+            let parameter = webhook::parameter(&registering.setup.parameter);
+            registration.webhook_stored =
+                registering.store_secret(&parameter, &secret).await.is_ok();
+        }
+        if !registration.webhook_stored {
+            tracing::warn!("the App's webhook secret was not stored");
+        }
+        match registering
+            .store_secret(&registering.setup.parameter, &made.client_secret)
+            .await
+        {
             Ok(()) => {
                 registration.secret_stored = true;
                 // Recorded at once, so that a program that stops in the import leaves the
