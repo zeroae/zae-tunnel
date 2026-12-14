@@ -1700,9 +1700,13 @@ test("the GitHub page bounds a removed person by this issuer's own figures, an a
       removing.includes(`(../reference/construct.md#${setting})`),
       `the bound does not link to ${setting}`,
     );
-  // What was seen of it, and what was not.
-  assert.match(removing, /seen live/);
-  assert.match(removing, /open session[^.]*(was not|not seen)/);
+  // The live measurement used shorter lifetimes than the defaults above.
+  assert.ok(
+    removing.includes(
+      "2026-12-13-live-sign-in-acceptance.md#how-long-a-removed-member-could-still-use-the-tunnel",
+    ),
+    "link to the measured session cutoff in the live acceptance record",
+  );
 
   const lasts = section(GITHUB_PAGE, "How long a sign-in lasts").replace(
     /\s+/g,
@@ -1881,7 +1885,7 @@ test("the GitHub page covers key replacement, overlap cost and the limits of the
   );
 });
 
-test("the GitHub page lists the seven site assumptions an operator checks, each with our answer and what it means for theirs, and says that single sign-on and a child team are claimed nowhere (#383; spec #360, site assumptions)", () => {
+test("the GitHub page lists the seven site assumptions an operator checks, each with our answer and what it means for theirs, and distinguishes inherited team access from untested SAML sign-on (#383, #425)", () => {
   const site = section(GITHUB_PAGE, "What your site must provide");
   const rows = site
     .split("\n")
@@ -1903,10 +1907,27 @@ test("the GitHub page lists the seven site assumptions an operator checks, each 
     assert.match(row[2], /^(Pass|Fail|Unknown)\b/, row[0]);
     assert.notEqual(row[3], "", `${row[0]} says nothing for the reader's site`);
   }
+  const cli = rows.find(([id]) => id === "SA7");
+  assert.match(cli[2], /^Pass\b/, "the published CLI document worked in #384");
   const text = site.replace(/\s+/g, " ");
-  assert.match(text, /Two things are claimed nowhere/);
-  assert.match(text, /SAML single sign-on/);
-  assert.match(text, /child team/);
+  assert.match(text, /SAML single sign-on.*untested/i);
+  assert.match(text, /child team.*parent/i);
+});
+
+test("the GitHub guide distinguishes the two live admission policies (#424, #425)", () => {
+  const policy = section(GITHUB_PAGE, "Say who is admitted");
+  assert.match(policy, /wholeOrganization: true/);
+  assert.match(policy, /child team.*parent/i);
+  const evidence = section(GITHUB_PAGE, "What each claim rests on");
+  const live = evidence
+    .split("\n")
+    .find((line) => line.startsWith("- **Seen live**"));
+  assert.match(live, /organisation-wide admission/);
+  assert.match(live, /child team/);
+  assert.doesNotMatch(
+    evidence,
+    /stand-ins alone.*organisation-wide|Verified by nobody.*child team/,
+  );
 });
 
 test("the GitHub page says what this issuer does not offer, the device authorization grant, dynamic registration and return addresses for signing out, and ends with what each claim rests on (#383; spec #360, decision 33)", () => {
@@ -2002,10 +2023,11 @@ test("the GitHub page says what the setup script prints for the next deploy: the
     /a deploy with the App's values alone removes the broker\./,
   );
   const made = section(GITHUB_PAGE, "Make the GitHub App").replace(/\s+/g, " ");
-  assert.match(made, /it says that this is the issuer-only deploy/);
+  assert.match(made, /only the App settings for the issuer-only deploy/);
+  assert.match(made, /after adding a broker removes the broker/);
   assert.match(
     made,
-    /the broker's `-c organization` and `-c team` with the App's values, and says that a deploy of the App's values alone removes the broker/,
+    /updated context that includes `-c organization` and `-c team` alongside the App settings/,
   );
   const replacing = section(GITHUB_PAGE, "Replacing the App's key").replace(
     /\s+/g,
