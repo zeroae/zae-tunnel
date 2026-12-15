@@ -74,16 +74,18 @@ export async function stack(kind, { env = {}, probe = false, t3 = false, port = 
   const s = { kind, procs: [] };
   s.rec = new Proc('recapp', BIN.recapp, [String(PORTS.rec), String(PORTS.recLog)]);
   await s.rec.next();
-  if (probe) { s.probe = new Proc('probe', 'node', [path.join(here, 'probe.mjs'), String(PORTS.probe)]); }
+  if (probe) { s.probe = new Proc('probe', 'node', [path.join(here, 'probe.mjs'), String(PORTS.probe)]); await s.probe.next(); }
   const eargs = ['--rec-port', String(PORTS.rec), '--probe-port', String(PORTS.probe), ...(t3 ? ['--t3-port', String(PORTS.t3)] : [])];
   s.ends = new Proc('ends', BIN.ends, eargs);
   s.info = JSON.parse(await s.ends.next(30000));
-  const t0 = Date.now();
-  s.edge = new Proc('edge', BIN[kind], [s.info.broker, s.info.token, String(port), ...HOSTARGS], { ...process.env, ...env });
-  s.edgeStart = s.edge.next(20000).then(() => Date.now() - t0);
-  await s.edgeStart;
-  s.startMs = await s.edgeStart;
   s.port = port;
+  s.startEdge = async () => {
+    const t0 = Date.now();
+    s.edge = new Proc('edge', BIN[kind], [s.info.broker, s.info.token, String(port), ...HOSTARGS], { ...process.env, ...env });
+    await s.edge.next(20000);
+    s.startMs = Date.now() - t0;
+  };
+  await s.startEdge();
   s.mint = async (host = HOSTS.rec, owner = 'alice') => { const [id, key] = (await s.edge.ask(`mint ${owner} ${host}`)).split(' '); return { id: Number(id), key }; };
   s.end = async (id) => s.edge.ask(`end ${id}`);
   s.stop = async () => { for (const p of [s.edge, s.probe, s.ends, s.rec]) if (p) await p.stop(); };

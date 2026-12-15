@@ -5,8 +5,8 @@
  "sessionA": {
   "connections": 25,
   "closedWithin1s": 25,
-  "slowestMs": 1,
-  "medianMs": 1
+  "slowestMs": 2,
+  "medianMs": 2
  },
  "sessionB": {
   "connections": 25,

@@ -1,0 +1,10 @@
+import fs from 'node:fs';
+import { execFileSync } from 'node:child_process';
+import { stack, HOSTS, work } from './lib.mjs';
+const kind = process.argv[2];
+const s = await stack(kind); const k = (await s.mint(HOSTS.app)).key;
+fs.writeFileSync(`${work}/up50`, Buffer.alloc(50_000_000, 7));
+const t = (extra) => { const t0 = Date.now(); execFileSync('curl', ['-s', '-o', '/dev/null', '-H', `Host: ${HOSTS.app}`, '-H', `Cookie: __Host-zae=${k}`, ...extra, '-X', 'POST', '--data-binary', `@${work}/up50`, `http://127.0.0.1:${s.port}/sink`]); return Date.now() - t0; };
+const out = { kind, upload50MB_ms_default_curl: t([]), upload50MB_ms_without_Expect: t(['-H', 'Expect:']) };
+console.log(JSON.stringify(out)); fs.appendFileSync(new URL('../results/expect.jsonl', import.meta.url), JSON.stringify(out) + '\n');
+fs.rmSync(`${work}/up50`); await s.stop();

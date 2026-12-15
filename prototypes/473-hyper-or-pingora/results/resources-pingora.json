@@ -1,0 +1,92 @@
+{
+  "kind": "pingora",
+  "steps": {
+    "at rest, 5 s after start": {
+      "wallS": 5,
+      "cpuS": 0,
+      "rssMB": 7.5,
+      "peakRssMB": 7.5,
+      "threads": 5
+    },
+    "200 small requests, one after another (probe /whoami)": {
+      "wallS": 1.53,
+      "cpuS": 0.1,
+      "rssMB": 7.6,
+      "peakRssMB": 7.6,
+      "threads": 5
+    },
+    "100 MB carried down (test app /source/100000000)": {
+      "wallS": 0.45,
+      "cpuS": 0.29,
+      "rssMB": 9.6,
+      "peakRssMB": 9.6,
+      "threads": 5,
+      "bytes": 100000000
+    },
+    "50 MB carried up (test app /sink)": {
+      "wallS": 1.42,
+      "cpuS": 0.16,
+      "rssMB": 9.7,
+      "peakRssMB": 9.7,
+      "threads": 5,
+      "report": "50000000 457d2"
+    },
+    "20 parallel streams of 5 MB": {
+      "wallS": 0.41,
+      "cpuS": 0.25,
+      "rssMB": 20,
+      "peakRssMB": 20,
+      "threads": 5
+    },
+    "100 idle WebSockets open for 20 s (probe /ws, a tick a second)": {
+      "wallS": 21.02,
+      "cpuS": 0.16,
+      "rssMB": 29.6,
+      "peakRssMB": 29.6,
+      "threads": 5,
+      "open": 100,
+      "duringRssMB": 29.6
+    },
+    "100 MB carried down while 100 WebSockets are open": {
+      "wallS": 3.46,
+      "cpuS": 0.3,
+      "rssMB": 35.7,
+      "peakRssMB": 35.7,
+      "threads": 5,
+      "bytes": 100000000,
+      "open": 100
+    }
+  },
+  "firstRequest": [
+    {
+      "firstLineMs": 6,
+      "firstAnswerMs": 252,
+      "tries": 1,
+      "status": "200"
+    },
+    {
+      "firstLineMs": 7,
+      "firstAnswerMs": 213,
+      "tries": 1,
+      "status": "200"
+    },
+    {
+      "firstLineMs": 4,
+      "firstAnswerMs": 215,
+      "tries": 2,
+      "status": "200"
+    },
+    {
+      "firstLineMs": 5,
+      "firstAnswerMs": 214,
+      "tries": 2,
+      "status": "200"
+    },
+    {
+      "firstLineMs": 5,
+      "firstAnswerMs": 214,
+      "tries": 2,
+      "status": "200"
+    }
+  ]
+}

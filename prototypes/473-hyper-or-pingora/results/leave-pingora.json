@@ -30,22 +30,22 @@
    "statuses": [
     502
    ],
-   "answeredAtMs": 3009,
-   "closedAtMs": 3010,
+   "answeredAtMs": 3006,
+   "closedAtMs": 3006,
    "closed": true
   },
   "upload-stalls (9 s watched)": {
    "statuses": [
     502
    ],
-   "answeredAtMs": 3218,
-   "closedAtMs": 3219,
+   "answeredAtMs": 3214,
+   "closedAtMs": 3215,
    "closed": true
   },
   "head-stalls (12 s watched; header timeout set to 3 s where settable)": {
    "statuses": [],
    "answeredAtMs": null,
-   "closedAtMs": 12007,
+   "closedAtMs": 12006,
    "closed": false,
    "got": ""
   },
@@ -66,8 +66,8 @@
    "statuses": [
     200
    ],
-   "answeredAtMs": 8048,
-   "closedAtMs": 12005,
+   "answeredAtMs": 8050,
+   "closedAtMs": 12004,
    "text": "HTTP/1.1 200 OK Content-Length: 2 Date: Tue, 15 Dec 2026 1"
   }
  }

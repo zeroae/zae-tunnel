@@ -1,0 +1,2 @@
+{"kind":"hyper","after1s":{"connections":50,"stillOpen":0,"reusedByLaterRequests":0}}
+{"kind":"pingora","after1s":{"connections":50,"stillOpen":1,"reusedByLaterRequests":0},"after75s":{"connections":50,"stillOpen":1,"reusedByLaterRequests":0}}

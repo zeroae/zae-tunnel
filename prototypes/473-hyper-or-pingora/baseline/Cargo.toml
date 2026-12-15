@@ -1,0 +1,15 @@
+# PROTOTYPE for issue 473, throwaway. The part that both edges share and nothing else, to measure the rest against.
+[workspace]
+
+[package]
+name = "edge-baseline"
+version = "0.0.0"
+edition = "2024"
+publish = false
+
+[profile.release]
+strip = true
+
+[dependencies]
+edge-shared = { path = "../shared" }
+tokio = { version = "1", features = ["rt-multi-thread", "net", "time", "macros"] }

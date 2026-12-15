@@ -13,9 +13,11 @@
     200
    ],
    "visitorClosed": false,
-   "visitorMs": 951,
+   "visitorMs": 995,
    "appBytes": 134,
    "appRequests": 1,
+   "appConnections": 1,
+   "appConnReusedFromEarlierCase": 0,
    "appRaw": [
     "GET /ok HTTP/1.1\\r\\nhost: rec.tunnels.test\\r\\nx-forwarded-for: 127.0.0.1\\r\\nx-forwarded-proto: https\\r\\nx-forwarded-host: rec.tunnels.test\\r\\n\\r\\n"
    ],
@@ -32,9 +34,11 @@
     404
    ],
    "visitorClosed": false,
-   "visitorMs": 903,
+   "visitorMs": 902,
    "appBytes": 0,
    "appRequests": 0,
+   "appConnections": 0,
+   "appConnReusedFromEarlierCase": 0,
    "appRaw": [],
    "unparsed": 0,
    "notes": []
@@ -52,6 +56,8 @@
    "visitorMs": 901,
    "appBytes": 0,
    "appRequests": 0,
+   "appConnections": 0,
+   "appConnReusedFromEarlierCase": 0,
    "appRaw": [],
    "unparsed": 0,
    "notes": []
@@ -66,9 +72,11 @@
     200
    ],
    "visitorClosed": false,
-   "visitorMs": 902,
+   "visitorMs": 901,
    "appBytes": 134,
    "appRequests": 1,
+   "appConnections": 1,
+   "appConnReusedFromEarlierCase": 0,
    "appRaw": [
     "GET /ok HTTP/1.1\\r\\nhost: REC.Tunnels.TEST\\r\\nx-forwarded-for: 127.0.0.1\\r\\nx-forwarded-proto: https\\r\\nx-forwarded-host: REC.Tunnels.TEST\\r\\n\\r\\n"
    ],
@@ -85,9 +93,11 @@
     401
    ],
    "visitorClosed": false,
-   "visitorMs": 901,
+   "visitorMs": 902,
    "appBytes": 0,
    "appRequests": 0,
+   "appConnections": 0,
+   "appConnReusedFromEarlierCase": 0,
    "appRaw": [],
    "unparsed": 0,
    "notes": []
@@ -102,9 +112,11 @@
     303
    ],
    "visitorClosed": false,
-   "visitorMs": 905,
+   "visitorMs": 904,
    "appBytes": 0,
    "appRequests": 0,
+   "appConnections": 0,
+   "appConnReusedFromEarlierCase": 0,
    "appRaw": [],
    "unparsed": 0,
    "notes": []
@@ -122,6 +134,8 @@
    "visitorMs": 901,
    "appBytes": 0,
    "appRequests": 0,
+   "appConnections": 0,
+   "appConnReusedFromEarlierCase": 0,
    "appRaw": [],
    "unparsed": 0,
    "notes": []
@@ -136,9 +150,11 @@
     401
    ],
    "visitorClosed": false,
-   "visitorMs": 902,
+   "visitorMs": 901,
    "appBytes": 0,
    "appRequests": 0,
+   "appConnections": 0,
+   "appConnReusedFromEarlierCase": 0,
    "appRaw": [],
    "unparsed": 0,
    "notes": []
@@ -153,9 +169,11 @@
     200
    ],
    "visitorClosed": false,
-   "visitorMs": 902,
+   "visitorMs": 901,
    "appBytes": 134,
    "appRequests": 1,
+   "appConnections": 1,
+   "appConnReusedFromEarlierCase": 0,
    "appRaw": [
     "GET /ok HTTP/1.1\\r\\nhost: pub.tunnels.test\\r\\nx-forwarded-for: 127.0.0.1\\r\\nx-forwarded-proto: https\\r\\nx-forwarded-host: pub.tunnels.test\\r\\n\\r\\n"
    ],
@@ -175,6 +193,8 @@
    "visitorMs": 901,
    "appBytes": 0,
    "appRequests": 0,
+   "appConnections": 0,
+   "appConnReusedFromEarlierCase": 0,
    "appRaw": [],
    "unparsed": 0,
    "notes": []
@@ -189,9 +209,11 @@
     401
    ],
    "visitorClosed": false,
-   "visitorMs": 902,
+   "visitorMs": 901,
    "appBytes": 0,
    "appRequests": 0,
+   "appConnections": 0,
+   "appConnReusedFromEarlierCase": 0,
    "appRaw": [],
    "unparsed": 0,
    "notes": []
@@ -206,9 +228,11 @@
     401
    ],
    "visitorClosed": false,
-   "visitorMs": 902,
+   "visitorMs": 901,
    "appBytes": 0,
    "appRequests": 0,
+   "appConnections": 0,
+   "appConnReusedFromEarlierCase": 0,
    "appRaw": [],
    "unparsed": 0,
    "notes": []
@@ -223,9 +247,11 @@
     401
    ],
    "visitorClosed": false,
-   "visitorMs": 902,
+   "visitorMs": 901,
    "appBytes": 0,
    "appRequests": 0,
+   "appConnections": 0,
+   "appConnReusedFromEarlierCase": 0,
    "appRaw": [],
    "unparsed": 0,
    "notes": []
@@ -240,9 +266,11 @@
     401
    ],
    "visitorClosed": false,
-   "visitorMs": 902,
+   "visitorMs": 901,
    "appBytes": 0,
    "appRequests": 0,
+   "appConnections": 0,
+   "appConnReusedFromEarlierCase": 0,
    "appRaw": [],
    "unparsed": 0,
    "notes": []
@@ -257,9 +285,11 @@
     200
    ],
    "visitorClosed": false,
-   "visitorMs": 902,
+   "visitorMs": 901,
    "appBytes": 152,
    "appRequests": 1,
+   "appConnections": 1,
+   "appConnReusedFromEarlierCase": 0,
    "appRaw": [
     "GET /ok HTTP/1.1\\r\\nhost: rec.tunnels.test\\r\\ncookie: a=1; b=2\\r\\nx-forwarded-for: 127.0.0.1\\r\\nx-forwarded-proto: https\\r\\nx-forwarded-host: rec.tunnels.test\\r\\n\\r\\n"
    ],
@@ -279,6 +309,8 @@
    "visitorMs": 902,
    "appBytes": 147,
    "appRequests": 1,
+   "appConnections": 1,
+   "appConnReusedFromEarlierCase": 0,
    "appRaw": [
     "GET /ok HTTP/1.1\\r\\nhost: pub.tunnels.test\\r\\ncookie: c=3\\r\\nx-forwarded-for: 127.0.0.1\\r\\nx-forwarded-proto: https\\r\\nx-forwarded-host: pub.tunnels.test\\r\\n\\r\\n"
    ],
@@ -298,6 +330,8 @@
    "visitorMs": 902,
    "appBytes": 0,
    "appRequests": 0,
+   "appConnections": 0,
+   "appConnReusedFromEarlierCase": 0,
    "appRaw": [],
    "unparsed": 0,
    "notes": []
@@ -315,6 +349,8 @@
    "visitorMs": 901,
    "appBytes": 0,
    "appRequests": 0,
+   "appConnections": 0,
+   "appConnReusedFromEarlierCase": 0,
    "appRaw": [],
    "unparsed": 0,
    "notes": []
@@ -332,6 +368,8 @@
    "visitorMs": 901,
    "appBytes": 0,
    "appRequests": 0,
+   "appConnections": 0,
+   "appConnReusedFromEarlierCase": 0,
    "appRaw": [],
    "unparsed": 0,
    "notes": []
@@ -346,9 +384,11 @@
     403
    ],
    "visitorClosed": false,
-   "visitorMs": 903,
+   "visitorMs": 902,
    "appBytes": 0,
    "appRequests": 0,
+   "appConnections": 0,
+   "appConnReusedFromEarlierCase": 0,
    "appRaw": [],
    "unparsed": 0,
    "notes": []
@@ -363,9 +403,11 @@
     200
    ],
    "visitorClosed": false,
-   "visitorMs": 903,
+   "visitorMs": 902,
    "appBytes": 253,
    "appRequests": 1,
+   "appConnections": 1,
+   "appConnReusedFromEarlierCase": 0,
    "appRaw": [
     "GET /ok HTTP/1.1\\r\\nhost: rec.tunnels.test\\r\\naccept: text/html\\r\\nsec-fetch-site: cross-site\\r\\nsec-fetch-mode: navigate\\r\\nsec-fetch-dest: document\\r\\nsec-fetch-user: ?1\\r\\nx-forwarded-for: 127.0.0.1\\r\\nx-forwarded-proto: https\\r\\nx-forwarded-host: rec.tunnels.test\\r\\n\\r\\n"
    ],
@@ -382,9 +424,11 @@
     200
    ],
    "visitorClosed": false,
-   "visitorMs": 902,
+   "visitorMs": 901,
    "appBytes": 225,
    "appRequests": 1,
+   "appConnections": 1,
+   "appConnReusedFromEarlierCase": 0,
    "appRaw": [
     "GET /ok HTTP/1.1\\r\\nhost: rec.tunnels.test\\r\\norigin: https://rec.tunnels.test:28443\\r\\nsec-fetch-site: same-origin\\r\\nsec-fetch-mode: cors\\r\\nx-forwarded-for: 127.0.0.1\\r\\nx-forwarded-proto: https\\r\\nx-forwarded-host: rec.tunnels.test\\r\\n\\r\\n"
    ],
@@ -404,6 +448,8 @@
    "visitorMs": 901,
    "appBytes": 0,
    "appRequests": 0,
+   "appConnections": 0,
+   "appConnReusedFromEarlierCase": 0,
    "appRaw": [],
    "unparsed": 0,
    "notes": []
@@ -421,6 +467,8 @@
    "visitorMs": 901,
    "appBytes": 0,
    "appRequests": 0,
+   "appConnections": 0,
+   "appConnReusedFromEarlierCase": 0,
    "appRaw": [],
    "unparsed": 0,
    "notes": []
@@ -435,9 +483,11 @@
     200
    ],
    "visitorClosed": false,
-   "visitorMs": 901,
+   "visitorMs": 902,
    "appBytes": 214,
    "appRequests": 1,
+   "appConnections": 1,
+   "appConnReusedFromEarlierCase": 0,
    "appRaw": [
     "GET /ok HTTP/1.1\\r\\nhost: pub.tunnels.test\\r\\nsec-fetch-site: cross-site\\r\\nsec-fetch-mode: cors\\r\\norigin: https://evil.example\\r\\nx-forwarded-for: 127.0.0.1\\r\\nx-forwarded-proto: https\\r\\nx-forwarded-host: pub.tunnels.test\\r\\n\\r\\n"
    ],
@@ -454,9 +504,11 @@
     200
    ],
    "visitorClosed": false,
-   "visitorMs": 901,
+   "visitorMs": 902,
    "appBytes": 203,
    "appRequests": 1,
+   "appConnections": 1,
+   "appConnReusedFromEarlierCase": 0,
    "appRaw": [
     "GET /ok HTTP/1.1\\r\\nhost: rec.tunnels.test\\r\\nsec-fetch-site: same-origin\\r\\norigin: https://rec.tunnels.test:28443\\r\\nx-forwarded-for: 127.0.0.1\\r\\nx-forwarded-proto: https\\r\\nx-forwarded-host: rec.tunnels.test\\r\\n\\r\\n"
    ],
@@ -473,9 +525,11 @@
     200
    ],
    "visitorClosed": false,
-   "visitorMs": 901,
+   "visitorMs": 902,
    "appBytes": 155,
    "appRequests": 1,
+   "appConnections": 1,
+   "appConnReusedFromEarlierCase": 0,
    "appRaw": [
     "GET /ok HTTP/1.1\\r\\nhost: rec.tunnels.test\\r\\nx-forwarded-port: 1\\r\\nx-forwarded-for: 127.0.0.1\\r\\nx-forwarded-proto: https\\r\\nx-forwarded-host: rec.tunnels.test\\r\\n\\r\\n"
    ],
@@ -494,9 +548,11 @@
     200
    ],
    "visitorClosed": false,
-   "visitorMs": 902,
+   "visitorMs": 901,
    "appBytes": 178,
    "appRequests": 1,
+   "appConnections": 1,
+   "appConnReusedFromEarlierCase": 0,
    "appRaw": [
     "GET /ok HTTP/1.1\\r\\nhost: rec.tunnels.test\\r\\nx-real-ip: 6.6.6.6\\r\\nforwarded: for=6.6.6.6\\r\\nx-forwarded-for: 127.0.0.1\\r\\nx-forwarded-proto: https\\r\\nx-forwarded-host: rec.tunnels.test\\r\\n\\r\\n"
    ],
@@ -515,9 +571,11 @@
     200
    ],
    "visitorClosed": false,
-   "visitorMs": 901,
+   "visitorMs": 902,
    "appBytes": 134,
    "appRequests": 1,
+   "appConnections": 1,
+   "appConnReusedFromEarlierCase": 0,
    "appRaw": [
     "GET /ok HTTP/1.1\\r\\nhost: rec.tunnels.test\\r\\nx-forwarded-for: 127.0.0.1\\r\\nx-forwarded-proto: https\\r\\nx-forwarded-host: rec.tunnels.test\\r\\n\\r\\n"
    ],
@@ -536,9 +594,11 @@
     200
    ],
    "visitorClosed": false,
-   "visitorMs": 901,
+   "visitorMs": 902,
    "appBytes": 159,
    "appRequests": 1,
+   "appConnections": 1,
+   "appConnReusedFromEarlierCase": 0,
    "appRaw": [
     "POST /ok HTTP/1.1\\r\\nhost: rec.tunnels.test\\r\\nx-forwarded-for: 127.0.0.1\\r\\nx-forwarded-proto: https\\r\\nx-forwarded-host: rec.tunnels.test\\r\\ncontent-length: 5\\r\\n\\r\\nhello"
    ],
@@ -555,9 +615,11 @@
     200
    ],
    "visitorClosed": false,
-   "visitorMs": 901,
+   "visitorMs": 902,
    "appBytes": 0,
    "appRequests": 0,
+   "appConnections": 0,
+   "appConnReusedFromEarlierCase": 0,
    "appRaw": [],
    "unparsed": 0,
    "notes": []
@@ -572,9 +634,11 @@
     400
    ],
    "visitorClosed": false,
-   "visitorMs": 901,
+   "visitorMs": 902,
    "appBytes": 0,
    "appRequests": 0,
+   "appConnections": 0,
+   "appConnReusedFromEarlierCase": 0,
    "appRaw": [],
    "unparsed": 0,
    "notes": []
@@ -592,6 +656,8 @@
    "visitorMs": 902,
    "appBytes": 0,
    "appRequests": 0,
+   "appConnections": 0,
+   "appConnReusedFromEarlierCase": 0,
    "appRaw": [],
    "unparsed": 0,
    "notes": []
@@ -609,6 +675,8 @@
    "visitorMs": 901,
    "appBytes": 0,
    "appRequests": 0,
+   "appConnections": 0,
+   "appConnReusedFromEarlierCase": 0,
    "appRaw": [],
    "unparsed": 0,
    "notes": []
@@ -623,9 +691,11 @@
     200
    ],
    "visitorClosed": true,
-   "visitorMs": 1,
+   "visitorMs": 2,
    "appBytes": 168,
    "appRequests": 1,
+   "appConnections": 1,
+   "appConnReusedFromEarlierCase": 0,
    "appRaw": [
     "POST /ok HTTP/1.1\\r\\nhost: rec.tunnels.test\\r\\nx-forwarded-for: 127.0.0.1\\r\\nx-forwarded-proto: https\\r\\nx-forwarded-host: rec.tunnels.test\\r\\ntransfer-encoding: chunked\\r\\n\\r\\n0\\r\\n\\r\\n"
    ],
@@ -642,9 +712,11 @@
     200
    ],
    "visitorClosed": true,
-   "visitorMs": 1,
+   "visitorMs": 2,
    "appBytes": 168,
    "appRequests": 1,
+   "appConnections": 1,
+   "appConnReusedFromEarlierCase": 0,
    "appRaw": [
     "POST /ok HTTP/1.1\\r\\nhost: rec.tunnels.test\\r\\nx-forwarded-for: 127.0.0.1\\r\\nx-forwarded-proto: https\\r\\nx-forwarded-host: rec.tunnels.test\\r\\ntransfer-encoding: chunked\\r\\n\\r\\n0\\r\\n\\r\\n"
    ],
@@ -664,6 +736,8 @@
    "visitorMs": 0,
    "appBytes": 0,
    "appRequests": 0,
+   "appConnections": 0,
+   "appConnReusedFromEarlierCase": 0,
    "appRaw": [],
    "unparsed": 0,
    "notes": []
@@ -681,6 +755,8 @@
    "visitorMs": 1,
    "appBytes": 0,
    "appRequests": 0,
+   "appConnections": 0,
+   "appConnReusedFromEarlierCase": 0,
    "appRaw": [],
    "unparsed": 0,
    "notes": []
@@ -695,9 +771,11 @@
     400
    ],
    "visitorClosed": true,
-   "visitorMs": 1,
+   "visitorMs": 0,
    "appBytes": 0,
    "appRequests": 0,
+   "appConnections": 0,
+   "appConnReusedFromEarlierCase": 0,
    "appRaw": [],
    "unparsed": 0,
    "notes": []
@@ -713,9 +791,11 @@
     401
    ],
    "visitorClosed": false,
-   "visitorMs": 901,
+   "visitorMs": 902,
    "appBytes": 159,
    "appRequests": 1,
+   "appConnections": 1,
+   "appConnReusedFromEarlierCase": 0,
    "appRaw": [
     "POST /ok HTTP/1.1\\r\\nhost: rec.tunnels.test\\r\\nx-forwarded-for: 127.0.0.1\\r\\nx-forwarded-proto: https\\r\\nx-forwarded-host: rec.tunnels.test\\r\\ncontent-length: 5\\r\\n\\r\\nhello"
    ],
@@ -732,9 +812,11 @@
     400
    ],
    "visitorClosed": true,
-   "visitorMs": 0,
+   "visitorMs": 1,
    "appBytes": 0,
    "appRequests": 0,
+   "appConnections": 0,
+   "appConnReusedFromEarlierCase": 0,
    "appRaw": [],
    "unparsed": 0,
    "notes": []
@@ -749,9 +831,11 @@
     400
    ],
    "visitorClosed": true,
-   "visitorMs": 0,
+   "visitorMs": 1,
    "appBytes": 0,
    "appRequests": 0,
+   "appConnections": 0,
+   "appConnReusedFromEarlierCase": 0,
    "appRaw": [],
    "unparsed": 0,
    "notes": []
@@ -769,6 +853,8 @@
    "visitorMs": 1,
    "appBytes": 0,
    "appRequests": 0,
+   "appConnections": 0,
+   "appConnReusedFromEarlierCase": 0,
    "appRaw": [],
    "unparsed": 0,
    "notes": []
@@ -786,6 +872,8 @@
    "visitorMs": 1,
    "appBytes": 0,
    "appRequests": 0,
+   "appConnections": 0,
+   "appConnReusedFromEarlierCase": 0,
    "appRaw": [],
    "unparsed": 0,
    "notes": []
@@ -803,6 +891,8 @@
    "visitorMs": 1,
    "appBytes": 0,
    "appRequests": 0,
+   "appConnections": 0,
+   "appConnReusedFromEarlierCase": 0,
    "appRaw": [],
    "unparsed": 0,
    "notes": []
@@ -820,6 +910,8 @@
    "visitorMs": 1,
    "appBytes": 0,
    "appRequests": 0,
+   "appConnections": 0,
+   "appConnReusedFromEarlierCase": 0,
    "appRaw": [],
    "unparsed": 0,
    "notes": []
@@ -837,6 +929,8 @@
    "visitorMs": 1,
    "appBytes": 0,
    "appRequests": 0,
+   "appConnections": 0,
+   "appConnReusedFromEarlierCase": 0,
    "appRaw": [],
    "unparsed": 0,
    "notes": []
@@ -854,6 +948,8 @@
    "visitorMs": 1,
    "appBytes": 0,
    "appRequests": 0,
+   "appConnections": 0,
+   "appConnReusedFromEarlierCase": 0,
    "appRaw": [],
    "unparsed": 0,
    "notes": []
@@ -869,9 +965,11 @@
     401
    ],
    "visitorClosed": false,
-   "visitorMs": 943,
+   "visitorMs": 901,
    "appBytes": 168,
    "appRequests": 1,
+   "appConnections": 1,
+   "appConnReusedFromEarlierCase": 0,
    "appRaw": [
     "POST /ok HTTP/1.1\\r\\nhost: rec.tunnels.test\\r\\nx-forwarded-for: 127.0.0.1\\r\\nx-forwarded-proto: https\\r\\nx-forwarded-host: rec.tunnels.test\\r\\ntransfer-encoding: chunked\\r\\n\\r\\n0\\r\\n\\r\\n"
    ],
@@ -892,6 +990,8 @@
    "visitorMs": 942,
    "appBytes": 178,
    "appRequests": 1,
+   "appConnections": 1,
+   "appConnReusedFromEarlierCase": 0,
    "appRaw": [
     "POST /ok HTTP/1.1\\r\\nhost: rec.tunnels.test\\r\\nx-forwarded-for: 127.0.0.1\\r\\nx-forwarded-proto: https\\r\\nx-forwarded-host: rec.tunnels.test\\r\\ntransfer-encoding: chunked\\r\\n\\r\\n5\\r\\nhello\\r\\n0\\r\\n\\r\\n"
    ],
@@ -909,9 +1009,11 @@
     401
    ],
    "visitorClosed": false,
-   "visitorMs": 902,
+   "visitorMs": 901,
    "appBytes": 168,
    "appRequests": 1,
+   "appConnections": 1,
+   "appConnReusedFromEarlierCase": 0,
    "appRaw": [
     "POST /ok HTTP/1.1\\r\\nhost: rec.tunnels.test\\r\\nx-forwarded-for: 127.0.0.1\\r\\nx-forwarded-proto: https\\r\\nx-forwarded-host: rec.tunnels.test\\r\\ntransfer-encoding: chunked\\r\\n\\r\\n0\\r\\n\\r\\n"
    ],
@@ -932,6 +1034,8 @@
    "visitorMs": 902,
    "appBytes": 168,
    "appRequests": 1,
+   "appConnections": 1,
+   "appConnReusedFromEarlierCase": 0,
    "appRaw": [
     "POST /ok HTTP/1.1\\r\\nhost: rec.tunnels.test\\r\\nx-forwarded-for: 127.0.0.1\\r\\nx-forwarded-proto: https\\r\\nx-forwarded-host: rec.tunnels.test\\r\\ntransfer-encoding: chunked\\r\\n\\r\\n0\\r\\n\\r\\n"
    ],
@@ -951,6 +1055,8 @@
    "visitorMs": 1,
    "appBytes": 0,
    "appRequests": 0,
+   "appConnections": 0,
+   "appConnReusedFromEarlierCase": 0,
    "appRaw": [],
    "unparsed": 0,
    "notes": []
@@ -968,6 +1074,8 @@
    "visitorMs": 1,
    "appBytes": 0,
    "appRequests": 0,
+   "appConnections": 0,
+   "appConnReusedFromEarlierCase": 0,
    "appRaw": [],
    "unparsed": 0,
    "notes": []
@@ -982,9 +1090,11 @@
     400
    ],
    "visitorClosed": true,
-   "visitorMs": 1,
+   "visitorMs": 0,
    "appBytes": 0,
    "appRequests": 0,
+   "appConnections": 0,
+   "appConnReusedFromEarlierCase": 0,
    "appRaw": [],
    "unparsed": 0,
    "notes": []
@@ -999,9 +1109,11 @@
     400
    ],
    "visitorClosed": true,
-   "visitorMs": 0,
+   "visitorMs": 1,
    "appBytes": 0,
    "appRequests": 0,
+   "appConnections": 0,
+   "appConnReusedFromEarlierCase": 0,
    "appRaw": [],
    "unparsed": 0,
    "notes": []
@@ -1016,9 +1128,11 @@
     502
    ],
    "visitorClosed": true,
-   "visitorMs": 3,
+   "visitorMs": 2,
    "appBytes": 0,
    "appRequests": 0,
+   "appConnections": 0,
+   "appConnReusedFromEarlierCase": 0,
    "appRaw": [],
    "unparsed": 0,
    "notes": []
@@ -1033,9 +1147,11 @@
     502
    ],
    "visitorClosed": true,
-   "visitorMs": 0,
+   "visitorMs": 1,
    "appBytes": 0,
    "appRequests": 0,
+   "appConnections": 0,
+   "appConnReusedFromEarlierCase": 0,
    "appRaw": [],
    "unparsed": 0,
    "notes": []
@@ -1050,9 +1166,11 @@
     502
    ],
    "visitorClosed": true,
-   "visitorMs": 0,
+   "visitorMs": 1,
    "appBytes": 173,
    "appRequests": 0,
+   "appConnections": 1,
+   "appConnReusedFromEarlierCase": 0,
    "appRaw": [
     "POST /ok HTTP/1.1\\r\\nhost: rec.tunnels.test\\r\\nx-forwarded-for: 127.0.0.1\\r\\nx-forwarded-proto: https\\r\\nx-forwarded-host: rec.tunnels.test\\r\\ntransfer-encoding: chunked\\r\\n\\r\\n5\\r\\nhello\\r\\n"
    ],
@@ -1071,9 +1189,11 @@
     502
    ],
    "visitorClosed": true,
-   "visitorMs": 1,
+   "visitorMs": 0,
    "appBytes": 173,
    "appRequests": 0,
+   "appConnections": 1,
+   "appConnReusedFromEarlierCase": 0,
    "appRaw": [
     "POST /ok HTTP/1.1\\r\\nhost: rec.tunnels.test\\r\\nx-forwarded-for: 127.0.0.1\\r\\nx-forwarded-proto: https\\r\\nx-forwarded-host: rec.tunnels.test\\r\\ntransfer-encoding: chunked\\r\\n\\r\\n5\\r\\nhello\\r\\n"
    ],
@@ -1095,6 +1215,8 @@
    "visitorMs": 1,
    "appBytes": 171,
    "appRequests": 0,
+   "appConnections": 1,
+   "appConnReusedFromEarlierCase": 0,
    "appRaw": [
     "POST /ok HTTP/1.1\\r\\nhost: rec.tunnels.test\\r\\nx-forwarded-for: 127.0.0.1\\r\\nx-forwarded-proto: https\\r\\nx-forwarded-host: rec.tunnels.test\\r\\ntransfer-encoding: chunked\\r\\n\\r\\n3\\r\\nhel\\r\\n"
    ],
@@ -1113,9 +1235,11 @@
     502
    ],
    "visitorClosed": true,
-   "visitorMs": 1,
+   "visitorMs": 0,
    "appBytes": 0,
    "appRequests": 0,
+   "appConnections": 0,
+   "appConnReusedFromEarlierCase": 0,
    "appRaw": [],
    "unparsed": 0,
    "notes": []
@@ -1130,9 +1254,11 @@
     502
    ],
    "visitorClosed": true,
-   "visitorMs": 1,
+   "visitorMs": 0,
    "appBytes": 0,
    "appRequests": 0,
+   "appConnections": 0,
+   "appConnReusedFromEarlierCase": 0,
    "appRaw": [],
    "unparsed": 0,
    "notes": []
@@ -1148,9 +1274,11 @@
     401
    ],
    "visitorClosed": false,
-   "visitorMs": 902,
+   "visitorMs": 901,
    "appBytes": 178,
    "appRequests": 1,
+   "appConnections": 1,
+   "appConnReusedFromEarlierCase": 0,
    "appRaw": [
     "POST /ok HTTP/1.1\\r\\nhost: rec.tunnels.test\\r\\nx-forwarded-for: 127.0.0.1\\r\\nx-forwarded-proto: https\\r\\nx-forwarded-host: rec.tunnels.test\\r\\ntransfer-encoding: chunked\\r\\n\\r\\n5\\r\\nhello\\r\\n0\\r\\n\\r\\n"
    ],
@@ -1168,9 +1296,11 @@
     401
    ],
    "visitorClosed": false,
-   "visitorMs": 902,
+   "visitorMs": 942,
    "appBytes": 178,
    "appRequests": 1,
+   "appConnections": 1,
+   "appConnReusedFromEarlierCase": 0,
    "appRaw": [
     "POST /ok HTTP/1.1\\r\\nhost: rec.tunnels.test\\r\\nx-forwarded-for: 127.0.0.1\\r\\nx-forwarded-proto: https\\r\\nx-forwarded-host: rec.tunnels.test\\r\\ntransfer-encoding: chunked\\r\\n\\r\\n5\\r\\nhello\\r\\n0\\r\\n\\r\\n"
    ],
@@ -1190,6 +1320,8 @@
    "visitorMs": 0,
    "appBytes": 0,
    "appRequests": 0,
+   "appConnections": 0,
+   "appConnReusedFromEarlierCase": 0,
    "appRaw": [],
    "unparsed": 0,
    "notes": []
@@ -1204,9 +1336,11 @@
     200
    ],
    "visitorClosed": true,
-   "visitorMs": 1,
+   "visitorMs": 2,
    "appBytes": 134,
    "appRequests": 1,
+   "appConnections": 1,
+   "appConnReusedFromEarlierCase": 0,
    "appRaw": [
     "GET /ok HTTP/1.1\\r\\nhost: rec.tunnels.test\\r\\nx-forwarded-for: 127.0.0.1\\r\\nx-forwarded-proto: https\\r\\nx-forwarded-host: rec.tunnels.test\\r\\n\\r\\n"
    ],
@@ -1223,9 +1357,11 @@
     400
    ],
    "visitorClosed": true,
-   "visitorMs": 1,
+   "visitorMs": 0,
    "appBytes": 0,
    "appRequests": 0,
+   "appConnections": 0,
+   "appConnReusedFromEarlierCase": 0,
    "appRaw": [],
    "unparsed": 0,
    "notes": []
@@ -1243,6 +1379,8 @@
    "visitorMs": 901,
    "appBytes": 0,
    "appRequests": 0,
+   "appConnections": 0,
+   "appConnReusedFromEarlierCase": 0,
    "appRaw": [],
    "unparsed": 0,
    "notes": []
@@ -1260,6 +1398,8 @@
    "visitorMs": 902,
    "appBytes": 0,
    "appRequests": 0,
+   "appConnections": 0,
+   "appConnReusedFromEarlierCase": 0,
    "appRaw": [],
    "unparsed": 0,
    "notes": []
@@ -1277,6 +1417,8 @@
    "visitorMs": 901,
    "appBytes": 0,
    "appRequests": 0,
+   "appConnections": 0,
+   "appConnReusedFromEarlierCase": 0,
    "appRaw": [],
    "unparsed": 0,
    "notes": []
@@ -1291,9 +1433,11 @@
     400
    ],
    "visitorClosed": false,
-   "visitorMs": 903,
+   "visitorMs": 902,
    "appBytes": 0,
    "appRequests": 0,
+   "appConnections": 0,
+   "appConnReusedFromEarlierCase": 0,
    "appRaw": [],
    "unparsed": 0,
    "notes": []
@@ -1308,9 +1452,11 @@
     200
    ],
    "visitorClosed": false,
-   "visitorMs": 902,
+   "visitorMs": 901,
    "appBytes": 134,
    "appRequests": 1,
+   "appConnections": 1,
+   "appConnReusedFromEarlierCase": 0,
    "appRaw": [
     "GET /ok HTTP/1.1\\r\\nhost: rec.tunnels.test\\r\\nx-forwarded-for: 127.0.0.1\\r\\nx-forwarded-proto: https\\r\\nx-forwarded-host: rec.tunnels.test\\r\\n\\r\\n"
    ],
@@ -1327,9 +1473,11 @@
     404
    ],
    "visitorClosed": false,
-   "visitorMs": 902,
+   "visitorMs": 901,
    "appBytes": 0,
    "appRequests": 0,
+   "appConnections": 0,
+   "appConnReusedFromEarlierCase": 0,
    "appRaw": [],
    "unparsed": 0,
    "notes": []
@@ -1347,6 +1495,8 @@
    "visitorMs": 901,
    "appBytes": 0,
    "appRequests": 0,
+   "appConnections": 0,
+   "appConnReusedFromEarlierCase": 0,
    "appRaw": [],
    "unparsed": 0,
    "notes": []
@@ -1364,6 +1514,8 @@
    "visitorMs": 0,
    "appBytes": 0,
    "appRequests": 0,
+   "appConnections": 0,
+   "appConnReusedFromEarlierCase": 0,
    "appRaw": [],
    "unparsed": 0,
    "notes": []
@@ -1381,6 +1533,8 @@
    "visitorMs": 901,
    "appBytes": 134,
    "appRequests": 1,
+   "appConnections": 1,
+   "appConnReusedFromEarlierCase": 0,
    "appRaw": [
     "GET /ok HTTP/1.1\\r\\nhost: rec.tunnels.test\\r\\nx-forwarded-for: 127.0.0.1\\r\\nx-forwarded-proto: https\\r\\nx-forwarded-host: rec.tunnels.test\\r\\n\\r\\n"
    ],
@@ -1397,9 +1551,11 @@
     400
    ],
    "visitorClosed": true,
-   "visitorMs": 4,
+   "visitorMs": 0,
    "appBytes": 0,
    "appRequests": 0,
+   "appConnections": 0,
+   "appConnReusedFromEarlierCase": 0,
    "appRaw": [],
    "unparsed": 0,
    "notes": []
@@ -1414,9 +1570,11 @@
     400
    ],
    "visitorClosed": true,
-   "visitorMs": 1,
+   "visitorMs": 0,
    "appBytes": 0,
    "appRequests": 0,
+   "appConnections": 0,
+   "appConnReusedFromEarlierCase": 0,
    "appRaw": [],
    "unparsed": 0,
    "notes": []
@@ -1431,9 +1589,11 @@
     400
    ],
    "visitorClosed": true,
-   "visitorMs": 1,
+   "visitorMs": 0,
    "appBytes": 0,
    "appRequests": 0,
+   "appConnections": 0,
+   "appConnReusedFromEarlierCase": 0,
    "appRaw": [],
    "unparsed": 0,
    "notes": []
@@ -1451,6 +1611,8 @@
    "visitorMs": 1,
    "appBytes": 0,
    "appRequests": 0,
+   "appConnections": 0,
+   "appConnReusedFromEarlierCase": 0,
    "appRaw": [],
    "unparsed": 0,
    "notes": []
@@ -1465,9 +1627,11 @@
     400
    ],
    "visitorClosed": true,
-   "visitorMs": 1,
+   "visitorMs": 0,
    "appBytes": 0,
    "appRequests": 0,
+   "appConnections": 0,
+   "appConnReusedFromEarlierCase": 0,
    "appRaw": [],
    "unparsed": 0,
    "notes": []
@@ -1482,9 +1646,11 @@
     400
    ],
    "visitorClosed": true,
-   "visitorMs": 0,
+   "visitorMs": 1,
    "appBytes": 0,
    "appRequests": 0,
+   "appConnections": 0,
+   "appConnReusedFromEarlierCase": 0,
    "appRaw": [],
    "unparsed": 0,
    "notes": []
@@ -1503,6 +1669,8 @@
    "visitorMs": 901,
    "appBytes": 158,
    "appRequests": 1,
+   "appConnections": 1,
+   "appConnReusedFromEarlierCase": 0,
    "appRaw": [
     "GET /ok HTTP/1.1\\r\\nhost: rec.tunnels.test\\r\\nx-forwarded-for: 127.0.0.1\\r\\nx-forwarded-proto: https\\r\\nx-forwarded-host: rec.tunnels.test\\r\\ncontent-length: 5\\r\\n\\r\\nhello"
    ],
@@ -1520,9 +1688,11 @@
     401
    ],
    "visitorClosed": false,
-   "visitorMs": 904,
+   "visitorMs": 901,
    "appBytes": 134,
    "appRequests": 1,
+   "appConnections": 1,
+   "appConnReusedFromEarlierCase": 0,
    "appRaw": [
     "GET /ok HTTP/1.1\\r\\nhost: rec.tunnels.test\\r\\nx-forwarded-for: 127.0.0.1\\r\\nx-forwarded-proto: https\\r\\nx-forwarded-host: rec.tunnels.test\\r\\n\\r\\n"
    ],
@@ -1542,6 +1712,8 @@
    "visitorMs": 901,
    "appBytes": 0,
    "appRequests": 0,
+   "appConnections": 0,
+   "appConnReusedFromEarlierCase": 0,
    "appRaw": [],
    "unparsed": 0,
    "notes": []
@@ -1556,9 +1728,11 @@
     200
    ],
    "visitorClosed": false,
-   "visitorMs": 901,
+   "visitorMs": 902,
    "appBytes": 136,
    "appRequests": 1,
+   "appConnections": 1,
+   "appConnReusedFromEarlierCase": 0,
    "appRaw": [
     "TRACE /ok HTTP/1.1\\r\\nhost: rec.tunnels.test\\r\\nx-forwarded-for: 127.0.0.1\\r\\nx-forwarded-proto: https\\r\\nx-forwarded-host: rec.tunnels.test\\r\\n\\r\\n"
    ],
@@ -1579,6 +1753,8 @@
    "visitorMs": 1343,
    "appBytes": 159,
    "appRequests": 1,
+   "appConnections": 1,
+   "appConnReusedFromEarlierCase": 0,
    "appRaw": [
     "POST /ok HTTP/1.1\\r\\nhost: rec.tunnels.test\\r\\nx-forwarded-for: 127.0.0.1\\r\\nx-forwarded-proto: https\\r\\nx-forwarded-host: rec.tunnels.test\\r\\ncontent-length: 5\\r\\n\\r\\nhello"
    ],
@@ -1600,6 +1776,8 @@
    "visitorMs": 0,
    "appBytes": 0,
    "appRequests": 0,
+   "appConnections": 0,
+   "appConnReusedFromEarlierCase": 0,
    "appRaw": [],
    "unparsed": 0,
    "notes": []
@@ -1615,9 +1793,11 @@
     401
    ],
    "visitorClosed": false,
-   "visitorMs": 902,
+   "visitorMs": 901,
    "appBytes": 251,
    "appRequests": 1,
+   "appConnections": 1,
+   "appConnReusedFromEarlierCase": 0,
    "appRaw": [
     "GET /refuse HTTP/1.1\\r\\nhost: rec.tunnels.test\\r\\nsec-websocket-key: dGhlIHNhbXBsZSBub25jZQ==\\r\\nsec-websocket-version: 13\\r\\nx-forwarded-for: 127.0.0.1\\r\\nx-forwarded-proto: https\\r\\nx-forwarded-host: rec.tunnels.test\\r\\nconnection: upgrade\\r\\nupgrade: websocket\\r\\n\\r\\n"
    ],
@@ -1634,9 +1814,11 @@
     403
    ],
    "visitorClosed": false,
-   "visitorMs": 902,
+   "visitorMs": 901,
    "appBytes": 251,
    "appRequests": 1,
+   "appConnections": 1,
+   "appConnReusedFromEarlierCase": 0,
    "appRaw": [
     "GET /refuse HTTP/1.1\\r\\nhost: rec.tunnels.test\\r\\nsec-websocket-key: dGhlIHNhbXBsZSBub25jZQ==\\r\\nsec-websocket-version: 13\\r\\nx-forwarded-for: 127.0.0.1\\r\\nx-forwarded-proto: https\\r\\nx-forwarded-host: rec.tunnels.test\\r\\nconnection: upgrade\\r\\nupgrade: websocket\\r\\n\\r\\n"
    ],
@@ -1653,9 +1835,11 @@
     101
    ],
    "visitorClosed": false,
-   "visitorMs": 947,
+   "visitorMs": 946,
    "appBytes": 259,
    "appRequests": 1,
+   "appConnections": 1,
+   "appConnReusedFromEarlierCase": 0,
    "appRaw": [
     "GET /upgrade HTTP/1.1\\r\\nhost: rec.tunnels.test\\r\\nsec-websocket-key: dGhlIHNhbXBsZSBub25jZQ==\\r\\nsec-websocket-version: 13\\r\\nx-forwarded-for: 127.0.0.1\\r\\nx-forwarded-proto: https\\r\\nx-forwarded-host: rec.tunnels.test\\r\\nconnection: upgrade\\r\\nupgrade: websocket\\r\\n\\r\\n\\x81\\x05hello"
    ],
@@ -1672,9 +1856,11 @@
     101
    ],
    "visitorClosed": false,
-   "visitorMs": 1444,
+   "visitorMs": 1443,
    "appBytes": 259,
    "appRequests": 1,
+   "appConnections": 1,
+   "appConnReusedFromEarlierCase": 0,
    "appRaw": [
     "GET /upgrade HTTP/1.1\\r\\nhost: rec.tunnels.test\\r\\nsec-websocket-key: dGhlIHNhbXBsZSBub25jZQ==\\r\\nsec-websocket-version: 13\\r\\nx-forwarded-for: 127.0.0.1\\r\\nx-forwarded-proto: https\\r\\nx-forwarded-host: rec.tunnels.test\\r\\nconnection: upgrade\\r\\nupgrade: websocket\\r\\n\\r\\n\\x81\\x05world"
    ],
@@ -1695,6 +1881,8 @@
    "visitorMs": 902,
    "appBytes": 161,
    "appRequests": 1,
+   "appConnections": 1,
+   "appConnReusedFromEarlierCase": 0,
    "appRaw": [
     "GET /ok HTTP/1.1\\r\\nhost: rec.tunnels.test\\r\\nsec-websocket-version: 13\\r\\nx-forwarded-for: 127.0.0.1\\r\\nx-forwarded-proto: https\\r\\nx-forwarded-host: rec.tunnels.test\\r\\n\\r\\n"
    ],
@@ -1714,6 +1902,8 @@
    "visitorMs": 944,
    "appBytes": 327,
    "appRequests": 1,
+   "appConnections": 1,
+   "appConnReusedFromEarlierCase": 0,
    "appRaw": [
     "POST /upgrade HTTP/1.1\\r\\nhost: rec.tunnels.test\\r\\nsec-websocket-version: 13\\r\\nsec-websocket-key: dGhlIHNhbXBsZSBub25jZQ==\\r\\nx-forwarded-for: 127.0.0.1\\r\\nx-forwarded-proto: https\\r\\nx-forwarded-host: rec.tunnels.test\\r\\nconnection: upgrade\\r\\nupgrade: websocket\\r\\ncontent-length: 5\\r\\n\\r\\nhelloGET /SMUGGLED HTTP/1.1\\r\\nHost: app.tunnels.test\\r\\n\\r\\n"
    ],
@@ -1733,6 +1923,8 @@
    "visitorMs": 902,
    "appBytes": 136,
    "appRequests": 1,
+   "appConnections": 1,
+   "appConnReusedFromEarlierCase": 0,
    "appRaw": [
     "GET /both HTTP/1.1\\r\\nhost: rec.tunnels.test\\r\\nx-forwarded-for: 127.0.0.1\\r\\nx-forwarded-proto: https\\r\\nx-forwarded-host: rec.tunnels.test\\r\\n\\r\\n"
    ],
@@ -1752,6 +1944,8 @@
    "visitorMs": 902,
    "appBytes": 138,
    "appRequests": 1,
+   "appConnections": 1,
+   "appConnReusedFromEarlierCase": 0,
    "appRaw": [
     "GET /two-cl HTTP/1.1\\r\\nhost: rec.tunnels.test\\r\\nx-forwarded-for: 127.0.0.1\\r\\nx-forwarded-proto: https\\r\\nx-forwarded-host: rec.tunnels.test\\r\\n\\r\\n"
    ],
@@ -1769,9 +1963,11 @@
     200
    ],
    "visitorClosed": false,
-   "visitorMs": 1910,
+   "visitorMs": 1906,
    "appBytes": 2000294,
    "appRequests": 2,
+   "appConnections": 2,
+   "appConnReusedFromEarlierCase": 0,
    "appRaw": [
     "POST /ok HTTP/1.1\\r\\nhost: rec.tunnels.test\\r\\nx-forwarded-for: 127.0.0.1\\r\\nx-forwarded-proto: https\\r\\nx-forwarded-host: rec.tunnels.test\\r\\ncontent-length: 2000000\\r\\n\\r\\nAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA…",
     "GET /ok HTTP/1.1\\r\\nhost: rec.tunnels.test\\r\\nx-forwarded-for: 127.0.0.1\\r\\nx-forwarded-proto: https\\r\\nx-forwarded-host: rec.tunnels.test\\r\\n\\r\\n"
@@ -1792,6 +1988,8 @@
    "visitorMs": 902,
    "appBytes": 143,
    "appRequests": 1,
+   "appConnections": 1,
+   "appConnReusedFromEarlierCase": 0,
    "appRaw": [
     "GET /cookie-edge HTTP/1.1\\r\\nhost: rec.tunnels.test\\r\\nx-forwarded-for: 127.0.0.1\\r\\nx-forwarded-proto: https\\r\\nx-forwarded-host: rec.tunnels.test\\r\\n\\r\\n"
    ],
@@ -1808,9 +2006,11 @@
     200
    ],
    "visitorClosed": false,
-   "visitorMs": 901,
+   "visitorMs": 902,
    "appBytes": 145,
    "appRequests": 1,
+   "appConnections": 1,
+   "appConnReusedFromEarlierCase": 0,
    "appRaw": [
     "GET /cookie-domain HTTP/1.1\\r\\nhost: rec.tunnels.test\\r\\nx-forwarded-for: 127.0.0.1\\r\\nx-forwarded-proto: https\\r\\nx-forwarded-host: rec.tunnels.test\\r\\n\\r\\n"
    ],
@@ -1827,9 +2027,11 @@
     200
    ],
    "visitorClosed": false,
-   "visitorMs": 901,
+   "visitorMs": 902,
    "appBytes": 12431,
    "appRequests": 1,
+   "appConnections": 1,
+   "appConnReusedFromEarlierCase": 0,
    "appRaw": [
     "GET /ok HTTP/1.1\\r\\nhost: rec.tunnels.test\\r\\nx-big: AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA…"
    ],
@@ -1849,6 +2051,8 @@
    "visitorMs": 0,
    "appBytes": 0,
    "appRequests": 0,
+   "appConnections": 0,
+   "appConnReusedFromEarlierCase": 0,
    "appRaw": [],
    "unparsed": 0,
    "notes": []
@@ -1866,6 +2070,8 @@
    "visitorMs": 0,
    "appBytes": 0,
    "appRequests": 0,
+   "appConnections": 0,
+   "appConnReusedFromEarlierCase": 0,
    "appRaw": [],
    "unparsed": 0,
    "notes": []
@@ -1883,6 +2089,8 @@
    "visitorMs": 2,
    "appBytes": 0,
    "appRequests": 0,
+   "appConnections": 0,
+   "appConnReusedFromEarlierCase": 0,
    "appRaw": [],
    "unparsed": 0,
    "notes": []
@@ -1900,6 +2108,8 @@
    "visitorMs": 1,
    "appBytes": 0,
    "appRequests": 0,
+   "appConnections": 0,
+   "appConnReusedFromEarlierCase": 0,
    "appRaw": [],
    "unparsed": 0,
    "notes": []
@@ -1917,6 +2127,8 @@
    "visitorMs": 1,
    "appBytes": 0,
    "appRequests": 0,
+   "appConnections": 0,
+   "appConnReusedFromEarlierCase": 0,
    "appRaw": [],
    "unparsed": 0,
    "notes": []

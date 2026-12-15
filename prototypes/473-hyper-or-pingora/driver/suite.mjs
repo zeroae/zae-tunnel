@@ -128,7 +128,7 @@ add('e02', EX, 'Expect: 100-continue and no sign-in: 401 and the body is not ask
 const WS = ['Connection: Upgrade', 'Upgrade: websocket', 'Sec-WebSocket-Version: 13', 'Sec-WebSocket-Key: dGhlIHNhbXBsZSBub25jZQ=='];
 add('u01', EX, 'upgrade that the app refuses (403), a request hidden right after it', rq('GET /refuse HTTP/1.1', [`Host: ${HOSTS.rec}`, C, ...WS], HID), 'forward', { reqs: 1, status: [403], body: /denied/ });
 add('u02', EX, 'upgrade that the app refuses, no hidden request: its status reaches the visitor', rq('GET /refuse HTTP/1.1', [`Host: ${HOSTS.rec}`, C, ...WS]), 'forward', { reqs: 1, status: [403], body: /denied/ });
-add('u03', EX, 'upgrade that the app accepts, bytes sent in the same packet', rq('GET /upgrade HTTP/1.1', [`Host: ${HOSTS.rec}`, C, ...WS], '\x81\x05hello'), 'forward', { reqs: 1, status: [101], upgraded: true });
+add('u03', EX, 'upgrade that the app accepts, bytes sent in the same packet', rq('GET /upgrade HTTP/1.1', [`Host: ${HOSTS.rec}`, C, ...WS], '\x81\x05hello'), 'forward', { reqs: 1, status: [101], upgraded: true, visitor: (v) => /^upgrade: websocket/im.test(v.head) && /^connection: upgrade/im.test(v.head) });
 add('u04', EX, 'upgrade that the app accepts, bytes sent after the 101', [rq('GET /upgrade HTTP/1.1', [`Host: ${HOSTS.rec}`, C, ...WS]), [500, '\x81\x05world']], 'forward', { reqs: 1, status: [101], upgraded: true });
 add('u05', EX, 'Upgrade: websocket without Connection: Upgrade, app answers 200, a request hidden after', rq('GET /ok HTTP/1.1', [`Host: ${HOSTS.rec}`, C, 'Upgrade: websocket', 'Sec-WebSocket-Version: 13'], HID), 'forward', { reqs: 1 });
 add('u06', EX, 'Connection: Upgrade on a request with a body', rq('POST /upgrade HTTP/1.1', [`Host: ${HOSTS.rec}`, C, ...WS, 'Content-Length: 5'], 'hello' + HID), 'either', { tunnel: true });
@@ -191,12 +191,13 @@ for (const c of cases) {
   if (c.info && reqs[0]) notes.push(c.info(reqs[0]));
   if (c.informational) pass = true;
   results.push({
-    id: c.id, group: c.group, desc: c.desc, pass, partial, visitorStatuses: st, visitorClosed: v.closed, visitorMs: v.ms, appBytes: bytes, appRequests: reqs.length,
+    id: c.id, group: c.group, desc: c.desc, pass, partial, visitorStatuses: st, visitorClosed: v.closed, visitorMs: v.ms, appBytes: bytes, appRequests: reqs.length, appConnections: app.filter((x) => x.bytes).length, appConnReusedFromEarlierCase: app.filter((x) => x.bytes && x.reused).length,
     appRaw: app.filter((x) => x.bytes).map((x) => x.raw.slice(0, 600) + (x.raw.length > 600 ? '…' : '')), unparsed, notes,
   });
   console.log(`${pass ? (partial ? 'PART' : 'PASS') : 'FAIL'} ${pad(c.id, 4)} ${pad(c.desc.slice(0, 74), 74)} visitor=${JSON.stringify(st)}${v.closed ? ' closed' : ''} app: ${reqs.length} req, ${bytes} B ${notes.join('; ')}`);
 }
 fs.writeFileSync(new URL(`../results/suite-${kind}-${tag}.json`, import.meta.url), JSON.stringify({ kind, tag, env, results }, null, 1));
 const f = results.filter((r) => !r.pass);
+console.log(`app connections that were an earlier case's, reused: ${results.filter((r) => r.appConnReusedFromEarlierCase).length} of the ${results.filter((r) => r.appConnections).length} cases that reached the app`);
 console.log(`\n${kind} ${tag}: ${results.length - f.length}/${results.length} pass (${results.filter((r) => r.partial).length} of them PARTIAL: ${results.filter((r) => r.partial).map((r) => r.id).join(' ')}); FAIL: ${f.map((r) => r.id).join(' ')}`);
 await s.stop();

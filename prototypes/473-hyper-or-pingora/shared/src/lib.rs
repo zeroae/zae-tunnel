@@ -413,11 +413,11 @@ pub fn for_app(from: &HeaderMap, f: &Forward, framing: Framing) -> HeaderMap {
 pub fn for_visitor(from: &HeaderMap, framing: Framing, upgraded: bool) -> HeaderMap {
     let mut h = from.clone();
     let h = &mut h;
+    let up = h.get(header::UPGRADE).cloned();
     let named = named_by_connection(h);
     for n in named {
         h.remove(n);
     }
-    let up = h.get(header::UPGRADE).cloned();
     for n in ["connection", "keep-alive", "proxy-connection", "te", "trailer", "upgrade"] {
         h.remove(n);
     }

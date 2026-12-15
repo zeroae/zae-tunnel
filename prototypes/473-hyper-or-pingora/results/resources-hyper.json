@@ -1,0 +1,92 @@
+{
+  "kind": "hyper",
+  "steps": {
+    "at rest, 5 s after start": {
+      "wallS": 5.01,
+      "cpuS": 0,
+      "rssMB": 5.7,
+      "peakRssMB": 5.7,
+      "threads": 22
+    },
+    "200 small requests, one after another (probe /whoami)": {
+      "wallS": 2.01,
+      "cpuS": 0.14,
+      "rssMB": 6,
+      "peakRssMB": 6,
+      "threads": 22
+    },
+    "100 MB carried down (test app /source/100000000)": {
+      "wallS": 0.46,
+      "cpuS": 0.44,
+      "rssMB": 9.5,
+      "peakRssMB": 9.5,
+      "threads": 22,
+      "bytes": 100000000
+    },
+    "50 MB carried up (test app /sink)": {
+      "wallS": 0.34,
+      "cpuS": 0.26,
+      "rssMB": 10.3,
+      "peakRssMB": 10.3,
+      "threads": 22,
+      "report": "50000000 457d2"
+    },
+    "20 parallel streams of 5 MB": {
+      "wallS": 0.48,
+      "cpuS": 0.7,
+      "rssMB": 13.2,
+      "peakRssMB": 13.2,
+      "threads": 22
+    },
+    "100 idle WebSockets open for 20 s (probe /ws, a tick a second)": {
+      "wallS": 21.02,
+      "cpuS": 0.11,
+      "rssMB": 16,
+      "peakRssMB": 16,
+      "threads": 22,
+      "open": 100,
+      "duringRssMB": 16
+    },
+    "100 MB carried down while 100 WebSockets are open": {
+      "wallS": 3.45,
+      "cpuS": 0.51,
+      "rssMB": 22.9,
+      "peakRssMB": 22.9,
+      "threads": 22,
+      "bytes": 100000000,
+      "open": 100
+    }
+  },
+  "firstRequest": [
+    {
+      "firstLineMs": 8,
+      "firstAnswerMs": 296,
+      "tries": 1,
+      "status": "200"
+    },
+    {
+      "firstLineMs": 6,
+      "firstAnswerMs": 251,
+      "tries": 1,
+      "status": "200"
+    },
+    {
+      "firstLineMs": 7,
+      "firstAnswerMs": 254,
+      "tries": 1,
+      "status": "200"
+    },
+    {
+      "firstLineMs": 8,
+      "firstAnswerMs": 254,
+      "tries": 1,
+      "status": "200"
+    },
+    {
+      "firstLineMs": 7,
+      "firstAnswerMs": 213,
+      "tries": 1,
+      "status": "200"
+    }
+  ]
+}

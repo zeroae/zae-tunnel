@@ -1,0 +1,146 @@
+{
+  "kind": "hyper",
+  "sockets": [
+    {
+      "url": "wss://desk.tunnels.test:28443/ws",
+      "opened": 1797355860988,
+      "closed": 1797355860997,
+      "framesIn": 0,
+      "open": false
+    },
+    {
+      "url": "wss://desk.tunnels.test:28443/ws",
+      "opened": 1797355862194,
+      "closed": null,
+      "framesIn": 22,
+      "open": true
+    },
+    {
+      "url": "wss://desk.tunnels.test:28443/ws",
+      "opened": 1797355865677,
+      "closed": null,
+      "framesIn": 121,
+      "open": true
+    },
+    {
+      "url": "wss://desk.tunnels.test:28443/ws",
+      "opened": 1797355869483,
+      "closed": 1797355869512,
+      "framesIn": 0,
+      "open": false
+    },
+    {
+      "url": "wss://desk.tunnels.test:28443/ws",
+      "opened": 1797355869512,
+      "closed": 1797355869555,
+      "framesIn": 0,
+      "open": false
+    },
+    {
+      "url": "wss://desk.tunnels.test:28443/ws",
+      "opened": 1797355869577,
+      "closed": 1797355869606,
+      "framesIn": 0,
+      "open": false
+    },
+    {
+      "url": "wss://desk.tunnels.test:28443/ws",
+      "opened": 1797355869606,
+      "closed": 1797355869650,
+      "framesIn": 0,
+      "open": false
+    },
+    {
+      "url": "wss://desk.tunnels.test:28443/ws",
+      "opened": 1797355869671,
+      "closed": 1797355869744,
+      "framesIn": 0,
+      "open": false
+    }
+  ],
+  "problems": [
+    "failed https://desk.tunnels.test:28443/assets/diffRendering-C4CKImKg.js net::ERR_ABORTED",
+    "failed https://desk.tunnels.test:28443/assets/<redacted>.js net::ERR_ABORTED",
+    "failed https://desk.tunnels.test:28443/assets/textDirection-ekqThIJY.js net::ERR_ABORTED",
+    "failed https://desk.tunnels.test:28443/assets/pierre-icons-CJcivBBb.js net::ERR_ABORTED",
+    "failed https://desk.tunnels.test:28443/assets/<redacted>.js net::ERR_ABORTED",
+    "failed https://desk.tunnels.test:28443/assets/user-Cf9kyqXD.js net::ERR_ABORTED",
+    "failed https://desk.tunnels.test:28443/assets/command-D74ZcX9E.js net::ERR_ABORTED",
+    "failed https://desk.tunnels.test:28443/assets/user-plus-DtwlVpJT.js net::ERR_ABORTED",
+    "failed https://desk.tunnels.test:28443/assets/checkbox-DxGkHRyA.js net::ERR_ABORTED",
+    "failed https://desk.tunnels.test:28443/assets/refresh-icon-C4-ofF6O.js net::ERR_ABORTED",
+    "failed https://desk.tunnels.test:28443/assets/ungroup-vlMDjtRe.js net::ERR_ABORTED",
+    "failed https://desk.tunnels.test:28443/assets/<redacted>.js net::ERR_ABORTED",
+    "failed https://desk.tunnels.test:28443/assets/sun-Bu8lTGCy.js net::ERR_ABORTED",
+    "failed https://desk.tunnels.test:28443/assets/<redacted>.js net::ERR_ABORTED",
+    "socketerror HTTP Authentication failed; no valid credentials available",
+    "failed https://desk.tunnels.test:28443/assets/_chat-CIkzdj1N.js net::ERR_ABORTED",
+    "failed https://desk.tunnels.test:28443/assets/ChatView-CJEK4jYa.js net::ERR_ABORTED",
+    "failed https://desk.tunnels.test:28443/assets/<redacted>.js net::ERR_ABORTED",
+    "failed https://desk.tunnels.test:28443/assets/arrow-up-right-tr2335X4.js net::ERR_ABORTED",
+    "failed https://desk.tunnels.test:28443/assets/zap-DJERuTul.js net::ERR_ABORTED",
+    "failed https://desk.tunnels.test:28443/assets/calendar-clock-Y2UG55O-.js net::ERR_ABORTED",
+    "failed https://desk.tunnels.test:28443/assets/circle-DJVN8z3u.js net::ERR_ABORTED",
+    "failed https://desk.tunnels.test:28443/assets/text-wrap-DOu6DPFR.js net::ERR_ABORTED",
+    "failed https://desk.tunnels.test:28443/assets/eye-off-X2YIXMPB.js net::ERR_ABORTED",
+    "failed https://desk.tunnels.test:28443/assets/table-2-BdEEakLt.js net::ERR_ABORTED",
+    "failed https://desk.tunnels.test:28443/assets/globe-CK9zehVc.js net::ERR_ABORTED",
+    "failed https://desk.tunnels.test:28443/assets/hammer-B9rzxdUJ.js net::ERR_ABORTED",
+    "failed https://desk.tunnels.test:28443/assets/key-round-CdAH4zzZ.js net::ERR_ABORTED",
+    "failed https://desk.tunnels.test:28443/assets/lock-BwFneJZ4.js net::ERR_ABORTED",
+    "failed https://desk.tunnels.test:28443/assets/minus-LcF0Xm7T.js net::ERR_ABORTED",
+    "failed https://desk.tunnels.test:28443/assets/paintbrush-DeCZc0Aj.js net::ERR_ABORTED",
+    "failed https://desk.tunnels.test:28443/assets/shield-off-Bs4lX0AJ.js net::ERR_ABORTED",
+    "failed https://desk.tunnels.test:28443/assets/volume-2-DS96bXXf.js net::ERR_ABORTED",
+    "failed https://desk.tunnels.test:28443/assets/wrench-BfQBmFoY.js net::ERR_ABORTED",
+    "failed https://desk.tunnels.test:28443/assets/ChatMarkdown-C4EdYYTc.js net::ERR_ABORTED"
+  ],
+  "afterEdgeSignIn": {
+    "url": "https://desk.tunnels.test:28443/",
+    "title": "T3 Code (Beta)"
+  },
+  "afterPair": {
+    "url": "https://desk.tunnels.test:28443/welcome",
+    "welcome": true
+  },
+  "cookies": [
+    {
+      "name": "__Host-zae",
+      "host": "desk.tunnels.test",
+      "httpOnly": true,
+      "secure": true,
+      "sameSite": "Lax"
+    },
+    {
+      "name": "t3_session_23995_<id>",
+      "host": "desk.tunnels.test",
+      "httpOnly": true,
+      "secure": true,
+      "sameSite": "Lax"
+    }
+  ],
+  "afterReload": {
+    "url": "https://desk.tunnels.test:28443/welcome",
+    "signedIn": true
+  },
+  "freshSockets": [
+    "open",
+    "open",
+    "open",
+    "open",
+    "open"
+  ],
+  "terminal": {
+    "markerWritten": true
+  },
+  "secondTab": {
+    "url": "https://desk.tunnels.test:28443/draft/<redacted>",
+    "signedIn": true
+  },
+  "originProbe": {
+    "public": "open",
+    "foreign": "HTTP 403",
+    "none": "open"
+  },
+  "openSockets": 2
+}
