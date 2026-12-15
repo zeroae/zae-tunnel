@@ -288,6 +288,14 @@ export class Client {
     return new TunnelStream(await this.#stream(named));
   }
 
+  /**
+   * PROTOTYPE PATCH (#472): the stream that the stand-ins open, public, so that a
+   * SharedWorker can open it for a page. Nothing else changes.
+   */
+  async openStream(tunnel: string, service: string): Promise<DriverStream> {
+    return this.#stream(await target(tunnel, service));
+  }
+
   /** Opens a stream to a service. */
   async #stream(named: Target): Promise<DriverStream> {
     const use = await this.#session(named);

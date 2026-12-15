@@ -1,0 +1,7 @@
+{
+  "manifest_version": 3,
+  "name": "PROTOTYPE: discard a tab",
+  "version": "0",
+  "permissions": ["tabs"],
+  "background": { "service_worker": "background.js" }
+}

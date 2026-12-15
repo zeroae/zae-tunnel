@@ -1,0 +1,3 @@
+build/
+vite-app/node_modules/
+vite-app/dist/

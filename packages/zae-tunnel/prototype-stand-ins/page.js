@@ -1,0 +1,168 @@
+// PROTOTYPE (#472). The test page: what a tab does, as functions that the drivers call. It signs
+// in with a small stand-in (a person's name in `sessionStorage`, and a note in `localStorage`
+// at a sign-out), not `PageSignIn`, and says what it asks of the package as it goes.
+import { Client, TunnelError } from "/dist/browser.js";
+import { SharedLink } from "/link.js";
+
+const b64 = (s) => btoa(s).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+const hex = (buf) => [...new Uint8Array(buf)].map((b) => b.toString(16).padStart(2, "0")).join("");
+const sha256 = async (bytes) => hex(await crypto.subtle.digest("SHA-256", bytes));
+
+/** The test app's content: 0, 1, 2 and on, each as eight bytes. */
+function content(count) {
+  const bytes = new Uint8Array(Math.ceil(count / 8) * 8);
+  const view = new DataView(bytes.buffer);
+  for (let n = 0; n < bytes.length / 8; n += 1) view.setBigUint64(n * 8, BigInt(n), true);
+  return bytes.subarray(0, count);
+}
+
+const T = {
+  TunnelError,
+  sleep,
+  content,
+  sha256,
+  tokens: [], // every token this tab gave, in order, for the search
+  asked: 0,
+  mode: { kind: "ok", ms: 0 },
+  signedOutCalls: 0,
+  /** A stand-in for `PageSignIn`: a person and when they signed in, in this tab's `sessionStorage`. */
+  signIn: {
+    key: (broker) => `zae-si:${broker}`,
+    note: (broker) => `zae-signout:${broker}`,
+    in(broker, person) {
+      sessionStorage.setItem(this.key(broker), JSON.stringify({ person, at: Date.now() }));
+    },
+    record: (broker) => JSON.parse(sessionStorage.getItem(`zae-si:${broker}`) ?? "null"),
+    mint(broker, ttl = 3600_000) {
+      const r = this.record(broker);
+      if (!r) throw new Error("not signed in");
+      const jti = Math.random().toString(36).slice(2);
+      const claims = { sub: r.person, exp: Math.floor((Date.now() + ttl) / 1000), jti };
+      const token = `e30.${b64(JSON.stringify(claims))}.${r.person}`;
+      T.tokens.push({ token, jti, claims: b64(JSON.stringify(claims)) });
+      return token;
+    },
+    /** Decision 9: a sign-in older than the note is dropped. */
+    checkNote(broker) {
+      const note = JSON.parse(localStorage.getItem(this.note(broker)) ?? "null");
+      const r = this.record(broker);
+      if (r && note && note.person === r.person && r.at <= note.at) {
+        sessionStorage.removeItem(this.key(broker));
+        return true;
+      }
+      return false;
+    },
+    out(broker) {
+      const r = this.record(broker);
+      sessionStorage.removeItem(this.key(broker));
+      if (r) localStorage.setItem(this.note(broker), JSON.stringify({ person: r.person, at: Date.now() }));
+    },
+  },
+
+  /** Starts a client: shared (`shared: true`) or today's, in the page. */
+  start({ broker, person, shared = true, tunnel = "home", service = "http", ttl = 3600_000, idleLimit, signIn = true, workerUrl }) {
+    T.broker = broker;
+    T.tunnel = tunnel;
+    T.service = service;
+    if (signIn && person) T.signIn.in(broker, person);
+    T.signedOutCalls = 0;
+    const accessToken = async () => {
+      T.asked += 1;
+      const { kind, ms } = T.mode;
+      if (kind === "never") return new Promise(() => {});
+      if (kind === "slow") await sleep(ms);
+      if (kind === "throw") throw new TunnelError("sign-in needed", "the app has no sign-in");
+      return T.signIn.mint(broker, ttl);
+    };
+    T.shared = shared;
+    if (shared) {
+      T.link = new SharedLink({ broker, accessToken, idleLimit, workerUrl, onSignedOut: () => (T.signedOutCalls += 1) });
+      T.client = { close: () => T.link.close() };
+      T.svc = T.link.service(tunnel, service);
+    } else {
+      T.client = new Client(broker, accessToken, { idleLimit });
+      T.svc = T.client.service(tunnel, service);
+    }
+    return T.link?.ready ?? true;
+  },
+
+  signOut() {
+    T.signIn.out(T.broker);
+    if (T.shared) T.link.signedOut();
+    else return T.client.close();
+  },
+
+  /** The name of what an async function rejects with, or `ok`. */
+  async name(f) {
+    try {
+      await f();
+      return "ok";
+    } catch (e) {
+      return `${e?.name}${e instanceof TunnelError ? "" : "(not a TunnelError)"}: ${e?.message}`;
+    }
+  },
+
+  // ---- fetch
+  async download(n, { signal } = {}) {
+    const t0 = performance.now();
+    const response = await T.svc.fetch(`/source/${n}`, { signal });
+    const reader = response.body.getReader();
+    const out = new Uint8Array(n);
+    let at = 0;
+    for (;;) {
+      const { value, done } = await reader.read();
+      if (done) break;
+      out.set(value, at);
+      at += value.length;
+    }
+    return { bytes: at, sha: await sha256(out), ms: performance.now() - t0 };
+  },
+  async upload(n, { signal } = {}) {
+    const t0 = performance.now();
+    const all = content(n);
+    let at = 0;
+    const body = new ReadableStream({
+      pull(controller) {
+        if (at >= n) return controller.close();
+        controller.enqueue(all.subarray(at, (at += 256 * 1024)));
+      },
+    });
+    const response = await T.svc.fetch("/sink", { method: "POST", body, duplex: "half", signal });
+    return { reply: (await response.text()).trim(), expected: `${n} ${await sha256(all)}`, ms: performance.now() - t0 };
+  },
+  async firstByte(path = "/small") {
+    const t0 = performance.now();
+    const r = await T.svc.fetch(path);
+    const t1 = performance.now();
+    await r.arrayBuffer();
+    return { head: t1 - t0, whole: performance.now() - t0 };
+  },
+
+  // ---- WebSocket
+  /** Opens a WebSocket, and says what its events were. */
+  ws(path = "/websocket", protocols) {
+    const ws = new T.svc.WebSocket(path, protocols);
+    ws.binaryType = "arraybuffer";
+    const log = { events: [], messages: [] };
+    log.encryptionBefore = ws.encryption;
+    ws.addEventListener("open", () => {
+      log.encryptionAtOpen = ws.encryption;
+      log.protocol = ws.protocol;
+      log.events.push("open");
+    });
+    ws.addEventListener("error", (e) => log.events.push(`error:${e.error?.name}:${e.error instanceof TunnelError ? "TunnelError" : typeof e.error}`));
+    ws.addEventListener("close", (e) => {
+      log.close = { code: e.code, reason: e.reason, wasClean: e.wasClean };
+      log.events.push("close");
+    });
+    ws.addEventListener("message", (e) => log.messages.push(e.data));
+    log.opened = new Promise((resolve) => {
+      ws.addEventListener("open", resolve);
+      ws.addEventListener("close", resolve);
+    });
+    log.closed = new Promise((resolve) => ws.addEventListener("close", resolve));
+    return { ws, log };
+  },
+};
+window.T = T;
