@@ -6,7 +6,7 @@ Date: 2026-12-15
 
 Each tab of a page starts a session of its own today, which counts against the person's cap and is paid for (`packages/zae-tunnel/src/client.ts`). The map [A page's own URLs reach a device through a service worker, and its tabs share one session](https://github.com/zeroae/zae-tunnel/issues/433) wants one for all of them, which a service worker can use too (ADR-0004-001). Something that outlives a tab has to hold it. Chromium stops a service worker 30 seconds after its last event, so that cannot (`docs/research/2026-12-14-what-a-service-worker-and-a-sharedworker-may-hold.md`). The map's prototype ran the other two, a SharedWorker and a leader tab chosen by a Web Lock (branch `prototype/439-shared-session`).
 
-The owner decided on 15 December 2026 that a SharedWorker holds it, in [Where does the shared session live: a SharedWorker, the service worker or a leader tab?](https://github.com/zeroae/zae-tunnel/issues/440), because no tab's closing, reload or freezing then touches another tab. When the session ends (decisions 7 to 12) they decided the same day, in [When does the shared session end, and does a reload of the only tab keep it?](https://github.com/zeroae/zae-tunnel/issues/449).
+The owner decided on 15 December 2026 that a SharedWorker holds it, in [Where does the shared session live: a SharedWorker, the service worker or a leader tab?](https://github.com/zeroae/zae-tunnel/issues/440), because no tab's closing, reload or freezing then touches another tab. When the session ends (decisions 7 to 12) they decided the same day, in [When does the shared session end, and does a reload of the only tab keep it?](https://github.com/zeroae/zae-tunnel/issues/449), and what script it runs (decisions 13 to 15) in [How does a page turn on the shared session, and what does its app serve for it?](https://github.com/zeroae/zae-tunnel/issues/451).
 
 ## Decision
 
@@ -19,9 +19,12 @@ The owner decided on 15 December 2026 that a SharedWorker holds it, in [Where do
 7. **While any tab is open, a tab that goes takes only its own streams with it.** A tab is gone when it closes, reloads, leaves the page, is discarded or crashes. The SharedWorker hears it from the page as it goes, and from a Web Lock that the browser frees where the page could say nothing. A tab in the background, or a frozen one, is still there.
 8. **When the last tab goes, the session waits 30 seconds**, by the SharedWorker's `extendedLifetime`. A tab that connects in that time finds it. After it, the SharedWorker says goodbye to the agent and has the broker end the session.
 9. **It always waits, since a page cannot tell `F5` from a close.** A `navigate` event comes before a link, a form and `location.reload()`, and before neither of those two.
-10. **Signing out never waits** (ADR-0004-005).
+10. **Signing out never waits** (ADR-0004-005), and neither does the last tab's page when it closes its client.
 11. **With tabs open, the session ends 30 minutes after the last use by any tab.** An open stream is a use, so an open `WebSocket` or event stream keeps it. Where tabs set different limits, the longest counts, as among clients that share a session today.
 12. **Where the browser quits, the session is left to the device's agent**, which ends one that has heard no client for 22 minutes (`away`, `crates/zae-tunnel-core/src/tunnel.rs`), as it does today for every tab that closes.
+13. **The package makes the SharedWorker itself**, from `shared-worker.js` beside its own modules: one file that holds everything but `core.wasm`. An app that keeps it elsewhere names its URL.
+14. **Each release of the package has a SharedWorker of its own**, by the worker's name. While tabs of two releases are open there are two sessions. A sign-out reaches the tabs of both.
+15. **What can be known at once fails at once.** Where there is no SharedWorker, or the file is of another origin, making the client throws. Where the file is missing or the page's content policy forbids it, the browser tells later and gives no reason, so the first call fails as `session lost` and names the file and both causes.
 
 ## Considered options
 
@@ -44,6 +47,12 @@ What was seen of each, in Chromium 159, on loopback, against the package's stand
 - **Not waiting.** Rejected: in an app of several pages, each click would start a new session where one tab is open.
 - **Waiting 5 seconds, or 5 minutes.** Rejected: a slow page load misses the first, and the second holds a place for that much longer after every close.
 - **No idle limit while a tab is open.** Rejected: a tab forgotten for a week would hold a session for a week.
+- **The app making the SharedWorker and handing it over.** Rejected: one more step for everybody, where most need none.
+- **One SharedWorker for every release.** Rejected: each release would have to understand the messages of those before it, for good. Without the release in the name, a new tab was seen to get the old release's code.
+
+## What was run of the script
+
+Chromium 159, with a small package of the same shape as ours (branch `prototype/451-worker-script`). With no bundler, Vite 8 and webpack 5 the SharedWorker and `core.wasm` loaded with nothing done for them. esbuild and Rollup left both files out, as they leave `core.wasm` out today, and esbuild's output worked once the two were copied beside it. Nobody has run our own package that way.
 
 ## What was run of the last tab's going
 
@@ -51,7 +60,8 @@ Chromium 159 on one machine, ten times each, on loopback (branch `prototype/449-
 
 ## Consequences
 
-- The app serves the SharedWorker's script from its own origin.
+- The app serves the SharedWorker's script from its own origin, so the package cannot be taken from a CDN for this. An app built with esbuild or Rollup copies `shared-worker.js` beside its output, with `core.wasm`.
+- Every tab of a release has to ask for `extendedLifetime`: where one did not, the second tab's worker failed with no reason given.
 - A SharedWorker has no `document`, by which the client tells that it is in a page, so its idle limit has to be given to it.
 - `extendedLifetime` came with Chrome 148. Before it, a reload of the only tab starts a new session.
 - A person who quits the browser keeps a session, and its place among their 10, for up to 22 minutes. The handbook says so.
