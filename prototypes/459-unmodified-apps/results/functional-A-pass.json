@@ -1,0 +1,94 @@
+{
+  "kind": "A",
+  "mode": "pass",
+  "probe": {
+    "page": {
+      "ok": true,
+      "title": "probe",
+      "status": 200,
+      "ms": 6
+    },
+    "headers_seen_by_app_GET": {
+      "ok": true,
+      "host": "probe.tunnels.test:8443",
+      "origin": null,
+      "referer": "https://probe.tunnels.test:8443/",
+      "xff": "127.0.0.1",
+      "xfh": "probe.tunnels.test:8443",
+      "xfp": "https",
+      "ms": 51
+    },
+    "headers_seen_by_app_POST": {
+      "ok": true,
+      "host": "probe.tunnels.test:8443",
+      "origin": "https://probe.tunnels.test:8443",
+      "referer": "https://probe.tunnels.test:8443/",
+      "xff": "127.0.0.1",
+      "xfh": "probe.tunnels.test:8443",
+      "xfp": "https",
+      "ms": 46
+    },
+    "stream": {
+      "ok": true,
+      "reads": 10,
+      "spreadMs": 2664,
+      "bytes": 250,
+      "streamed": true,
+      "ms": 3010
+    },
+    "sse": {
+      "ok": true,
+      "events": 4,
+      "spreadMs": 1501,
+      "ms": 2008
+    },
+    "upload_20MB": {
+      "ok": true,
+      "bytes": 20971520,
+      "shaMatches": true,
+      "sentMs": 477,
+      "ms": 1381
+    },
+    "range": {
+      "ok": true,
+      "status": 206,
+      "contentRange": "bytes 100-199/1000000",
+      "len": 100,
+      "rangeMatchesFull": true,
+      "fullShaMatches": true,
+      "ms": 100
+    },
+    "websocket": {
+      "ok": true,
+      "hello": {
+        "hello": true,
+        "host": "probe.tunnels.test:8443",
+        "origin": "https://probe.tunnels.test:8443"
+      },
+      "echoedText": 1,
+      "binary1MB": true,
+      "ms": 150
+    }
+  },
+  "testapp": {
+    "source_5MB": {
+      "ok": true,
+      "status": 200,
+      "bytes": 5000000,
+      "patternOk": true,
+      "chunked": true,
+      "ms": 38
+    },
+    "sink_20MB": {
+      "ok": true,
+      "report": "20971520 d3a5a09a772",
+      "matches": true,
+      "ms": 1343
+    },
+    "websocket_echo": {
+      "ok": true,
+      "echoed": "hello-test-app",
+      "ms": 99
+    }
+  }
+}

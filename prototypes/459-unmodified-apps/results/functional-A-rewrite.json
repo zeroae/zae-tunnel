@@ -1,0 +1,94 @@
+{
+  "kind": "A",
+  "mode": "rewrite",
+  "probe": {
+    "page": {
+      "ok": true,
+      "title": "probe",
+      "status": 200,
+      "ms": 4
+    },
+    "headers_seen_by_app_GET": {
+      "ok": true,
+      "host": "127.0.0.1:3996",
+      "origin": null,
+      "referer": "https://probe.tunnels.test:8443/",
+      "xff": "127.0.0.1",
+      "xfh": "probe.tunnels.test:8443",
+      "xfp": "https",
+      "ms": 48
+    },
+    "headers_seen_by_app_POST": {
+      "ok": true,
+      "host": "127.0.0.1:3996",
+      "origin": "http://127.0.0.1:3996",
+      "referer": "https://probe.tunnels.test:8443/",
+      "xff": "127.0.0.1",
+      "xfh": "probe.tunnels.test:8443",
+      "xfp": "https",
+      "ms": 45
+    },
+    "stream": {
+      "ok": true,
+      "reads": 10,
+      "spreadMs": 2665,
+      "bytes": 250,
+      "streamed": true,
+      "ms": 3011
+    },
+    "sse": {
+      "ok": true,
+      "events": 4,
+      "spreadMs": 1499,
+      "ms": 2008
+    },
+    "upload_20MB": {
+      "ok": true,
+      "bytes": 20971520,
+      "shaMatches": true,
+      "sentMs": 502,
+      "ms": 1377
+    },
+    "range": {
+      "ok": true,
+      "status": 206,
+      "contentRange": "bytes 100-199/1000000",
+      "len": 100,
+      "rangeMatchesFull": true,
+      "fullShaMatches": true,
+      "ms": 58
+    },
+    "websocket": {
+      "ok": true,
+      "hello": {
+        "hello": true,
+        "host": "127.0.0.1:3996",
+        "origin": "http://127.0.0.1:3996"
+      },
+      "echoedText": 1,
+      "binary1MB": true,
+      "ms": 98
+    }
+  },
+  "testapp": {
+    "source_5MB": {
+      "ok": true,
+      "status": 200,
+      "bytes": 5000000,
+      "patternOk": true,
+      "chunked": true,
+      "ms": 35
+    },
+    "sink_20MB": {
+      "ok": true,
+      "report": "20971520 e2bd1dd0134",
+      "matches": true,
+      "ms": 1365
+    },
+    "websocket_echo": {
+      "ok": true,
+      "echoed": "hello-test-app",
+      "ms": 60
+    }
+  }
+}

@@ -1,0 +1,94 @@
+{
+  "kind": "B",
+  "mode": "pass",
+  "probe": {
+    "page": {
+      "ok": true,
+      "title": "probe",
+      "status": 200,
+      "ms": 5
+    },
+    "headers_seen_by_app_GET": {
+      "ok": true,
+      "host": "probe.tunnels.test:8443",
+      "origin": null,
+      "referer": "https://probe.tunnels.test:8443/",
+      "xff": "127.0.0.1",
+      "xfh": "probe.tunnels.test:8443",
+      "xfp": "https",
+      "ms": 7
+    },
+    "headers_seen_by_app_POST": {
+      "ok": true,
+      "host": "probe.tunnels.test:8443",
+      "origin": "https://probe.tunnels.test:8443",
+      "referer": "https://probe.tunnels.test:8443/",
+      "xff": "127.0.0.1",
+      "xfh": "probe.tunnels.test:8443",
+      "xfp": "https",
+      "ms": 4
+    },
+    "stream": {
+      "ok": true,
+      "reads": 10,
+      "spreadMs": 2705,
+      "bytes": 250,
+      "streamed": true,
+      "ms": 3009
+    },
+    "sse": {
+      "ok": true,
+      "events": 4,
+      "spreadMs": 1501,
+      "ms": 2007
+    },
+    "upload_20MB": {
+      "ok": true,
+      "bytes": 20971520,
+      "shaMatches": true,
+      "sentMs": 478,
+      "ms": 1384
+    },
+    "range": {
+      "ok": true,
+      "status": 206,
+      "contentRange": "bytes 100-199/1000000",
+      "len": 100,
+      "rangeMatchesFull": true,
+      "fullShaMatches": true,
+      "ms": 59
+    },
+    "websocket": {
+      "ok": true,
+      "hello": {
+        "hello": true,
+        "host": "probe.tunnels.test:8443",
+        "origin": "https://probe.tunnels.test:8443"
+      },
+      "echoedText": 1,
+      "binary1MB": true,
+      "ms": 198
+    }
+  },
+  "testapp": {
+    "source_5MB": {
+      "ok": true,
+      "status": 200,
+      "bytes": 5000000,
+      "patternOk": true,
+      "chunked": true,
+      "ms": 76
+    },
+    "sink_20MB": {
+      "ok": true,
+      "report": "20971520 fe242e4b5c7",
+      "matches": true,
+      "ms": 1328
+    },
+    "websocket_echo": {
+      "ok": true,
+      "echoed": "hello-test-app",
+      "ms": 57
+    }
+  }
+}
