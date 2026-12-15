@@ -16,8 +16,8 @@ The owner decided on 15 December 2026 that a SharedWorker holds it, in [Where do
 4. **Where the browser has no SharedWorker, turning it on fails and says why.** The package does not fall back by itself. The page can go on with the stand-ins and a session for each tab.
 5. **The service worker asks a page for a port to the SharedWorker when it has none**, since neither worker can reach the other. Where the page it asks does not answer, it asks another. ADR-0004-005 says which page it asks, since two tabs may be signed in as two people.
 6. **Where the SharedWorker dies while tabs are open, its streams fail**, and the next request starts another.
-7. **While any tab is open, a tab that goes takes only its own streams with it.** A tab is gone when it closes, reloads, leaves the page, is discarded or crashes. The SharedWorker hears it from the page as it goes, and from a Web Lock that the browser frees where the page could say nothing. A tab in the background, or a frozen one, is still there.
-8. **When the last tab goes, the session waits 30 seconds**, by the SharedWorker's `extendedLifetime`. A tab that connects in that time finds it. After it, the SharedWorker says goodbye to the agent and has the broker end the session.
+7. **While any tab is open, a tab that goes takes only its own streams with it.** A tab is gone when it closes, reloads, leaves the page, is discarded or crashes. The SharedWorker hears it from the page as it goes, and from a Web Lock that the browser frees where the page could say nothing. The page holds the lock before it first speaks to the SharedWorker, or it would be taken for gone. A tab in the background, or a frozen one, is still there.
+8. **When a person's last tab goes, their session waits 30 seconds**, by the SharedWorker's `extendedLifetime` where no tab of anybody's is left. A tab of theirs that connects in that time finds it. Another person's tab that stays open does not keep it. After it, the SharedWorker says goodbye to the agent and has the broker end the session.
 9. **It always waits, since a page cannot tell `F5` from a close.** A `navigate` event comes before a link, a form and `location.reload()`, and before neither of those two.
 10. **Signing out never waits** (ADR-0004-005), and neither does the last tab's page when it closes its client.
 11. **With tabs open, the session ends 30 minutes after the last use by any tab.** An open stream is a use, so an open `WebSocket` or event stream keeps it. Where tabs set different limits, the longest counts, as among clients that share a session today.
@@ -50,9 +50,13 @@ What was seen of each, in Chromium 159, on loopback, against the package's stand
 - **The app making the SharedWorker and handing it over.** Rejected: one more step for everybody, where most need none.
 - **One SharedWorker for every release.** Rejected: each release would have to understand the messages of those before it, for good. Without the release in the name, a new tab was seen to get the old release's code.
 
+## What was run of the stand-ins
+
+Chromium 159 on one machine, on loopback, against the package's stand-in for a deployment (branch `prototype/472-stand-ins-over-shared-session`). Both stand-ins worked with their code unchanged: the page has an object with the interface of a `DriverStream` (`packages/zae-tunnel/src/driver.ts`), which carries its bytes over a port to the real one in the SharedWorker, with a limit on what is under way each way. Two tabs of one person had one session 10 times of 10, and a page that stopped reading stopped the device. `bufferedAmount` read up to that limit less than today just after a burst. 100 MB came down at 79 MB/s against 69 today, and went up at 60 against 103, and nobody looked into why. The prototype kept a person's session while another person's tab was open, which decision 8 does not allow.
+
 ## What was run of the script
 
-Chromium 159, with a small package of the same shape as ours (branch `prototype/451-worker-script`). With no bundler, Vite 8 and webpack 5 the SharedWorker and `core.wasm` loaded with nothing done for them. esbuild and Rollup left both files out, as they leave `core.wasm` out today, and esbuild's output worked once the two were copied beside it. Nobody has run our own package that way.
+Chromium 159, with a small package of the same shape as ours (branch `prototype/451-worker-script`). With no bundler, Vite 8 and webpack 5 the SharedWorker and `core.wasm` loaded with nothing done for them. esbuild and Rollup left both files out, as they leave `core.wasm` out today, and esbuild's output worked once the two were copied beside it. Our own package then loaded with no bundler and through Vite: its `shared-worker.js` was 43 KB minified, made from `client.js` and `errors.js` alone, with the modules that only Node uses left out.
 
 ## What was run of the last tab's going
 
@@ -65,5 +69,5 @@ Chromium 159 on one machine, ten times each, on loopback (branch `prototype/449-
 - A SharedWorker has no `document`, by which the client tells that it is in a page, so its idle limit has to be given to it.
 - `extendedLifetime` came with Chrome 148. Before it, a reload of the only tab starts a new session.
 - A person who quits the browser keeps a session, and its place among their 10, for up to 22 minutes. The handbook says so.
-- A `WebSocket` stand-in over a SharedWorker, a SharedWorker that crashed, and a page that does not answer when asked for a port have not been run.
+- A SharedWorker that crashed, and a page that does not answer when asked for a port, have not been run.
 - The map ends at two specs: the shared session, then the service worker on top of it.
