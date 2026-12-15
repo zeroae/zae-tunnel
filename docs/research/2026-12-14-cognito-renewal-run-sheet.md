@@ -29,13 +29,15 @@ So the documentation suggests that a disabled person's next renewal is refused, 
 - An AWS account and region with no deployment of the id `measure427`, and with CDK's bootstrap stack. Do not bootstrap again where `CDKToolkit` exists.
 - The AWS CLI signed in to that account. Node 22.18 or later. `zae-tunnel`, `bash`, `curl` and `jq`, on a machine whose clock is synchronised and whose browser can reach its own loopback address.
 - About an hour and a quarter in one sitting, most of it waiting for the tokens to expire.
-- No session is started, so the run pays for no session. The deployment's signing key costs about $1 a month until AWS deletes it.
+- No session is started, so the run pays for no session. The deployment's signing key costs $1 a month, prorated hourly, until [cleanup](#cleanup) schedules its deletion, and nothing while it waits to be deleted ([AWS KMS pricing](https://aws.amazon.com/kms/pricing/), read on 14 December 2026).
 
-## One shell, and no token on screen or disk
+## One shell, and no token printed
 
-Run every block in **one** `bash` shell, which holds the tokens in its variables. An agent that gets a new shell for each command must keep one open, as with `tmux new-session -d -s zae427 bash`, and send the blocks to it. Where a block asks for a password, the owner types it.
+Run every block in **one** `bash` shell, which holds the access tokens in its variables. An agent that gets a new shell for each command must keep one open, as with `tmux new-session -d -s zae427 bash`, and send the blocks to it.
 
-The blocks print no token. Do not add `set -x`, do not run them under `script`, do not print `$token`, `$held_disable` or `$held_delete`, and do not run `auth token` outside the functions. The command line keeps each sign-in's **refresh** token in its configuration folder, as it always does: here a temporary folder, removed at [cleanup](#cleanup).
+A command that reads the terminal takes whatever is typed or sent next. So send the block with `read` by itself, and nothing more until the owner has typed the password there. Each `cdk` command may ask for confirmation: send it by itself too, and answer before sending more.
+
+The blocks print no token. Do not add `set -x`, do not run them under `script`, do not print `$token`, `$held_disable` or `$held_delete`, and do not run `auth token` outside the functions. The access tokens are not written to disk. The command line keeps each sign-in's **refresh** token on disk, in its configuration folder, as it always does: here the folder `signins` in the app's folder, removed at [cleanup](#cleanup).
 
 ## Set up
 
@@ -65,12 +67,13 @@ The blocks print no token. Do not add `set -x`, do not run them under `script`, 
 
 2. **Changes AWS.** `npx cdk deploy zae-tunnel-measure427`
 
-3. Set the shell up:
+3. Set the shell up, from the app's folder. `AWS_PAGER` is emptied so that no AWS command opens a pager, which would take the lines sent after it.
 
    ```sh
    set +x
-   export AWS_REGION=us-east-1
-   work=$(mktemp -d)
+   export AWS_REGION=us-east-1 AWS_PAGER=
+   work=$PWD/signins
+   mkdir -p -m 700 "$work"
    url=$(aws cloudformation describe-stacks --stack-name zae-tunnel-measure427 \
      --query "Stacks[0].Outputs[?OutputKey=='BrokerUrl'].OutputValue" --output text)
    broker=${url#https://}
@@ -86,7 +89,7 @@ The blocks print no token. Do not add `set -x`, do not run them under `script`, 
    now() { date -u +%H:%M:%S; }
 
    # The claims iat and exp of a JWT given on standard input, and nothing else of it.
-   times() {
+   iat_exp() {
      jq -Rr 'split(".")[1] | gsub("-"; "+") | gsub("_"; "/")
        | @base64d | fromjson | "\(.iat) \(.exp)"'
    }
@@ -97,7 +100,7 @@ The blocks print no token. Do not add `set -x`, do not run them under `script`, 
      local at
      at=$(now)
      if token=$(ZAE_TUNNEL_CONFIG_DIR="$work/$1" zae-tunnel auth token "$broker" 2>"$work/$1.err"); then
-       read -r iat exp <<<"$(printf '%s' "$token" | times)"
+       read -r iat exp <<<"$(printf '%s' "$token" | iat_exp)"
        echo "$at $1: renewed. iat $iat exp $exp, lifetime $((exp - iat)) s"
      else
        token='' iat='' exp=''
@@ -110,6 +113,42 @@ The blocks print no token. Do not add `set -x`, do not run them under `script`, 
    probe() {
      printf 'Authorization: Bearer %s\n' "$1" |
        curl -sS --max-time 20 -o /dev/null -w '%{http_code}' -H @- "$url/tunnels"
+   }
+
+   # make_user CASE: that case's user, with the password in `password`. Where the
+   # user exists already, the first call says so and the second sets the password.
+   make_user() {
+     local user="zae427-$1@example.invalid"
+     aws cognito-idp admin-create-user --user-pool-id "$pool" --username "$user" \
+       --message-action SUPPRESS \
+       --user-attributes "Name=email,Value=$user" Name=email_verified,Value=true \
+       --query User.UserStatus --output text
+     aws cognito-idp admin-set-user-password --user-pool-id "$pool" --username "$user" \
+       --password "$password" --permanent
+   }
+
+   # change CASE: disable or delete that case's user, and confirm it from what
+   # AdminGetUser then answers. Succeeds only where the change is confirmed.
+   change() {
+     local user="zae427-$1@example.invalid" seen
+     echo "$(now) $1: changing"
+     aws cognito-idp "admin-$1-user" --user-pool-id "$pool" --username "$user" || return 1
+     if seen=$(aws cognito-idp admin-get-user --user-pool-id "$pool" --username "$user" \
+       --query Enabled --output text 2>&1); then
+       [ "$1 $seen" = 'disable False' ] || { echo "$1: the user is still there, Enabled $seen"; return 1; }
+     else
+       [[ "$1 $seen" == 'delete '*'(UserNotFoundException)'* ]] || { echo "$1: $seen"; return 1; }
+     fi
+     echo "$(now) $1: changed, and confirmed"
+   }
+
+   # change_user CASE HELD: the change, and only where it is confirmed, one renewal
+   # and the broker's status for the token HELD and for any new one.
+   change_user() {
+     change "$1" || { echo "$1: STOP. The change is not confirmed, so nothing was renewed."; return 1; }
+     renew "$1"
+     echo "$(now) $1: held token $(probe "$2")"
+     [ -z "$token" ] || echo "$1: new token $(probe "$token")"
    }
    ```
 
@@ -129,18 +168,21 @@ The blocks print no token. Do not add `set -x`, do not run them under `script`, 
 
 6. **Changes AWS.** Make the two disposable users. No mail is sent, and the address leads nowhere. The password needs 8 characters or more, with a lower case letter, a capital, a digit and a symbol.
 
+   Send this line by itself. The owner types the password at its prompt:
+
    ```sh
    read -rs -p 'A password for the two disposable users: ' password; echo
-   for case in disable delete; do
-     aws cognito-idp admin-create-user --user-pool-id "$pool" \
-       --username "zae427-$case@example.invalid" --message-action SUPPRESS \
-       --user-attributes "Name=email,Value=zae427-$case@example.invalid" Name=email_verified,Value=true \
-       --query User.UserStatus --output text
-     aws cognito-idp admin-set-user-password --user-pool-id "$pool" \
-       --username "zae427-$case@example.invalid" --password "$password" --permanent
-   done
+   ```
+
+   Then, once the shell's prompt is back:
+
+   ```sh
+   make_user disable
+   make_user delete
    unset password
    ```
+
+   **Check:** each user prints `FORCE_CHANGE_PASSWORD`, and no command an error.
 
 7. Sign each user in, each to a folder of its own. The command prints an address: open it in a new private window, and sign in as that case's user. **Close every private window before the second**, or its cookie signs the first user in again.
 
@@ -165,17 +207,13 @@ Both cases follow the same steps, so that each has a token issued just before it
 
    **Check:** renewed, and `200`. Otherwise stop: nothing after this would mean anything.
 
-2. **Changes AWS.** Disable, then renew once, and try the token held from step 1:
+2. **Changes AWS.** Disable, and once that is confirmed, renew once and try the token held from step 1:
 
    ```sh
-   echo "$(now) disable: changing"
-   aws cognito-idp admin-disable-user --user-pool-id "$pool" --username zae427-disable@example.invalid
-   echo "$(now) disable: changed"
-   renew disable; after_disable=$token
-   echo "$(now) disable: held token $(probe "$held_disable")"
-   [ -z "$after_disable" ] || echo "disable: new token $(probe "$after_disable")"
-   aws cognito-idp admin-get-user --user-pool-id "$pool" --username zae427-disable@example.invalid --query Enabled
+   change_user disable "$held_disable"
    ```
+
+   **Check:** `changed, and confirmed`. Where it says `STOP`, there is no result: see [stop and go back](#stop-and-go-back).
 
    Record the line `renew` prints whatever it says. `sign-in needed` is the refusal expected; `broker unreachable … which is kept` means that Cognito answered something else than `invalid_grant`, and its words are the result. Where the words show a fault of the network instead, run `renew disable` again and record both.
 
@@ -186,15 +224,12 @@ Both cases follow the same steps, so that each has a token issued just before it
    probe "$held_delete"; echo
    ```
 
-4. **Changes AWS.** Delete, then the same:
+   **Check:** as in step 1.
+
+4. **Changes AWS.** Delete, then the same. The deletion is confirmed by `AdminGetUser` answering `UserNotFoundException`.
 
    ```sh
-   echo "$(now) delete: changing"
-   aws cognito-idp admin-delete-user --user-pool-id "$pool" --username zae427-delete@example.invalid
-   echo "$(now) delete: changed"
-   renew delete; after_delete=$token
-   echo "$(now) delete: held token $(probe "$held_delete")"
-   [ -z "$after_delete" ] || echo "delete: new token $(probe "$after_delete")"
+   change_user delete "$held_delete"
    ```
 
 5. **The held tokens until past their expiry.** Each line gives the seconds from the token's `exp`, negative before it, and the broker's status. It stops by itself 10 minutes after the later expiry.
@@ -216,13 +251,32 @@ Both cases follow the same steps, so that each has a token issued just before it
 
 ## Stop and go back
 
-| What goes wrong                                  | What to do                                                                                                                                     |
-| ------------------------------------------------ | ---------------------------------------------------------------------------------------------------------------------------------------------- |
-| The sign-in page refuses the password            | Run the `admin-set-user-password` of set-up step 6 again, with a new `password`                                                                |
-| The renewal or the call before the change fails  | Nothing was changed for that case yet. Find the cause, sign in afresh, and start the case again                                                |
-| The shell is lost                                | The held tokens are gone with it. Make new users under new names, and start the case again: a sign-in of a case already changed proves nothing |
-| A renewal after the change gives a token         | Carry on: that is the result. Step 6 says whether it was refused later. The handbook's bound then needs correcting                             |
-| The broker still answers `200` when step 5 stops | Record the seconds past `exp`. The handbook's bound then needs correcting                                                                      |
+| What goes wrong                                  | What to do                                                                                                         |
+| ------------------------------------------------ | ------------------------------------------------------------------------------------------------------------------ |
+| The sign-in page refuses the password            | Run the two blocks of set-up step 6 again. The users exist, so `UsernameExistsException` is expected               |
+| The renewal before the change fails              | Nothing was changed for that case yet. Find the cause, sign in afresh, and start the case's first step again       |
+| The change says `STOP`                           | No renewal counts. Find the cause, such as expired credentials. Then [start the case again](#start-a-case-again)   |
+| The shell is lost                                | See [a lost shell](#a-lost-shell)                                                                                  |
+| A renewal after a confirmed change gives a token | Carry on: that is the result. Step 6 says whether it was refused later. The handbook's bound then needs correcting |
+| The broker still answers `200` when step 5 stops | Record the seconds past `exp`. The handbook's bound then needs correcting                                          |
+
+### Start a case again
+
+A user that was changed, or may have been, is replaced by one of the same name, with a sign-in of its own. Here for `disable`; write `delete` for the other case. **Changes AWS.** The first command fails where the user is gone already.
+
+```sh
+aws cognito-idp admin-delete-user --user-pool-id "$pool" --username zae427-disable@example.invalid
+rm -rf "${work:?}/disable"
+```
+
+Then run the `read` block of set-up step 6 by itself, then `make_user disable; unset password`, then that case's sign-in of step 7, then its renewal before and its change.
+
+### A lost shell
+
+The held access tokens and their `exp` are gone with it. The sign-ins are not: they are in `signins`. In a new shell, go to the app's folder and run set-up steps 3 and 4 again, which find the same folder.
+
+- A case whose change was not yet run keeps its user and sign-in: run its renewal before again, and go on.
+- A case whose change was run, or may have been, loses what was not yet written down: [start it again](#start-a-case-again), and record both attempts.
 
 ## What is recorded
 
@@ -267,9 +321,11 @@ Then compare the bound with the handbook's [table](../sign-in.md#how-long-a-remo
    ```sh
    ZAE_TUNNEL_CONFIG_DIR="$work/disable" ZAE_TUNNEL_BROWSER=true zae-tunnel auth logout "$broker"
    ZAE_TUNNEL_CONFIG_DIR="$work/delete" ZAE_TUNNEL_BROWSER=true zae-tunnel auth logout "$broker"
-   unset token held_disable held_delete after_disable after_delete
+   unset token held_disable held_delete
    rm -rf "$work"
    ```
+
+   After a lost shell, run set-up steps 3 and 4 before this, while the stack still exists.
 
 2. **Changes AWS.** `npx cdk destroy zae-tunnel-measure427`, from the app's folder. It deletes the pool with the disabled user in it, and schedules the signing key for deletion.
 3. Confirm that `aws cloudformation describe-stacks --stack-name zae-tunnel-measure427` says the stack does not exist, and that no user pool is named `zae-tunnel-measure427`. Then remove the app's folder.
@@ -278,13 +334,14 @@ Then compare the bound with the handbook's [table](../sign-in.md#how-long-a-remo
 
 On 14 December 2026, on Linux arm64, with `zae-tunnel` built from this branch, jq 1.7 and the AWS CLI 2.41.0:
 
-- `times` on made-up tokens read `iat` and `exp`, with the URL-safe alphabet and no padding.
+- `iat_exp` on made-up tokens read `iat` and `exp`, with the URL-safe alphabet and no padding.
 - `renew` with a folder that no one had signed in to printed `no token.` and `sign-in needed`. With a stand-in for `zae-tunnel` that printed a made-up token, it printed the times and not the token.
 - `probe` against a server on loopback sent the header as written, and printed the status it was answered.
 - `zae-tunnel auth login`, `auth token` and `auth logout` take the arguments used here, by their `--help`.
 - The AWS CLI accepts the options of every `aws` command here, and compiles their `--query` expressions, which it does before it connects (a broken one fails as `Bad value for --query`): each was run against a closed port of loopback, with made-up credentials, and failed only at connecting. That checks the commands' form, not what AWS answers or whether a query picks what is meant.
+- The blocks of set-up steps 4 and 6 and of run steps 2 and 4, pasted without bracketed paste into an interactive `bash` in tmux, with no history file: the password sent after the `read` block was read by it, and was neither on the screen nor in history, and the lines sent after that ran as commands. A stand-in for `zae-tunnel` gave made-up tokens, and a server on loopback answered the AWS CLI as Cognito's user calls and `/tunnels` would. `change_user` stopped, renewing nothing, where the change call failed, where the user was still there and enabled afterwards, and where `AdminGetUser` failed with another error; it renewed where `Enabled` read `False` and where the user read as `UserNotFoundException`. The first four lines of set-up step 3 ran too, and made the `signins` folder.
 
-The deployment, the sign-ins at managed login and everything Cognito and API Gateway answer are untried.
+The recovery blocks, the rest of set-up step 3, the deployment, the sign-ins at managed login and everything Cognito and API Gateway answer are untried.
 
 ## Live results
 
