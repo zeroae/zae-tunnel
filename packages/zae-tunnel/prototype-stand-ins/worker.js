@@ -357,6 +357,7 @@ self.onconnect = ({ ports: [port] }) => {
       case "going":
         return gone(tab);
       case "signed-out":
+        if (data.token) keep(tab, data.token);
         return void signedOut(tab);
       case "close":
         return void closeClient(tab).then(() => post(tab, { t: "closed", q: data.q }));

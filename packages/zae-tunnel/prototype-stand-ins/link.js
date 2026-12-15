@@ -233,9 +233,15 @@ export class SharedLink {
   }
 
   /** The person signed out here: every tab of the person is told. */
-  signedOut() {
+  async signedOut() {
     this.signedOutHere = true;
-    this.post({ t: "signed-out" });
+    // The worker learns whose a tab is from its tokens, and a tab that has made no call has
+    // given none: so this one's last token goes with the news, once, to be used for the end.
+    let token;
+    try {
+      token = await this.accessToken();
+    } catch {}
+    this.post({ t: "signed-out", token });
   }
 
   async close() {

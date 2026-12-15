@@ -77,7 +77,7 @@ const T = {
     };
     T.shared = shared;
     if (shared) {
-      T.link = new SharedLink({ broker, accessToken, idleLimit, workerUrl, window, onSignedOut: () => (T.signedOutCalls += 1) });
+      T.link = new SharedLink({ broker, accessToken, idleLimit, workerUrl, window, onSignedOut: () => { T.signedOutCalls += 1; sessionStorage.removeItem(T.signIn.key(broker)); } });
       T.client = { close: () => T.link.close() };
       T.svc = T.link.service(tunnel, service);
     } else {
@@ -91,10 +91,10 @@ const T = {
     return T.shared ? T.link.service(tunnel, service) : T.client.service(tunnel, service);
   },
 
-  signOut() {
+  async signOut() {
+    if (T.shared) await T.link.signedOut();
     T.signIn.out(T.broker);
-    if (T.shared) T.link.signedOut();
-    else return T.client.close();
+    if (!T.shared) await T.client.close();
   },
 
   /** The name of what an async function rejects with, or `ok`. */
@@ -173,3 +173,23 @@ const T = {
   },
 };
 window.T = T;
+
+// A tab that loads with `?broker=...` starts itself, as a discarded or reloaded tab does: from what
+// its `sessionStorage` has, which it checks against the note in `localStorage` first (ADR-0004-005
+// decision 9). `?person=` signs the first load in.
+const params = new URL(location.href).searchParams;
+if (params.has("broker")) {
+  const broker = params.get("broker");
+  T.boot = { wasSignedIn: T.signIn.record(broker)?.person ?? null };
+  if (params.has("person") && !T.signIn.record(broker)) T.signIn.in(broker, params.get("person"));
+  T.boot.signedInAtLoad = T.signIn.record(broker)?.person ?? null;
+  T.boot.droppedByNote = T.signIn.checkNote(broker);
+  T.boot.signedInAfter = T.signIn.record(broker)?.person ?? null;
+  const person = T.boot.signedInAfter;
+  T.boot.started = Promise.resolve(person ? T.start({ broker, shared: params.get("shared") !== "0", signIn: false }) : false);
+  // A tab that is open hears of it from the other tab's write.
+  addEventListener("storage", (e) => {
+    if (e.key === T.signIn.note(broker)) T.boot.droppedByStorageEvent = T.signIn.checkNote(broker);
+  });
+  document.getElementById("panel").textContent = `tab ${params.get("name") ?? ""}: signed in as ${T.signIn.record(broker)?.person ?? "nobody"}`;
+}
