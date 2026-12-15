@@ -1,5 +1,5 @@
 //! What the tunnel's owner asks of its services from elsewhere, which its broker hands the
-//! agent in the answer to a report, and what the device decides of it (ADR 0002, decision
+//! agent in the answer to a report, and what the device decides of it (ADR-0001-002, decision
 //! 10; spec #151, decision 22), against recorded exchanges.
 
 mod devices;

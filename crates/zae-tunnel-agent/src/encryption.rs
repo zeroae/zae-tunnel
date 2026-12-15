@@ -1,5 +1,5 @@
 //! What a tunnel requires of its sessions' encryption, which its device decides, and nothing
-//! else (ADR 0011, decision 9).
+//! else (ADR-0003-001, decision 9).
 
 use std::fmt;
 
@@ -22,8 +22,8 @@ use zae_tunnel_core::{grant::Protocol, tunnel::PROTOCOLS};
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
 pub enum Encryption {
-    /// Either encryption protocol of the core, as a tunnel has until someone sets it (ADR
-    /// 0011, decision 11).
+    /// Either encryption protocol of the core, as a tunnel has until someone sets it
+    /// (ADR-0003-001, decision 11).
     #[default]
     Any,
     /// The hybrid key exchange: the encryption protocols of the core that have one, which

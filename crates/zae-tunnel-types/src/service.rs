@@ -225,7 +225,7 @@ impl Service {
 }
 
 /// Where a service was added: on the tunnel's device, or from elsewhere, by its owner
-/// through its broker (ADR 0002, decision 10; ADR 0006, decision 6).
+/// through its broker (ADR-0001-002, decision 10; ADR-0001-006, decision 6).
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum Added {

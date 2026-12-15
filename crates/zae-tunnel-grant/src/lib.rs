@@ -1,5 +1,5 @@
 //! A grant: the broker's signed permission for one client to reach one service of
-//! a tunnel, within one session (ADR 0002).
+//! a tunnel, within one session (ADR-0001-002).
 //!
 //! It is a JWT (RFC 7519) that the broker signs with ES256, the algorithm of its
 //! key, and that the agent's core checks. What both of them name is defined here.
@@ -36,7 +36,7 @@ pub struct Grant {
     pub expires: u64,
 }
 
-/// What encrypts a session: its encryption protocol (ADR 0011), by the name that is hashed
+/// What encrypts a session: its encryption protocol (ADR-0003-001), by the name that is hashed
 /// into its handshake.
 #[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
 pub enum Protocol {
@@ -67,7 +67,7 @@ impl Protocol {
     }
 }
 
-/// Why an agent refuses a client that the broker vouched for (ADR 0004, decision 8).
+/// Why an agent refuses a client that the broker vouched for (ADR-0001-004, decision 8).
 #[derive(Clone, Copy, Debug, Deserialize, Eq, PartialEq, Serialize)]
 #[serde(rename_all = "snake_case")]
 pub enum Refusal {

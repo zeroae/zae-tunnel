@@ -330,7 +330,7 @@ test("the agent's refusals and the broker's errors reach the caller by their nam
 });
 
 test("a stream says the encryption protocol of its session", async (t) => {
-  // The encryption protocols, as a grant names them (ADR 0011, decision 6).
+  // The encryption protocols, as a grant names them (ADR-0003-001, decision 6).
   const first = "Noise_IK_25519_ChaChaPoly_SHA256";
   const hybrid = "Noise_IKhfs_25519+MLKEM768_ChaChaPoly_SHA256";
   // An agent of this release, which lists the second protocol first; one that lists the

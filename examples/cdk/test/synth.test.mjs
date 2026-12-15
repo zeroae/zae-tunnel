@@ -296,7 +296,7 @@ test("github-issuer.ts comes up in three deploys, the issuer first, then its App
   }
 });
 
-// #418, ADR 0014: the first deploy may register a new App, and the second, with the App,
+// #418, ADR-0000-001: the first deploy may register a new App, and the second, with the App,
 // takes the registration away.
 test("github-issuer.ts registers a new App in the first deploy alone, and the second drops its grants and keeps its key and URL", (t) => {
   const first = synthesise(t, "github-issuer.ts", "zae-tunnel-home", {

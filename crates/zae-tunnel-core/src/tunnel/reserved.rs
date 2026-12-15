@@ -1,4 +1,4 @@
-//! The messages of the tunnel layer's own, on the reserved stream (ADR 0004,
+//! The messages of the tunnel layer's own, on the reserved stream (ADR-0001-004,
 //! decision 7), which is the first that the client opens. Each has its type before
 //! it, as one byte, and its length, as two, the first the more significant. So no
 //! message is of 64 KiB.

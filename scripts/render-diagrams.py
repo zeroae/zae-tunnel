@@ -2,7 +2,7 @@
 """Render the handbook diagrams in light and dark variants from one palette.
 
 This is countersign's ``scripts/render_diagrams.py``, as its main at 5988288 has
-it, with changes of zae-tunnel's own (ADR 0008, decision 8; #190, decision 34):
+it, with changes of zae-tunnel's own (ADR-0001-008, decision 8; #190, decision 34):
 
 * It names the pack of AWS's icons to Mermaid by a URL with the pack's version,
   ``ICON_PACKS`` below. Mermaid fetches the pack when it renders, and draws each

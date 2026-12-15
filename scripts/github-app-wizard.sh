@@ -200,7 +200,7 @@ finish() {
 
 # The operator's steps for a deployment that admits people by GitHub team, once its
 # issuer's first deploy has given the issuer's address (spec #360, decisions 30, 31, 36
-# and 37; ADR 0014). `help` below is what the operator reads;
+# and 37; ADR-0000-001). `help` below is what the operator reads;
 # scripts/github-app-wizard.test.mjs runs both stages against AWS's emulator, with a
 # stand-in for GitHub, and registers a new App at the production issuer on loopback.
 
@@ -511,7 +511,7 @@ existing_app() {
 # ── a new App, registered at the issuer ───────────────────────────────────
 
 # The issuer registers a new App for the deploy before its App, with gitHubAppSetup (#418,
-# ADR 0014). The wizard writes a one-time link into the issuer's table, opens it, and reads
+# ADR-0000-001). The wizard writes a one-time link into the issuer's table, opens it, and reads
 # what became of it there, so no credential of the App passes this machine.
 
 base64url() { openssl base64 -A | tr '+/' '-_' | tr -d '='; }

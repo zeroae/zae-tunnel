@@ -45,7 +45,7 @@
 //! - `zae-tunnel set [BROKER/]TUNNEL --encryption hybrid` requires the hybrid key exchange of
 //!   every session with the tunnel layer to a tunnel registered on this device, and
 //!   `--encryption any`, which a tunnel has until someone sets it, takes either encryption
-//!   protocol again (ADR 0011, decision 9). For `hybrid` the agent reports the second
+//!   protocol again (ADR-0003-001, decision 9). For `hybrid` the agent reports the second
 //!   encryption protocol alone to the broker, which is told nothing else of it, the core of
 //!   each session accepts no other, and the tunnel's sessions of the first protocol end; a
 //!   client older than 0.2.0 can no longer reach it, and is refused by the broker with
@@ -352,7 +352,7 @@ const CONFIGURATION: &str = "agent.json";
 const PATIENCE: Duration = Duration::from_secs(2);
 const PAUSE: Duration = Duration::from_millis(100);
 
-/// The top help, by hand, since `clap` has no headings for commands (ADR 0006). A test
+/// The top help, by hand, since `clap` has no headings for commands (ADR-0001-006). A test
 /// keeps it the same as the commands.
 const HELP: &str = "\
 {about}

@@ -300,7 +300,7 @@ jobs:
           fi
 
   # The two npm packages, to the public npm registry and no other, from the tarballs the
-  # build packed, with no install script run. The release signs in as itself (ADR 0010):
+  # build packed, with no install script run. The release signs in as itself (ADR-0001-010):
   # npm trusts this workflow in the environment `npm`, which only a `v*` tag enters, and
   # takes the identity token in place of a token of its own; it makes the provenance
   # statement by itself. On GitHub's own runner, since npm takes no other. After the
@@ -342,7 +342,7 @@ jobs:
 
   # The thirteen crates, to crates.io, signed in as the release itself with the identity
   # GitHub gives this job in the environment crates.io, which lets in v* tags alone; no
-  # registry token is kept anywhere (ADR 0010). On GitHub's own runner, as every job is.
+  # registry token is kept anywhere (ADR-0001-010). On GitHub's own runner, as every job is.
   # It builds nothing: it packs again with no build, and publishes only a crate whose
   # packed contents are those the build packed and built (scripts/ci/publish-crates.sh).
   crates-io:
@@ -380,7 +380,7 @@ jobs:
 
   # The Python package's four wheels and its source distribution, to PyPI and no other
   # index, from the files the build made and checked. The release signs in as itself
-  # (ADR 0010): PyPI trusts this workflow, not one it calls, in the environment `pypi`,
+  # (ADR-0001-010): PyPI trusts this workflow, not one it calls, in the environment `pypi`,
   # which only a `v*` tag enters, and twine takes the identity token when it is given no
   # token. Each file goes with a publish attestation signed with the same identity
   # (PEP 740), so that PyPI shows where it was built, as npm and crates.io do (#276):
@@ -467,7 +467,7 @@ jobs:
           fi
 
   # Last, after everything above has passed: the release's handbook, added to the
-  # archive (handbook.yml). A release that fails archives none (ADR 0008, decision 5).
+  # archive (handbook.yml). A release that fails archives none (ADR-0001-008, decision 5).
   # It grants what the archive's jobs ask for: the push to the archive's branch, which
   # GitHub Pages serves (#273).
   handbook:

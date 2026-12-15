@@ -1,5 +1,5 @@
-//! `create` and `delete`: a tunnel made and registered, and removed, at either end (ADR
-//! 0006, decisions 4 and 5; spec #151, decisions 5, 16 and 17).
+//! `create` and `delete`: a tunnel made and registered, and removed, at either end
+//! (ADR-0001-006, decisions 4 and 5; spec #151, decisions 5, 16 and 17).
 
 use std::{
     io::{self, BufRead, IsTerminal, Read},

@@ -30,7 +30,7 @@ pub struct Subset {
     pub sessions: usize,
     /// The session's encryption protocol, as the client prints it, and whether it has a
     /// hybrid key exchange: with nothing set on the device, a client and an agent of this
-    /// release have one (ADR 0011, decision 10).
+    /// release have one (ADR-0003-001, decision 10).
     pub encryption: String,
     pub hybrid: bool,
     /// The bytes of the echo before the transfers, all of which came back.

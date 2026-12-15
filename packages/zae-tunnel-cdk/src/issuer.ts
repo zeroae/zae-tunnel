@@ -535,7 +535,7 @@ export class Issuer extends Construct {
         resources: parameters,
       }),
       // Systems Manager's guide says the write of a standard SecureString needs
-      // kms:Encrypt, and shows no policy of its own key that would give it (ADR 0014).
+      // kms:Encrypt, and shows no policy of its own key that would give it (ADR-0000-001).
       // That key's ARN is not known here, so the grant is held by its conditions.
       new iam.PolicyStatement({
         actions: ["kms:Encrypt"],

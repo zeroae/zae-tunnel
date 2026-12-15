@@ -1,5 +1,5 @@
 //! The registration of a new GitHub App from a manifest at an issuer that has none yet
-//! (#418, ADR 0014), against AWS's emulator and a stand-in for GitHub on loopback. The
+//! (#418, ADR-0000-001), against AWS's emulator and a stand-in for GitHub on loopback. The
 //! operator's wizard writes the one-time link into the issuer's table; these tests write it
 //! as it does.
 #![cfg(target_os = "linux")]

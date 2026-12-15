@@ -21,7 +21,7 @@ impl UnixMillis {
     /// What a clock reads, as a binding takes it: `None` for a time before
     /// [`UnixMillis::EARLIEST`]. Such a clock is wrong, as one that a missing battery
     /// reset is. A core given it dates its messages so, and AWS's service closed a
-    /// session whose messages were dated 1970 (ADR 0004); its agent would take a grant
+    /// session whose messages were dated 1970 (ADR-0001-004); its agent would take a grant
     /// that expired since as one that holds (security review,
     /// docs/research/2026-12-08-security-review-before-the-first-release.md, finding 8).
     pub const fn of_clock(millis: u64) -> Option<UnixMillis> {

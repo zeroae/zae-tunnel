@@ -2,7 +2,7 @@
 //!
 //! The client library keeps each sign-in under the broker's URL, in the folder `sign-in`.
 //! Beside it, `brokers.json` lists the brokers that a person signed in to here, in the
-//! order they did, and the default one (ADR 0006, decision 3). It is gone when nobody is
+//! order they did, and the default one (ADR-0001-006, decision 3). It is gone when nobody is
 //! signed in.
 
 use std::{
@@ -372,7 +372,7 @@ impl Brokers {
 }
 
 /// The URL of the broker that a person names by its host, as in `tunnel.example.com`, or
-/// by its URL. A host is `https://` and the host as it is given (ADR 0006, decision 2), and
+/// by its URL. A host is `https://` and the host as it is given (ADR-0001-006, decision 2), and
 /// a URL is the same broker as its host.
 pub fn url(given: &str) -> String {
     let url = match given.contains("://") {

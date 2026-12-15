@@ -46,7 +46,7 @@ CONTROLS=(access-decisions grants sign-in plain-access node-credentials iam)
 # each grant, checks that the client holds the grant's key, and checks the service each
 # stream names against the grants it holds. The agent fetches the keys it trusts from its
 # broker (remote.rs). The manifests choose the signatures' and the encryption's suites.
-# What a device requires of a tunnel's encryption (ADR 0011, decision 9): the command that
+# What a device requires of a tunnel's encryption (ADR-0003-001, decision 9): the command that
 # sets it, the list that keeps it, what it means, the look that takes it up, and the
 # server that tells each session's core.
 # Sign-in: the client's and the page's, and the broker's check of a token's audience, the
@@ -78,7 +78,7 @@ CONTROLS=(access-decisions grants sign-in plain-access node-credentials iam)
 # command line's refresh token (the native crate's files.rs).
 # IAM: the constructs' roles and policies, our account's (all of infra/), and every
 # workflow, since a workflow holds the token GitHub gives it and may assume a role; and
-# what the release's crates.io job runs with the token crates.io gives it (ADR 0010); and
+# what the release's crates.io job runs with the token crates.io gives it (ADR-0001-010); and
 # the KMS key that the GitHub App's wizard makes, with KMS's default policy.
 TABLE='
 access-decisions  crates/zae-tunnel-broker/src/lib.rs

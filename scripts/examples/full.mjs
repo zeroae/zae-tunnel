@@ -341,7 +341,7 @@ async function tenAndAnEleventh(it, holders) {
 
 /**
  * The run's tunnel set to `hybrid` on its own device, where it then takes a session of the
- * second encryption protocol alone (ADR 0011, decision 9), the Rust example's session to the
+ * second encryption protocol alone (ADR-0003-001, decision 9), the Rust example's session to the
  * test app's echo through it, and the tunnel set back to `any` for the checks after it, also
  * where that failed: the client offers both, so a session that carries bytes is one of the
  * second. Before the quiet stream and the sleeping client start, whose sessions are of the

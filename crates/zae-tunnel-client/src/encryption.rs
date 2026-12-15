@@ -6,7 +6,7 @@ use zae_tunnel_core::grant::Protocol;
 
 /// How a session is encrypted between the client and the tunnel's agent: its encryption
 /// protocol, which the broker chose from what both ends have, the agent's preference first
-/// (ADR 0011, decision 8). A client has no setting of its own: a program that needs a
+/// (ADR-0003-001, decision 8). A client has no setting of its own: a program that needs a
 /// hybrid key exchange reads whether a session has one, and sends nothing over one that
 /// has not (decision 9).
 ///
@@ -27,7 +27,7 @@ impl Encryption {
 
     /// Whether the protocol has a hybrid key exchange, which keeps what the session carries
     /// unreadable to someone who records it and later breaks X25519, for as long as
-    /// ML-KEM holds (ADR 0011, decision 2).
+    /// ML-KEM holds (ADR-0003-001, decision 2).
     pub fn is_hybrid(&self) -> bool {
         self.0.is_hybrid()
     }

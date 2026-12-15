@@ -56,54 +56,46 @@ test("the glossary holds a client document and admission, and tells a discovery 
   assert.doesNotMatch(discovery.meaning, /the client registration/);
 });
 
-// A decision record: its number, its file, and the front matter every one has
-// (`docs/agents/domain.md`).
+// A decision record: its name, `<milestone>-<nnn>-<slug>.md`, and the `Status:` line under
+// its title. `<milestone>` is the number of the GitHub milestone the decision belongs to,
+// `0000` for one in no milestone, and `<nnn>` counts within it.
 const records = () =>
   readdirSync(join(root, "docs/adr"))
     .sort()
     .map((file) => {
       const text = read(`docs/adr/${file}`);
-      const matter = Object.fromEntries(
-        /^---\n([\s\S]*?)\n---\n/
-          .exec(text)[1]
-          .split("\n")
-          .filter(Boolean)
-          .map((line) => /^([a-z-]+): (.+)$/.exec(line).slice(1)),
-      );
-      return { number: file.slice(0, 4), file, text, matter };
+      const name = /^(\d{4}-\d{3})-([a-z0-9]+(?:-[a-z0-9]+)*)\.md$/.exec(file);
+      const status = /^# .+\n\nStatus: (.+)\n/.exec(text);
+      return {
+        file,
+        text,
+        id: name?.[1],
+        slug: name?.[2],
+        status: status?.[1],
+      };
     });
 
-// The one superseded record that names nothing: ADR 0011 superseded it in #319 and left it
-// as it was, and a test of `scripts/repository.test.mjs` keeps the rest from pointing at it.
-const LEFT_UNMARKED = ["0003"];
-
-test("the decision records are numbered in order, and one that another takes the place of, whole or in part, points to it (#381)", () => {
+test("a decision record is named by its milestone, with a short slug, and says whether it is proposed or accepted", () => {
   const all = records();
-  assert.deepEqual(
-    all.map(({ number }) => number),
-    all.map((_, at) => String(at + 1).padStart(4, "0")),
-  );
-  const superseded = new Map();
-  for (const { number, file, matter } of all) {
-    for (const key of ["status", "date", "supersedes"])
-      assert.ok(matter[key], `${file} has no ${key}`);
-    for (const [earlier] of matter.supersedes.matchAll(/\b\d{4}\b/g)) {
-      const taken = all.find((record) => record.number === earlier);
-      assert.ok(taken && earlier < number, `${file} supersedes ${earlier}`);
-      superseded.set(earlier, number);
-      if (LEFT_UNMARKED.includes(earlier)) continue;
-      assert.ok(
-        taken.text.includes(`ADR ${number}`),
-        `${taken.file} does not name ADR ${number}, which supersedes it`,
-      );
-    }
+  for (const { file, id, slug, status } of all) {
+    assert.ok(id, `${file} is not named <milestone>-<nnn>-<slug>.md`);
+    assert.ok(
+      slug.split("-").length <= 8,
+      `${file} has a slug of more than eight words`,
+    );
+    assert.ok(
+      ["Proposed", "Accepted"].includes(status),
+      `${file} has no line "Status: Proposed" or "Status: Accepted" under its title`,
+    );
   }
-  // A record whose status is not `accepted` is one that another supersedes, and says so.
-  // The reverse is not held: ADR 0003 is superseded whole and still reads `accepted`.
-  for (const { number, file, matter } of all)
-    if (matter.status !== "accepted")
-      assert.ok(
-        matter.status === "superseded" && superseded.has(number),
-        `${file} is ${matter.status}, and no record supersedes it`,
-      );
+  const ids = all.map(({ id }) => id);
+  assert.deepEqual(ids, [...new Set(ids)], "two records share a number");
+});
+
+test("a record that another record names is in docs/adr/", () => {
+  const all = records();
+  const ids = new Set(all.map(({ id }) => id));
+  for (const { file, text } of all)
+    for (const [, id] of text.matchAll(/\bADR-(\d{4}-\d{3})\b/g))
+      assert.ok(ids.has(id), `${file} names ADR-${id}, which is not a record`);
 });

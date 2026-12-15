@@ -108,4 +108,4 @@ The device hosting a service needs no browser. [Register the tunnel](try.md#4-re
 - **Tested locally**. We used local fixtures for pre-registered clients, an independent OpenID Connect issuer, `auth token` with and without `--json`, and a custom `subjectClaim`.
 - **Unverified**. We have no live measurements of Cognito token lifetime or renewal after removing a pool user. For other external issuers, check what happens when you disable a user before you rely on the access bound.
 
-See [ADR 0012](https://github.com/zeroae/zae-tunnel/blob/main/docs/adr/0012-a-broker-takes-the-tokens-of-one-issuer-which-a-client-finds-from-the-broker-s-host-by-the-standards.md) for the shared contract and [ADR 0013](https://github.com/zeroae/zae-tunnel/blob/main/docs/adr/0013-an-issuer-of-ours-admits-a-person-to-a-broker-by-github-team.md) for the GitHub issuer.
+See [ADR-0002-001](https://github.com/zeroae/zae-tunnel/blob/main/docs/adr/0002-001-broker-takes-tokens-of-one-issuer.md) for the shared contract and [ADR-0002-002](https://github.com/zeroae/zae-tunnel/blob/main/docs/adr/0002-002-issuer-admits-by-github-team.md) for the GitHub issuer.

@@ -1,14 +1,12 @@
----
-
-status: accepted
-date: 2026-12-07
-amended: 2026-12-12, decision 1 (the two pages for a sign-in provider), by #381
-supersedes: none
----
-
 # A handbook holds what a reader needs, one version for each release, and a test keeps true what a page copies
 
-Spec #51 left the handbook to the open-source release. Its out-of-scope list has "Publishing to crates.io, the public npm registry and PyPI, the handbook, and making the repository public", and its ticket #93 asked for one README in the handbook's place. Since then ADR 0006 gave the command line six commands and three groups of others, with several brokers, full names, services and saved listeners, none of which #93 names. What #93 asks one page to hold is what several readers need, each for a task of their own: someone trying zae-tunnel, an app's author, whoever runs a deployment, and whoever decides whether to trust it. The tree has no root README.
+Status: Accepted
+
+Date: 2026-12-07
+
+Amended: 2026-12-12, decision 1 (the two pages for a sign-in provider), by #381
+
+Spec #51 left the handbook to the open-source release. Its out-of-scope list has "Publishing to crates.io, the public npm registry and PyPI, the handbook, and making the repository public", and its ticket #93 asked for one README in the handbook's place. Since then ADR-0001-006 gave the command line six commands and three groups of others, with several brokers, full names, services and saved listeners, none of which #93 names. What #93 asks one page to hold is what several readers need, each for a task of their own: someone trying zae-tunnel, an app's author, whoever runs a deployment, and whoever decides whether to trust it. The tree has no root README.
 
 The owner wanted to borrow the handbook of `zeroae/countersign`, as its `main` at `5988288` has it: pages by reader, built by MkDocs with the Material theme, a strict build on each pull request that touches it, and an archive of one handbook for each release that a `v*` tag adds to and GitHub Pages serves. Countersign is public and this repository is private. The organization is on GitHub's Free plan, which adds nothing about Pages to what the free plan of a personal account has: "GitHub Pages in public repositories" (<https://docs.github.com/en/get-started/learning-about-github/githubs-plans>). On any plan below Enterprise Cloud, a site that is served is served to everyone: "To publish a GitHub Pages site privately, your organization must use GitHub Enterprise Cloud" (<https://docs.github.com/en/pages/getting-started-with-github-pages/changing-the-visibility-of-your-github-pages-site>). Both were read on 2026-12-07.
 
@@ -35,9 +33,9 @@ The owner decided what follows on 2026-12-07, and said that the first release ma
    | Reference: tested platforms | `reference/support.md`   | Check that it runs for you, and what is not there |
    | Develop and release         | `develop.md`             | Work on zae-tunnel                                |
 
-   A file is named as countersign's is where the reader is the same, and the two that differ are named in the project's own words: `client.md` for the glossary's client, and `command-line.md` for what ADR 0006 calls the command line. The command line has a page ordered by task and a reference ordered by command. The four clients (Rust, Node, Python and a page in a browser) share one page, since they are one model with the same named errors: a client connects and listens, but in a page, where it has the `fetch` and `WebSocket` stand-ins in their place. `infra/README.md` and `examples/README.md` are for people who work on the repository, and stay beside the code they are about.
+   A file is named as countersign's is where the reader is the same, and the two that differ are named in the project's own words: `client.md` for the glossary's client, and `command-line.md` for what ADR-0001-006 calls the command line. The command line has a page ordered by task and a reference ordered by command. The four clients (Rust, Node, Python and a page in a browser) share one page, since they are one model with the same named errors: a client connects and listens, but in a page, where it has the `fetch` and `WebSocket` stand-ins in their place. `infra/README.md` and `examples/README.md` are for people who work on the repository, and stay beside the code they are about.
 
-   Amended on 2026-12-12 by #381: the table gains "Choose who signs in" and "Admit by GitHub team", the two pages that spec #360's decision 64 adds for a deployment's sign-in provider (ADR 0012, ADR 0013). The first holds what is true under every issuer. The second is the first provider's setup, and a later provider's page goes beside it as `sign-in/<name>.md`. The pages themselves come with their own tickets, #382 and #383.
+   Amended on 2026-12-12 by #381: the table gains "Choose who signs in" and "Admit by GitHub team", the two pages that spec #360's decision 64 adds for a deployment's sign-in provider (ADR-0002-001, ADR-0002-002). The first holds what is true under every issuer. The second is the first provider's setup, and a later provider's page goes beside it as `sign-in/<name>.md`. The pages themselves come with their own tickets, #382 and #383.
 
 2. **The README and the package pages are entry pages.** The root README, and the pages that npm and PyPI show for a package, say what the thing is, how to install it, and where to read on. A package's page has one example. What they held beyond that moves into the handbook and is kept once. Their links are the site's addresses, `https://zeroae.github.io/zae-tunnel/…`, written as if the repository were public and with no version in them, as the links of countersign's README and package pages are. Such an address opens the latest release's handbook, where a reader picks another release's. A test fails when such a link matches no page under `docs/`, or when a README's relative link names a file that is not tracked.
 
@@ -52,7 +50,7 @@ The owner decided what follows on 2026-12-07, and said that the first release ma
 
 5. **A release adds its handbook to the archive last, and nothing is served while the repository is private.** The step that adds a release to the `gh-pages` branch, with countersign's `scripts/version_handbook.py`, runs after the release's own gates have passed (#91), so a tag whose release fails archives nothing. The two steps that hand the archive to GitHub Pages run only when the repository is public. Until then a person reads the handbook from a checkout, or from the built site that a pull request's run keeps.
 
-   Amended on 2026-12-09 by #273: Pages now serves the branch `gh-pages` itself and no workflow hands it anything (ADR 0009, decision 5), so what keeps a private repository's handbook unserved is Pages' own setting, switched off while the repository is private, and not a condition in a workflow.
+   Amended on 2026-12-09 by #273: Pages now serves the branch `gh-pages` itself and no workflow hands it anything (ADR-0001-009, decision 5), so what keeps a private repository's handbook unserved is Pages' own setting, switched off while the repository is private, and not a condition in a workflow.
 
 6. **A pull request builds the handbook in `checks.yml`.** A job there runs the strict build and keeps the built site, with no path filter, as every other check runs, and it runs the versioning script against a branch that it throws away and pushes nothing. Tests in `scripts/repository.test.mjs` hold that a release and nothing else archives a handbook, and that the Pages steps run only when the repository is public. Since #273 they hold instead that no workflow deploys to Pages or asks for `pages: write`.
 
@@ -64,7 +62,7 @@ The owner decided what follows on 2026-12-07, and said that the first release ma
 
 ## Considered options
 
-- **One README in E1, and the handbook at the open-source release**, as spec #51 and #93 had it. Rejected: the content would be written as one page of several hundred lines and then cut apart, and the command line of ADR 0006 is more than one page holds.
+- **One README in E1, and the handbook at the open-source release**, as spec #51 and #93 had it. Rejected: the content would be written as one page of several hundred lines and then cut apart, and the command line of ADR-0001-006 is more than one page holds.
 - **A private host of our own for the site**, behind the deployment's sign-in or another provider's. Rejected: it is infrastructure and something to secure for a site with one reader, who can read it from a checkout.
 - **No archive until the repository is public.** Rejected: the versioning script would first run on the day other people depend on it.
 - **A command reference made by `clap-markdown`, or made when the site is built, or written by hand.** Rejected in turn: its layout is fixed and ignores the parts of the top help; the build would need the Rust toolchain and the tree would hold no page; and options would drift with no check on each.

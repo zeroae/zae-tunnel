@@ -1,5 +1,5 @@
 //! What a tunnel requires of its sessions' encryption, which a person at its device sets
-//! (ADR 0011, decision 9; spec #310, decisions 11 to 13 and 16).
+//! (ADR-0003-001, decision 9; spec #310, decisions 11 to 13 and 16).
 
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use zae_tunnel_agent::{Encryption, Event};

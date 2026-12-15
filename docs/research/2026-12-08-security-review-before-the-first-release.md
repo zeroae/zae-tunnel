@@ -1,6 +1,6 @@
 # The security review before the first release (issue #92)
 
-Read on 2026-12-07 and 2026-12-08, at the commit `8dd8f2a` of `main`, which is the tip of `e1/51-release`. It is a reading of the code against what spec #51 decides, against ADRs 0002 to 0005, and against what the handbook promises, with the tests it adds and the advisories of RustSec. Nothing in it was run against AWS. The owner reads it before pushing the first tag; each finding below is filed as an issue labelled `security` and `origin:review`, and says whether it must be fixed before a release.
+Read on 2026-12-07 and 2026-12-08, at the commit `8dd8f2a` of `main`, which is the tip of `e1/51-release`. It is a reading of the code against what spec #51 decides, against ADR-0001-002, ADR 0003, ADR-0001-004 and ADR 0005, and against what the handbook promises, with the tests it adds and the advisories of RustSec. Nothing in it was run against AWS. The owner reads it before pushing the first tag; each finding below is filed as an issue labelled `security` and `origin:review`, and says whether it must be fixed before a release.
 
 ## Answer
 
@@ -24,7 +24,7 @@ Eleven findings, five of them to be fixed before a release:
 
 ## How it was read
 
-- Ticket #92 and spec #51, its Problem Statement, Solution, and the sections "Encryption", "Access and the broker", "The agent" and "The clients"; ADRs 0002, 0003, 0004 and 0005.
+- Ticket #92 and spec #51, its Problem Statement, Solution, and the sections "Encryption", "Access and the broker", "The agent" and "The clients"; ADR-0001-002, ADR 0003, ADR-0001-004 and ADR 0005.
 - The handbook's pages that state what is promised, as claims: `docs/architecture.md` (the trust page), `docs/command-line.md`, `docs/operate.md` and `docs/reference/config.md`.
 - The code of every control that `scripts/ci/security-paths.sh list` names (access decisions, grants, sign-in, plain access, node credentials, IAM), and the bindings' randomness and clock: `crates/zae-tunnel-native/src/driver.rs` (the Rust client, the agent and the Python package), `crates/zae-tunnel-wasm/src/lib.rs` with `packages/zae-tunnel/src/core.ts` (Node and the browser), and `crates/zae-tunnel-python`.
 - `cargo audit` 0.23.0 against `Cargo.lock`, with the RustSec advisory database at its commit `b5747e8` of 2026-12-07, which loaded 1,627 advisories.
@@ -224,7 +224,7 @@ Proposed issue:
 ### 3. The trust page says the agent never has a person's sign-in; it has one for saved listeners
 
 - **Breaks:** `docs/architecture.md:41`, the agent's row, "What it never has: A person's sign-in: a device needs none."
-- **Where:** one agent serves both ends of a machine (ADR 0006, `docs/command-line.md`, "The agent of a machine"), and opens each saved listener's sessions with the sign-in of whoever signed in to its broker on the machine (`crates/zae-tunnel/src/agent/listening.rs`; `docs/operate.md:89`).
+- **Where:** one agent serves both ends of a machine (ADR-0001-006, `docs/command-line.md`, "The agent of a machine"), and opens each saved listener's sessions with the sign-in of whoever signed in to its broker on the machine (`crates/zae-tunnel/src/agent/listening.rs`; `docs/operate.md:89`).
 - **What an attacker or a mistake gets:** a reader who trusts the row may think that whoever takes over the agent's process, or its configuration folder, gets no person's access; on a machine with saved listeners they get a refresh token that reaches every tunnel of that person at that broker.
 - **Before a release:** yes, the page: it is a promise the handbook makes and the code does not keep.
 
@@ -283,7 +283,7 @@ Proposed issue:
 
 ### 7. The npm binding reads `crypto.getRandomValues` and `Date.now` from the global object at each call
 
-- **Breaks:** spec #51 decision 13 and ADR 0004 decision 3, "an app's author never supplies it", and `crates/zae-tunnel-wasm/src/lib.rs:9-12` and `packages/zae-tunnel/src/core.ts:1-3`, which say the same.
+- **Breaks:** spec #51 decision 13 and ADR-0001-004 decision 3, "an app's author never supplies it", and `crates/zae-tunnel-wasm/src/lib.rs:9-12` and `packages/zae-tunnel/src/core.ts:1-3`, which say the same.
 - **Where:** `packages/zae-tunnel/src/core.ts:78-89` calls `crypto.getRandomValues` through the global object each time the module asks for bytes, and `core.ts:100` calls `Date.now`.
 - **What an attacker or a mistake gets:** any script in the page or the process that replaces `getRandomValues` (a polyfill, a test helper left in, a compromised dependency) chooses the session's key and the handshake's ephemeral key, and AWS's service, which sees the handshake, can then read and alter the whole session. Shown by hand: two cores had the same key after the replacement ([Tests added](#tests-added)). A replaced `Date.now` chooses the clock. An app's author is trusted with what its page carries in plain, so the harm is the silent mistake, not the author.
 - **Before a release:** no: the first release publishes the package only to GitHub Packages, privately. Before the open-source release.
@@ -298,7 +298,7 @@ Proposed issue:
 
 ### 8. The native and WebAssembly bindings turn a time of zero, or before 1970, into one millisecond
 
-- **Breaks:** spec #51 decision 12 and ADR 0004 decision 2, "the core refuses a time of zero", which exists because a clock of zero dated messages 1970 and AWS closed the session.
+- **Breaks:** spec #51 decision 12 and ADR-0001-004 decision 2, "the core refuses a time of zero", which exists because a clock of zero dated messages 1970 and AWS closed the session.
 - **Where:** `crates/zae-tunnel-native/src/driver.rs:46-51` turns a system clock before the epoch into 1 ms; `crates/zae-tunnel-wasm/src/lib.rs:120-127` turns anything not finite, or under 1, into 1 ms. Neither says so.
 - **What an attacker or a mistake gets:** a machine whose clock is broken, or a page whose `Date.now` was replaced, gives the core 1970 silently, which the core's refusal was there to stop: a client's session fails as the prototype's did, and an agent takes any grant as unexpired, though a grant still names one client's key.
 - **Before a release:** no. It needs a clock before 1970.

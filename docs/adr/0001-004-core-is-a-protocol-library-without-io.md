@@ -1,13 +1,10 @@
----
-
-status: accepted
-date: 2026-12-02
-supersedes: none
----
-
 # The core is a protocol library with no I/O, and a session carries streams to several services
 
-Every client of zae-tunnel (a page in a browser, a native program, the npm and Python packages) and the agent speak the same two layers: the **session layer**, which is AWS's protocol, and the **tunnel layer**, which is ours (ADR 0001). We write both once, in a Rust library called the **core**, and every client and the agent are built on it. The program around a core is its **driver**. The owner decided the core's shape on 2026-12-02, after the prototypes below.
+Status: Accepted
+
+Date: 2026-12-02
+
+Every client of zae-tunnel (a page in a browser, a native program, the npm and Python packages) and the agent speak the same two layers: the **session layer**, which is AWS's protocol, and the **tunnel layer**, which is ours (ADR-0001-001). We write both once, in a Rust library called the **core**, and every client and the agent are built on it. The program around a core is its **driver**. The owner decided the core's shape on 2026-12-02, after the prototypes below.
 
 What the prototypes showed:
 
@@ -55,7 +52,7 @@ What the prototypes showed:
 ## Consequences
 
 - We write yamux ourselves, in the core, as a state machine with no I/O, to the published format, and test it against libp2p's `yamux` crate as the reference. A check of crates.io on 2026-12-02 found no established Rust crate that fits a core with no I/O: libp2p's is built on async reads and writes, `tokio-yamux` is tied to tokio, and `minip2p-yamux` has the right shape but was four months old with one author. The multiplexer sits inside the encrypted channel that guards every tunnel, so the owner chose to own it. smux version 1 is implemented as well, for plain sessions.
-- The broker gains a call that issues a further grant for a live session and starts nothing. ADR 0002's decisions 4 and 5 were corrected to say so.
+- The broker gains a call that issues a further grant for a live session and starts nothing. ADR-0001-002's decisions 4 and 5 were corrected to say so.
 - The S3 path of a later release becomes one more message type on the reserved stream, which an older end ignores.
 - Every binding must supply good randomness and a real clock. That wiring guards the encryption, and it is part of the security review ADR 0003 asks for.
 - A handshake message can be split across the session layer's messages, which the prototype did not test. At 1,024-byte messages the first one always is.

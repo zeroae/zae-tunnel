@@ -16,7 +16,7 @@ from stand_in import StandIn
 # How long what is to happen may take.
 PATIENCE = 20
 
-# The encryption protocols, as a grant names them (ADR 0011, decision 6).
+# The encryption protocols, as a grant names them (ADR-0003-001, decision 6).
 FIRST = "Noise_IK_25519_ChaChaPoly_SHA256"
 HYBRID = "Noise_IKhfs_25519+MLKEM768_ChaChaPoly_SHA256"
 

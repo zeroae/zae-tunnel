@@ -1,11 +1,8 @@
----
-
-status: accepted
-date: 2026-12-08
-supersedes: none
----
-
 # A release signs in to each registry as itself, and no registry token is kept
+
+Status: Accepted
+
+Date: 2026-12-08
 
 Spec #257 has a release publish to crates.io, the public npm registry and PyPI. A registry never gives a version back, so a token that leaks publishes something nobody can undo, and a token kept in the repository's secrets is one more thing that can leak. Each of the three registries can instead trust a workflow: the release's job shows the registry the short-lived identity GitHub gives it, and the registry hands back a token that lasts minutes (trusted publishing). The owner decided on 2026-12-08 to sign in that way and no other. This ADR records decisions 12 to 17 and 21 of #257, which bind the release workflow, each registry's settings and the repository's environments, and what each registry's own pages said when the maintainer's wizard was written.
 

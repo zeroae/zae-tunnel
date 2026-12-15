@@ -1,5 +1,5 @@
 //! What a tunnel's owner asks of its services from elsewhere, which the broker keeps and
-//! hands to the tunnel's agent, and what the agent answers (ADR 0002, decision 10; spec
+//! hands to the tunnel's agent, and what the agent answers (ADR-0001-002, decision 10; spec
 //! #151, decisions 21 and 22): the handler, with its AWS clients pointed at AWS's emulator.
 #![cfg(target_os = "linux")]
 

@@ -1,5 +1,5 @@
 //! What a device requires of its tunnels' encryption, and what the agent reports of it,
-//! against recorded exchanges (ADR 0011, decision 9; spec #310, decisions 11, 12 and 17).
+//! against recorded exchanges (ADR-0003-001, decision 9; spec #310, decisions 11, 12 and 17).
 
 mod devices;
 mod replay;

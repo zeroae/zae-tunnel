@@ -1,12 +1,12 @@
 //! `service add`, `service set` and `service remove`: the services of a tunnel, changed on
-//! the device it is registered on, at once and with no sign-in (ADR 0006, decisions 4 and 6;
+//! the device it is registered on, at once and with no sign-in (ADR-0001-006, decisions 4 and 6;
 //! spec #151, decisions 5 and 18). Each names the tunnel `[BROKER/]TUNNEL`, as [`name`]
 //! resolves it, and says that it changed this machine.
 //!
 //! Anywhere else, `service add`, `service set` and `service remove` ask the tunnel's broker
 //! as the person signed in, and the device decides: it takes a target that someone at it
 //! allowed with `service allow`, and refuses any other, and it changes or removes a service
-//! that was added from elsewhere and no other (ADR 0002, decision 10; spec #151, decisions
+//! that was added from elsewhere and no other (ADR-0001-002, decision 10; spec #151, decisions
 //! 19 to 23). The command waits a short time for the device's answer, and says that it took
 //! it, that it refused it and why, or that it takes it up when it is next online. Plain
 //! access is refused before the broker is asked. `service disallow` removes the services

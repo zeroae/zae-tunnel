@@ -1,14 +1,14 @@
----
-
-status: accepted
-date: 2026-12-08
-amended: 2026-12-09, decisions 1, 4 and 5, by #273
-supersedes: 0008, decision 5, and decision 6 where it holds that a release and nothing else archives a handbook
----
-
 # Every push to main serves its handbook as `dev`, beside each release's
 
-ADR 0008 had a release, and nothing else, add a handbook to the archive on `gh-pages`, and GitHub Pages served the archive from a `v*` tag alone. The repository went public on 2026-12-08, before its first release, so the site stayed empty and every link to it from the README and the package pages led nowhere until a tag was pushed, which waits on two lanes of security work. The owner asked on 2026-12-08 that the handbook be served on every merge to `main`, the same way as zae-limiter or countersign. Countersign serves a tag's handbook alone. zae-limiter's `docs.yml` deploys `main` as a version named `dev` with `mike`, and each release under its own number, `X.Y` and `latest`.
+Status: Accepted
+
+Date: 2026-12-08
+
+Amended: 2026-12-09, decisions 1, 4 and 5, by #273
+
+Supersedes: ADR-0001-008, decision 5, and decision 6 where it holds that a release and nothing else archives a handbook
+
+ADR-0001-008 had a release, and nothing else, add a handbook to the archive on `gh-pages`, and GitHub Pages served the archive from a `v*` tag alone. The repository went public on 2026-12-08, before its first release, so the site stayed empty and every link to it from the README and the package pages led nowhere until a tag was pushed, which waits on two lanes of security work. The owner asked on 2026-12-08 that the handbook be served on every merge to `main`, the same way as zae-limiter or countersign. Countersign serves a tag's handbook alone. zae-limiter's `docs.yml` deploys `main` as a version named `dev` with `mike`, and each release under its own number, `X.Y` and `latest`.
 
 The owner decided what follows on 2026-12-08.
 
@@ -22,7 +22,7 @@ The owner decided what follows on 2026-12-08.
 
 4. **Pages deploys the branch `gh-pages` alone.** Pages' own build deploys each commit of the branch to the `github-pages` environment, which lets that branch in and no other ref. Who publishes the site is who can push `gh-pages`: the archive's push job, and a writer of the repository, whom a ruleset keeps from a force-push or a deletion of the branch, as it keeps `main` and the `v*` tags. Amended on 2026-12-09 by #273: before, the environment let in `main` and `v*` tags, whose workflows deployed with two steps of their own.
 
-   While the repository was private, nothing was served because Pages was switched off, a setting of the repository and not a condition in a workflow (ADR 0008, decision 5, as #273 amends it).
+   While the repository was private, nothing was served because Pages was switched off, a setting of the repository and not a condition in a workflow (ADR-0001-008, decision 5, as #273 amends it).
 
 5. **Pages serves the branch `gh-pages` itself, so the archive and the site are one copy.** Every version the versioning script adds, and the addresses with no version that it writes beside them, are new commits of the branch, and Pages builds and serves each commit. Runs of one ref queue, and two refs push without force. Each ref has a concurrency group of its own. On `main` a queued run that a newer one cancels loses nothing, since the newer one replaces `dev`. A release's tag is a group of its own, so no release cancels another. A release and a push to `main` at once each push `gh-pages` without force, and the branch refuses the second, whose push fails; its archive job, run again, adds to what the first pushed, while "Re-run failed jobs" would push the refused bundle again.
 
@@ -42,5 +42,5 @@ The owner decided what follows on 2026-12-08.
 - The README's and package pages' links resolve from the first push to `main` after this, to `dev` until the first stable release, and to `latest` after it.
 - `dev` is in the version selector beside each release.
 - A push to `main` runs a job with `contents: write`, where before only a tag's release did. No workflow asks for `pages: write` or `id-token: write` for the site (#273). The build that runs the checkout's code still has `contents: read` alone, and the job that pushes runs none of it.
-- ADR 0008's rejected option, "a trigger apart from the release would archive the handbook of a release that failed", still holds: `main`'s trigger archives `dev`, never a release.
+- ADR-0001-008's rejected option, "a trigger apart from the release would archive the handbook of a release that failed", still holds: `main`'s trigger archives `dev`, never a release.
 - The glossary's **Handbook** gains `main`'s version.

@@ -1,7 +1,7 @@
 //! The session layer: AWS's Session Manager protocol, as AWS's own client and
 //! agent speak it, in the client's role and the agent's.
 //!
-//! A [`Session`] does no I/O (ADR 0004). Its driver gives it the time with every
+//! A [`Session`] does no I/O (ADR-0001-004). Its driver gives it the time with every
 //! call, and has one way in and one way out: [`Session::handle`] takes what came
 //! in over the WebSocket and what the app wrote, and [`Session::poll`] gives what
 //! to send, what happened, and when to call it again. After each `handle`, and at

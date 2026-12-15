@@ -65,7 +65,7 @@ async fn the_agent_reports_a_tunnels_key_and_protocols_once_as_its_node() {
             "tunnel": "id-of-home",
             "public_key": {"kty": "OKP", "crv": "X25519", "x": PUBLIC},
             // The second encryption protocol first: what a session between two ends of
-            // this release uses with nothing set (ADR 0011, decision 10; spec #310,
+            // this release uses with nothing set (ADR-0003-001, decision 10; spec #310,
             // decision 20).
             "protocols": [
                 "Noise_IKhfs_25519+MLKEM768_ChaChaPoly_SHA256",

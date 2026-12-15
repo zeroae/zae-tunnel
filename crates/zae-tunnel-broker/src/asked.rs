@@ -1,5 +1,5 @@
 //! What a tunnel's owner asks of its services from elsewhere, which the broker keeps on the
-//! tunnel's record and hands to the tunnel's agent, and the device's answers (ADR 0002,
+//! tunnel's record and hands to the tunnel's agent, and the device's answers (ADR-0001-002,
 //! decision 10; spec #151, decisions 21 and 22).
 //!
 //! The broker takes a request from the tunnel's owner, signed in, alone, and decides

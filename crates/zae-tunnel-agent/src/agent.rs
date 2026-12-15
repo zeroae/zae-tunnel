@@ -535,7 +535,7 @@ impl Agent<'_> {
 }
 
 /// A tunnel's full name, `BROKER/TUNNEL`, as the command line takes it and names it: its
-/// broker's host, or its URL where that is not `https://` (ADR 0006, decision 2).
+/// broker's host, or its URL where that is not `https://` (ADR-0001-006, decision 2).
 fn full_name(registration: &Registration) -> String {
     let broker = registration.broker.trim_end_matches('/');
     let broker = broker.strip_prefix("https://").unwrap_or(broker);

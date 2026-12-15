@@ -1,18 +1,18 @@
----
-
-status: accepted
-date: 2026-12-10
-amended: 2026-12-11, consequences (sizes and time, and how the agent tells a client's protocol), by the review of #320 and the close-out audit of E3
-supersedes: 0003
----
-
 # What a session carries holds against a recorder, by a second encryption protocol that follows Noise's own extension
+
+Status: Accepted
+
+Date: 2026-12-10
+
+Amended: 2026-12-11, consequences (sizes and time, and how the agent tells a client's protocol), by the review of #320 and the close-out audit of E3
+
+Supersedes: [ADR 0003](https://github.com/zeroae/zae-tunnel/blob/16c0a714a7ef2da6c9bdee010f0838cb8d125fb88f01a28d1cb9d112f54ee683/docs/adr/0003-sessions-are-encrypted-end-to-end-between-client-and-agent-with-keys-the-broker-vouches-for.md), whole. That link is its last text: the file left the tree on 2026-12-14.
 
 ADR 0003 encrypts every session between our client and our agent, so that AWS's session service, which carries it, cannot read it. Its one encryption protocol, `Noise_IK_25519_ChaChaPoly_SHA256`, rests on X25519 alone. Someone who keeps a session today and can break X25519 later reads all of it, and AWS's session service is where every session can be kept. TLS does nothing about that, because AWS is inside it. In December 2026 NIST told organisations to bring their post-quantum migrations forward, and Anthropic and OpenAI reported weaknesses, in algorithms they did not name, in the mathematics of some of today's cryptography. The owner decided on 2026-12-09 and 2026-12-10 that what a session carries is to hold against such a recorder, and how. This ADR restates ADR 0003 with that change, and takes its place. What was read and measured is in `docs/research/2026-12-09-post-quantum-key-exchange.md`.
 
 ## Decision
 
-1. **Always on.** Every session that uses the tunnel layer is encrypted between the client and the agent. There is no switch to turn it off. A plain session is the only unencrypted path, and the agent refuses one unless the tunnel's owner allowed it (ADR 0001).
+1. **Always on.** Every session that uses the tunnel layer is encrypted between the client and the agent. There is no switch to turn it off. A plain session is the only unencrypted path, and the agent refuses one unless the tunnel's owner allowed it (ADR-0001-001).
 2. **The promise.** AWS's session service cannot read or alter what a tunnel carries, and a stolen session address and token are useless. In a session whose encryption protocol has a hybrid key exchange, what the tunnel carries also stays unreadable to someone who records the session and later breaks X25519, for as long as ML-KEM holds.
 3. **Its limits.** We say each wherever we state the promise.
    - The promise does not hold against a compromised broker: the broker vouches for both ends' keys, so it could place itself in the middle.
@@ -54,6 +54,7 @@ ADR 0003's own options stand as it gives them: leaving encryption to the app, en
 - **Sizes and time.** A handshake's first message grows by 1,200 bytes and its second by 1,104. A small client for WebAssembly grew from 117,757 to 154,835 bytes (42,362 to 55,148 gzipped). The core's browser build grew from 1,289,241 to 1,353,235 bytes (376,965 to 396,996 with `gzip -9`), 5.0 %, more than the small client because it holds `ml-kem` with `alloc` and the agent's role. A handshake between two ends that list the second protocol first takes 586 µs against 544 µs for the first, natively, and 1,381 µs against 1,244 µs in a browser: about 8 % and 11 % more, well under a millisecond, against the round trips through AWS's session service that open a session. These are the review's of decision 10 (`docs/research/2026-12-10-security-review-of-the-hybrid-key-exchange.md`, "Size" and "Time"), each at a named commit.
 
   Amended on 2026-12-11. Before, this said that the core's own growth was not yet measured; the review measured it, and the time of a handshake, before an agent listed the second protocol first.
+
 - **The core changes; the broker does not.** The core draws randomness more than once for a handshake, sizes a handshake message's buffer by the protocol, and ~~learns the protocol before it builds the agent's side~~ reads a client's first message with each protocol its tunnel accepts, the one it prefers first, and goes on with the one that opens it (spec #310, decision 6). A broker of 0.1.0 keeps a protocol's name it does not know and matches it, so any mix of old and new broker, agent and client opens a session, with the first protocol unless both ends have the second. Where a tunnel requires the hybrid key exchange and a client is too old, the broker refuses the session, as it does today where the two lists share no protocol.
 - **A Noise message still carries at most 65,519 bytes of plaintext,** so the tunnel layer cuts the stream into chunks and frames them itself, and encryption is still not the limit on speed: ADR 0003's measurements of ChaCha20-Poly1305 stand.
 - **"End to end" still means from our client library to our agent.** A visitor's plain browser on a public address, in the later modes, is not our client.

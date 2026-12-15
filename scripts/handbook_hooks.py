@@ -2,7 +2,7 @@
 
 A relative link from a page into a file that `exclude_docs` leaves out of the site (the
 ADRs, the notes for agents, the research notes) leads nowhere on the site, so a page
-links to those at the repository (ADR 0008, decision 7). MkDocs 1.6.1 notes such a link
+links to those at the repository (ADR-0001-008, decision 7). MkDocs 1.6.1 notes such a link
 at INFO at most, whatever `validation` asks, so the strict build passes it; this hook
 warns of it, and the strict build fails.
 """

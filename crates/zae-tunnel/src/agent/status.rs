@@ -1,5 +1,5 @@
 //! `agent status`: whether the agent of this machine runs, whether it is installed, and
-//! what it serves (ADR 0006, decision 8; spec #151, decision 34). The agent that runs
+//! what it serves (ADR-0001-006, decision 8; spec #151, decision 34). The agent that runs
 //! writes what it serves to the status file, which the command reads: there is no socket
 //! between the two, as there is none for anything else that the agent learns.
 

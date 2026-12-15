@@ -51,7 +51,7 @@ const PATHS = [
   ["crates/zae-tunnel-core/src/tunnel/streams.rs", "grants"],
   ["crates/zae-tunnel-core/Cargo.toml", "grants"],
   ["crates/zae-tunnel-agent/src/remote.rs", "grants node-credentials"],
-  // What a device requires of a tunnel's encryption (ADR 0011, decision 9).
+  // What a device requires of a tunnel's encryption (ADR-0003-001, decision 9).
   ["crates/zae-tunnel/src/encryption.rs", "grants"],
   ["crates/zae-tunnel-agent/src/encryption.rs", "grants"],
   ["crates/zae-tunnel-agent/src/agent.rs", "grants"],

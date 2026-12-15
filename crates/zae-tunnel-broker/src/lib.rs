@@ -1,4 +1,4 @@
-//! The broker: what its Lambda answers (ADR 0002).
+//! The broker: what its Lambda answers (ADR-0001-002).
 //!
 //! API Gateway checks the caller's token before the Lambda runs, on every path
 //! but the two documents' and the key set's, which take none, and the agent's
@@ -50,7 +50,7 @@
 //! - `addresses` are all of the broker's own URLs, each as a client writes it, whichever
 //!   the document was asked at: a deployment with a custom domain has AWS's own address
 //!   too, and it is one broker. A client keeps them with its sign-in, so that a tunnel is
-//!   the same one under any of them (ADR 0006, decision 2).
+//!   the same one under any of them (ADR-0001-006, decision 2).
 //! - `authorization_server` is RFC 8414 metadata for the user pool. At its
 //!   `revocation_endpoint` a client that signs out revokes its refresh token
 //!   (RFC 7009). `logout_endpoint` is a member of ours: the pool's sign-out page,
@@ -382,7 +382,7 @@
 //! ## `POST /services`
 //!
 //! Asks for a change of the services of a tunnel of the caller's, which its device decides
-//! on (ADR 0002, decision 10):
+//! on (ADR-0001-002, decision 10):
 //!
 //! ```json
 //! {"tunnel": "home", "change": "add", "name": "web", "host": "127.0.0.1", "port": 8080}

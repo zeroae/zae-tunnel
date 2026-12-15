@@ -1,16 +1,14 @@
----
-
-status: accepted
-date: 2026-12-12
-supersedes: none
-superseded-by: 0014, on 2026-12-13, in decisions 16 and 22 for a new App's key and credentials
----
-
 # An issuer of ours admits a person to a broker by GitHub team
 
-> Superseded in part on 2026-12-13 by [ADR 0014](0014-the-issuer-registers-a-new-github-app-in-setup-mode-on-its-first-deploy-and-the-operator-handles-neither-of-its-credentials.md): decision 16 where it says who supplies the App's key, and decision 22 where it has the operator of a new App type its client secret and download its key. That record gives the words that replace them. The rest stands, and what follows is as it was decided on 2026-12-12, and is not edited.
+Status: Accepted
 
-ADR 0012 lets a **deployment** choose its **sign-in provider**, and takes a provider that cannot issue the contract's token only behind an **issuer** that can. GitHub is such a provider: it signs a person in, and gives no token whose audience is a **broker**'s **address**. The first team this is built for keeps its people in a GitHub organisation, and wants removing a person from a team there to be all an operator does.
+Date: 2026-12-12
+
+Superseded by: ADR-0000-001, on 2026-12-13, in decisions 16 and 22 for a new App's key and credentials
+
+> Superseded in part on 2026-12-13 by [ADR-0000-001](0000-001-issuer-registers-github-app-in-setup-mode.md): decision 16 where it says who supplies the App's key, and decision 22 where it has the operator of a new App type its client secret and download its key. That record gives the words that replace them. The rest stands, and what follows is as it was decided on 2026-12-12, and is not edited.
+
+ADR-0002-001 lets a **deployment** choose its **sign-in provider**, and takes a provider that cannot issue the contract's token only behind an **issuer** that can. GitHub is such a provider: it signs a person in, and gives no token whose audience is a **broker**'s **address**. The first team this is built for keeps its people in a GitHub organisation, and wants removing a person from a team there to be all an operator does.
 
 This record holds the issuer that zae-tunnel ships for that, which is part B of spec #360 (decisions 13 to 37). It binds the issuer's crate, its construct, the clients that sign in at it and the handbook's page for it. The coordinating agent decided it for the owner on 2026-12-11, in #351, #352, #357 and #358, under the delegation that #351 records. One point is in the owner's own words, quoted below: that the GitHub App's key is held in KMS. The owner also ruled out a new server that runs all month.
 
@@ -46,7 +44,7 @@ This record holds the issuer that zae-tunnel ships for that, which is part B of 
 
 15. **The sign-in at GitHub is ours:** the redirect to GitHub, the callback, the cookie that ties the callback to the browser, and the one-time state. A refused person is sent back to the client's redirect with `error=access_denied` and a sentence a person can read: "<login> is not admitted to <address>; ask its operator" (#352).
 
-16. **Its keys.** Two KMS keys, both RSA 2048, for signing alone. The token key is made by the construct. The App's key holds the GitHub App's private key as imported material, is supplied by the operator or the setup script, and reaches the issuer as an ARN. The Lambda's role may sign with each and read the public half of the token key, and can read neither private key. With the broker's own key for grants (ADR 0002), an idle deployment with an issuer of its own has three keys. The App's client secret is a standard `SecureString` parameter, given by reference, with no plaintext in a template (#351, #358). The owner, on the App's key: "KMS key cost is negligible if it makes the stack safer. So using it to store a key from GitHub is valid."
+16. **Its keys.** Two KMS keys, both RSA 2048, for signing alone. The token key is made by the construct. The App's key holds the GitHub App's private key as imported material, is supplied by the operator or the setup script, and reaches the issuer as an ARN. The Lambda's role may sign with each and read the public half of the token key, and can read neither private key. With the broker's own key for grants (ADR-0001-002), an idle deployment with an issuer of its own has three keys. The App's client secret is a standard `SecureString` parameter, given by reference, with no plaintext in a template (#351, #358). The owner, on the App's key: "KMS key cost is negligible if it makes the stack safer. So using it to store a key from GitHub is valid."
 
 17. **Rotating the App's key is a written procedure:** import and validate a new key, switch the ARN, check a real read with the installation's token, and retire the old key after an overlap, which is priced by the day while both keys bill. Nothing claims that it needs no downtime (#358).
 
@@ -56,7 +54,7 @@ This record holds the issuer that zae-tunnel ships for that, which is part B of 
 
 20. **What it logs.** Each admission and refusal, with the person's GitHub id and login and the reason an operator needs. No key, token or secret.
 
-21. **The construct is `Issuer`,** a construct of its own in the existing CDK package. A broker takes the issuer's URL and never the construct, and holds nothing of GitHub. Several brokers may name one issuer, and each must be admitted there by a policy of its own. The issuer's URL is a durable identifier within a deployment: it is in the signed `iss`, in the broker's configuration, in every owner's name (ADR 0012, decision 6) and in the GitHub App's callback. Keeping the keys and the table does not bring a lost URL back (#346, #358).
+21. **The construct is `Issuer`,** a construct of its own in the existing CDK package. A broker takes the issuer's URL and never the construct, and holds nothing of GitHub. Several brokers may name one issuer, and each must be admitted there by a policy of its own. The issuer's URL is a durable identifier within a deployment: it is in the signed `iss`, in the broker's configuration, in every owner's name (ADR-0002-001, decision 6) and in the GitHub App's callback. Keeping the keys and the table does not bring a lost URL back (#346, #358).
 
 22. **A deployment comes up in stages.** The issuer first, serving its metadata and keys with no App configured and refusing every sign-in. Then the App, registered once the issuer's address is known, since its callback is that address. Then the brokers. A setup script walks the operator through what only they can do: the App's ids, the client secret typed at the terminal into the parameter, and the import of the downloaded PEM into the key, after which the PEM is deleted. No secret passes through a chat, an issue or a log (#352, #358).
 
@@ -66,7 +64,7 @@ An idle deployment with an issuer of its own has three customer managed KMS keys
 
 ## Considered options
 
-- **Team membership checked by the broker.** Not taken (#351): under ADR 0012's contract a broker holds nothing of a provider, and an issuer that admits can admit for another resource of a deployment later.
+- **Team membership checked by the broker.** Not taken (#351): under ADR-0002-001's contract a broker holds nothing of a provider, and an issuer that admits can admit for another resource of a deployment later.
 - **A new Keycloak that runs all month as a Fargate task.** Ruled out by the owner for what it costs idle (#351).
 - **A Node issuer on `oidc-provider`.** Not taken: the Rust library was enough, and Node here would be a change of stack, which is the owner's to approve (#357, #358).
 - **The GitHub App draft (#233),** an issuer written in Node inside the construct's package. It stays open until spec #360 is built and then closes unmerged (#293).
@@ -105,7 +103,7 @@ The sandbox's deployed code was checked by its digest. The behaviour of the fix 
 
 ## Consequences
 
-- Removing a person from the team at GitHub is all an operator does. The person is out within an access token's life plus a grant's, five minutes plus the grant's by default, and nothing ends their open sessions sooner (ADR 0012, decision 9).
+- Removing a person from the team at GitHub is all an operator does. The person is out within an access token's life plus a grant's, five minutes plus the grant's by default, and nothing ends their open sessions sooner (ADR-0002-001, decision 9).
 - With GitHub down, people lose access within an access token's life, since each renewal asks. Their sign-ins are kept, and renew when GitHub answers again.
 - Every sign-in with a client document depends on the host that serves it. For the command line that is `zeroae.github.io`, less a registration made beforehand.
 - The security of every deployment with this issuer rests in part on one young library at one pinned version. The whole crate, the pin and the issuer's construct are security controls (`scripts/ci/security-paths.sh`), and four things inside the crate are ours and decide access: the check before a renewal, the fetch of a client document, the sign-in at GitHub with its cookie and one-time state, and the refusal of a request that names no resource.
