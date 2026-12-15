@@ -88,6 +88,10 @@ _Avoid_: public address, hostname, public URL, domain
 Who reaches a **service** at its **public name**, with a plain browser or another program that holds none of zae-tunnel's code. A visitor is not a **client**: the edge is.
 _Avoid_: guest, end user, client, consumer
 
+**Visitor token**:
+What an **issuer** gives the **edge** when a **visitor** signs in. It stands for the visitor as an owner, for reaching their public services through the edge and for nothing else.
+_Avoid_: access token (alone), edge token, session token, cookie
+
 ### On a machine
 
 **Machine**:
