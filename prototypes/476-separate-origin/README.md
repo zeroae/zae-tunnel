@@ -16,6 +16,7 @@ node prototypes/476-separate-origin/e4.mjs site
 node prototypes/476-separate-origin/e5.mjs site
 node prototypes/476-separate-origin/e6.mjs site
 node prototypes/476-separate-origin/e7.mjs [strict]
+node prototypes/476-separate-origin/e8.mjs [sandbox]          # the app's sandbox attribute on the device's frame
 ```
 
 Remove the symlink before you commit. Chromium is Playwright's build 1255 (Chrome for Testing 159.0.8154.6), headless, on Linux arm64. Playwright turns `ThirdPartyStoragePartitioning` off by default, and `lab.mjs` leaves it on, as a user's Chromium has it (`e1.mjs site --disable-features=ThirdPartyStoragePartitioning` shows the other case).
@@ -30,6 +31,7 @@ Remove the symlink before you commit. Chromium is Playwright's build 1255 (Chrom
 | `e5.mjs` | What a document at D reaches of the app: the parent, the app's SharedWorker, the app's cookies, cookies for the app's host, the top page, storage, the process. |
 | `e6.mjs` | The app's own `sandbox` attribute on a frame of D. |
 | `e7.mjs` | One origin for every tunnel, or one for each: what a page of one tunnel reads of another's. |
+| `e8.mjs` | Is the worker's origin check what keeps tunnels apart? A device's page reaches into the relay, which has its origin, takes a port and uses it itself. Once with a port for every tunnel, once with a port that the app ties to one. |
 
 `results.txt` holds the output of the last full run of each (`e2` as a summary of 10 runs).
 

@@ -28,9 +28,10 @@ const DEVICE = ${JSON.stringify(DEVICE)};
 onconnect = (e) => { const c = e.ports[0]; connects++;
   c.onmessage = (m) => { const d = m.data;
     if (d.type === "stats") return c.postMessage({ type: "stats", connects, posted, ports: ports.size });
-    if (d.type === "serve" && m.ports[0]) { const p = m.ports[0]; ports.add(p); p.onmessage = (r) => serve(p, r.data); return c.postMessage({ type: "serving" }); } }; };
-function serve(p, r) {
+    if (d.type === "serve" && m.ports[0]) { const p = m.ports[0]; ports.add(p); p.onmessage = (r) => serve(p, r.data, d.only); return c.postMessage({ type: "serving" }); } }; };
+function serve(p, r, only) {
   const path = new URL(r.url).pathname;
+  if (only && !path.startsWith(only)) return p.postMessage({ id: r.id, status: 403, headers: { "content-type": "text/plain" }, body: "this port is for " + only });
   const hit = DEVICE[path];
   if (path.endsWith("/stream.bin")) { const n = +new URL(r.url).searchParams.get("n") || 30; let i = 0;
     const s = new ReadableStream({ async pull(c) { await new Promise((z) => setTimeout(z, 50)); if (i >= n) return c.close(); c.enqueue(new Uint8Array(1024).fill(i % 256)); i++; posted++; } });
@@ -78,12 +79,12 @@ navigator.serviceWorker.register("/sw.js").then(() => navigator.serviceWorker.re
 </script>booting`;
 
 const APP = `<!doctype html><title>the app</title><body><script>
-const D = new URLSearchParams(location.search).get("d");
+const D = new URLSearchParams(location.search).get("d"), ONLY = new URLSearchParams(location.search).get("only");
 const shared = new SharedWorker("/shared.js"); shared.port.start();
 window.stats = () => new Promise((r) => { shared.port.addEventListener("message", function f(e) { if (e.data.type === "stats") { shared.port.removeEventListener("message", f); r(e.data); } }); shared.port.postMessage({ type: "stats" }); });
 let relay;
 window.answered = 0;
-async function hand() { const mc = new MessageChannel(); shared.port.postMessage({ type: "serve" }, [mc.port1]); relay.contentWindow.postMessage({ type: "port" }, D, [mc.port2]); }
+async function hand() { const mc = new MessageChannel(); shared.port.postMessage({ type: "serve", only: ONLY }, [mc.port1]); relay.contentWindow.postMessage({ type: "port" }, D, [mc.port2]); }
 addEventListener("message", (e) => { if (e.source !== relay?.contentWindow) return; if (e.data.type === "need-port") { window.answered++; hand(); } });
 window.start = (path = "/relay.html") => new Promise((res) => { relay = document.createElement("iframe"); relay.id = "relay"; relay.style.display = "none"; relay.src = D + path;
   addEventListener("message", function f(e) { if (e.data?.type === "relay-ready") { removeEventListener("message", f); hand(); addEventListener("message", function g(e) { if (e.data?.type === "relay-gave") { removeEventListener("message", g); res(); } }); } }); document.body.append(relay); });

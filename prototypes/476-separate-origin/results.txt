@@ -97,3 +97,8 @@ one origin for every tunnel: the page of tunnel 'desk' fetches tunnel 'other' ->
 an origin for each tunnel: the page at desk.t fetches other.t/... (cors)    -> ERR TypeError
 an origin for each tunnel: the same with no-cors (as a tag does)            -> opaque 0 (body not readable)
    requests that desk.t's worker saw for other.t's URL: 1 (its fetch event gets any URL its page asks for)
+
+## e8, 10 runs without the attribute and 10 with it, the worker declining URLs of other origins
+frame sandbox="" | port for every tunnel -> 10 of 10: via the worker TypeError; relay reached; port taken; own tunnel 200; other tunnel 200 OTHER-TUNNELS-SECRET
+frame sandbox="" | port tied by the app to /_zaet/desk/ -> 10 of 10: via the worker TypeError; relay reached; port taken; own tunnel 200; other tunnel 403
+frame sandbox="allow-scripts allow-same-origin" | the same two results, 10 of 10 each
