@@ -34,5 +34,5 @@ This narrows ADR-0002-001, decision 2, which repeats ADR-0001-002's rule that a 
 - Whoever breaks into the edge sees in plain what passes through it. They reach every service published to all in the tunnels it serves, and the published services of each owner whose visitor token it holds, until that token and the last grant run out. They reach no service that its device did not publish.
 - A stolen visitor token is enough to reach its owner's published services from anywhere while it lasts. It is a bearer token, as the owner's own is.
 - The agent's check holds against the edge and against the broker's mistakes. A compromised broker can still sign a grant as if for the owner's own client, as ADR-0001-002 says.
-- Every issuer that serves edge mode has to give tokens for one more resource. What that takes at the construct's own pool, at the issuer we ship and at one outside the deployment is still to be written down.
+- Every issuer that serves edge mode has to give tokens for one more resource. What that takes at each is in [the note](../research/2026-12-15-visitor-tokens-and-usernames-at-each-issuer.md), and [ADR-0005-004](0005-004-visitor-signs-in-once-at-one-host.md) says which it asks.
 - The edge, a program that signs people in for a browser, is a public client. RFC 10017 asks for a confidential one, which the issuer we ship does not take.

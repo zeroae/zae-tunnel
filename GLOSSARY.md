@@ -39,7 +39,7 @@ One broker with everything it runs on, in one AWS account and region, under an i
 _Avoid_: stack, installation, environment, instance
 
 **Sign-in**:
-A person proving to a broker who they are, and what their machine keeps of it. The command line's commands for it are `auth login` and `auth logout`, as other tools spell them. What an issuer's page keeps in one browser, so that it does not ask again, is the browser's sign-in: it is the issuer's, and no part of a sign-in.
+A person proving to a broker who they are, and what their machine keeps of it. A **visitor** proves it to the **edge**, and their browser keeps it. The command line's commands for it are `auth login` and `auth logout`, as other tools spell them. What an issuer's page keeps in one browser, so that it does not ask again, is the browser's sign-in: it is the issuer's, and no part of a sign-in.
 _Avoid_: login (but in those commands), authentication, session
 
 **Sign-in provider**:
@@ -91,6 +91,10 @@ _Avoid_: expose, share, open, make public, funnel
 **Visitor**:
 Who reaches a **service** at its **public name**, with a plain browser or another program that holds none of zae-tunnel's code. A visitor is not a **client**: the edge is.
 _Avoid_: guest, end user, client, consumer
+
+**Sign-in host**:
+The one host of a **deployment**'s **edge** where **visitors** sign in, for all the **public names** that they may visit, and sign out.
+_Avoid_: login page, portal, team domain, callback host
 
 **Visitor token**:
 What an **issuer** gives the **edge** when a **visitor** signs in. It stands for the visitor as an owner, for reaching their published services through the edge and for nothing else.
