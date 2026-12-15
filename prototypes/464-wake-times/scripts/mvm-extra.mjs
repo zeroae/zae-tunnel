@@ -66,12 +66,12 @@ if (process.argv[2] === "rate") {
   const tClose = now();
   while (state(id) === "RUNNING" && now() - tClose < 400) await sleep(2000);
   ev(`after closing the websocket it suspended in ${(now() - tClose).toFixed(0)} s (state ${state(id)})`);
-  // 3. A WebSocket with a message each 30 s for 4 minutes.
+  // 3. x.
   const ws2 = new WebSocket(url, { headers: { "x-proto-secret": secret } });
   ws2.addEventListener("open", () => ev("pinging websocket open (the microvm resumed for it if it was suspended)"));
   await sleep(2000);
-  const tEnd = now() + 240; let last = "";
-  while (now() < tEnd) { if (ws2.readyState === 1) ws2.send("ping"); const s = state(id); if (s !== last) { ev(`pinging websocket: microvm ${s}`); last = s; } await sleep(30000); }
+  const tEnd = now() + 300; let last = "";
+  while (now() < tEnd) { for (let k = 0; k < 3; k += 1) { if (ws2.readyState === 1) ws2.send("0123456789abcdefg"); await sleep(10000); } const s = state(id); if (s !== last) { ev(`pinging websocket (17 bytes each 10 s): microvm ${s}`); last = s; } }
   ws2.close();
   aws("lambda-microvms", "terminate-microvm", "--microvm-identifier", id);
   console.log("terminated", id);

@@ -1,0 +1,7 @@
+{"t":1797354279.365,"s":"quiet websocket open"}
+{"t":1797354282.212,"s":"quiet websocket: microvm RUNNING"}
+{"t":1797354339.369,"s":"quiet websocket CLOSED 1006"}
+{"t":1797354348.911,"s":"quiet websocket: microvm SUSPENDED"}
+{"t":1797354584.469,"s":"after closing the websocket it suspended in 2 s (state SUSPENDED)"}
+{"t":1797354585.322,"s":"pinging websocket open (the microvm resumed for it if it was suspended)"}
+{"t":1797354617.931,"s":"pinging websocket (17 bytes each 10 s): microvm RUNNING"}
