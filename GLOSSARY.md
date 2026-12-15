@@ -144,6 +144,10 @@ _Avoid_: consumer, user, SDK
 One app connection carried through a session to a service.
 _Avoid_: channel, connection, socket
 
+**Shared session**:
+A session whose streams belong to several of one person's clients, such as the tabs of a page.
+_Avoid_: common session, global session, pooled session
+
 **Tunnel prefix**:
 The path of a page's own origin under which a URL names a tunnel of one broker and a service, as in `/_zaet/`.
 _Avoid_: mount, base path, proxy path
