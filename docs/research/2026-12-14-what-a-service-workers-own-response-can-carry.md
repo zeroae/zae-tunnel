@@ -87,7 +87,7 @@ Which, if either, is a decision for the map and is not made here.
 
 ### Other headers
 
-- The worker does not see `Host`, `Origin`, `Referer`, `Accept-Encoding`, `Cookie`, `Content-Length` or the `Sec-` headers, which are added at the network ([layers](https://fetch.spec.whatwg.org/#fetch-elsewhere-fetch), [forbidden request-headers](https://fetch.spec.whatwg.org/#forbidden-request-header)). `request.referrer` carries the referrer.
+- The worker does not see `Host`, `Origin`, `Referer`, `Accept-Encoding`, `Cookie`, `Content-Length` or the `Sec-` headers, which are added at the network ([layers](https://fetch.spec.whatwg.org/#fetch-elsewhere-fetch), [forbidden request-headers](https://fetch.spec.whatwg.org/#forbidden-request-header)). `request.referrer` carries the referrer. One exception was seen on 2026-12-15 in Chromium 159: a form's `POST` navigation did show the worker its `Origin` (branch `prototype/442-confined-documents`).
 - The browser does not undo a `Content-Encoding` on a worker's response: [content codings](https://fetch.spec.whatwg.org/#handle-content-codings) are handled at the network. So the worker asks the service for no encoding, or decodes the body itself and drops the header.
 - A service's `Content-Security-Policy` and `X-Frame-Options` do apply to a frame that the worker answers ([navigation](https://html.spec.whatwg.org/multipage/browsing-the-web.html#attempt-to-populate-the-history-entry's-document)). A service that sends `X-Frame-Options: DENY` will not show in a frame unless the worker removes it.
 - A `Response` takes a status, a status text and headers, and no trailers. A status outside [200 to 599 throws](https://fetch.spec.whatwg.org/#initialize-a-response).
