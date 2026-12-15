@@ -15,19 +15,19 @@ The owner decided points 1 to 10 on 14 December 2026, in [What does a tag or a f
 1. **Where the tunnel refuses or fails before an answer has begun, the worker gives an HTTP answer of its own.** It has a status, a header that names the error and a body, and `cache-control: no-store`.
 2. **Each error has a status.**
 
-   | The client's error                         | Status | With                                 |
-   | ------------------------------------------ | ------ | ------------------------------------ |
-   | `sign-in needed`                           | 401    | `www-authenticate: Bearer`           |
-   | `refused`                                  | 403    |                                      |
-   | `no such service`                          | 404    |                                      |
-   | `invalid name`                             | 404    |                                      |
-   | `cap reached`                              | 429    | `retry-after`, as the broker said it |
-   | `broker unreachable`                       | 502    |                                      |
-   | `session lost`                             | 502    |                                      |
-   | `busy`                                     | 503    | `retry-after`, the client's own wait |
-   | `tunnel offline`                           | 503    |                                      |
-   | `too many streams`                         | 503    |                                      |
-   | `no answer`, a page's alone                | 504    |                                      |
+   | The client's error          | Status | With                                 |
+   | --------------------------- | ------ | ------------------------------------ |
+   | `sign-in needed`            | 401    | `www-authenticate: Bearer`           |
+   | `refused`                   | 403    |                                      |
+   | `no such service`           | 404    |                                      |
+   | `invalid name`              | 404    |                                      |
+   | `cap reached`               | 429    | `retry-after`, as the broker said it |
+   | `broker unreachable`        | 502    |                                      |
+   | `session lost`              | 502    |                                      |
+   | `busy`                      | 503    | `retry-after`, the client's own wait |
+   | `tunnel offline`            | 503    |                                      |
+   | `too many streams`          | 503    |                                      |
+   | `no answer`, a page's alone | 504    |                                      |
 
 3. **The header `zae-tunnel-error` holds the error's name**, as the client has it: `zae-tunnel-error: cap reached`. The worker drops a header of that name from every answer of the service's, so the app on the device cannot say that the tunnel failed.
 4. **The body is problem details** ([RFC 9457](https://www.rfc-editor.org/rfc/rfc9457), `application/problem+json`): `title` is the error's name, `detail` its reason, `status` the status, and `retryAfter` is beside them where the error has one.
@@ -62,7 +62,7 @@ Chromium 159, with no tunnel, one run (branch `prototype/450-request-that-hangs`
 
 ## What nobody ran
 
-None of this had been run in a browser when this record was written. In particular nobody had run a 401 from a worker with `www-authenticate: Bearer`, which should not make a browser prompt, or an `EventSource` against each kind of answer.
+Points 1 to 10 had not been run in a browser when this record was written. In particular nobody had run a 401 from a worker with `www-authenticate: Bearer`, which should not make a browser prompt, or an `EventSource` against each kind of answer.
 
 ## Consequences
 
