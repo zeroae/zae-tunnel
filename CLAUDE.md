@@ -26,11 +26,14 @@ Work here follows the zae skill stack. The `zae` plugin comes from the `zeroae/s
 
 ### Issue tracker
 
-GitHub Issues and milestones (`zeroae/zae-tunnel`, via `gh`): an epic is a milestone, a spec an issue of type Feature, its tickets sub-issues. See `docs/agents/issue-tracker.md`.
+GitHub Issues and milestones on `zeroae/zae-tunnel`, through `gh`, as zae's own reference describes them: a session's start names that file. Two things here are this repository's own:
+
+- **Labels.** Put `origin:site` on every issue you open about something found where zae-tunnel is deployed (someone's AWS account or device), `origin:alarm` on one opened from an alarm, and the bare `security` on one about a security control. Creating or changing one of these three is the owner's step, by hand.
+- **Older names.** Notes and ADRs from before 2026-12-14 call the first four milestones E1 to E4. Those are milestones 1 to 4.
 
 ### Triage labels
 
-The five triage states, as `triage:` labels (`triage:needs-triage`, `triage:needs-info`, `triage:ready-for-agent`, `triage:ready-for-human`, `triage:wontfix`). The category is the issue type. See `docs/agents/triage-labels.md`.
+zae's `triage:` labels, as its own reference lists them. The category is the issue type.
 
 ### Domain docs
 
