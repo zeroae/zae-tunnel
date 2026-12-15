@@ -35,9 +35,15 @@ The owner decided the points below on 14 December 2026, in [How does a page name
 - **Rewriting nothing.** Rejected: an ordinary `Location: /login` would reach the page's own server.
 - **Sending through the tunnel whatever a document loaded under the prefix asks for**, wherever its URL points, so that an app written with no prefix in mind works in a frame. Not chosen here. Nobody has researched it, and the map rules out an unmodified app from the device as a promise. [What does a page do about the requests its service worker does not catch?](https://github.com/zeroae/zae-tunnel/issues/444) holds what is left of the question.
 
-## What nobody ran
+## What was run
 
-The three research notes were read from the standards and Chromium's source. The map's prototype served URLs of this shape under another prefix, from a page inside the worker's scope. When this record was written nobody had run a rewritten `Location`, the redirect of decision 5, or a redirect that fails, in a browser.
+The map's prototype (branch `prototype/439-shared-session`, its README's third round) ran these in Chromium 159 on 14 December 2026, against the package's stand-in for a deployment, with the prefix `/_zaet/` and the worker's scope `/`:
+
+- A `Location` that was root-relative, relative, or absolute at `http://localhost`, put back under the prefix, was followed for a frame's navigation, an `<img>`, a `fetch` and a form post, and each hop came back to the worker.
+- The `308` of decision 5 was followed, and a relative URL in the document then resolved under the service.
+- A redirect to another origin failed: a frame showed Chromium's own error page, an `<img>` got `error`, and a `fetch` a `TypeError`.
+
+Nobody has run it against a real deployment, or in another browser.
 
 ## Consequences
 
