@@ -1,0 +1,14 @@
+{
+  "name": "fake-tunnel",
+  "version": "1.0.0",
+  "type": "module",
+  "exports": {
+    ".": {
+      "browser": "./dist/browser.js",
+      "default": "./dist/browser.js"
+    }
+  },
+  "files": [
+    "dist"
+  ]
+}

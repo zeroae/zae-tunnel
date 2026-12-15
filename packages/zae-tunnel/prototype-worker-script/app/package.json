@@ -1,0 +1,14 @@
+{
+  "name": "prototype-worker-script-app",
+  "private": true,
+  "type": "module",
+  "dependencies": {
+    "esbuild": "0.28.2",
+    "fake-tunnel": "file:../fake-tunnel",
+    "@rollup/plugin-node-resolve": "*",
+    "rollup": "4.71.1",
+    "vite": "8.4.4",
+    "webpack": "5.113.0",
+    "webpack-cli": "*"
+  }
+}
