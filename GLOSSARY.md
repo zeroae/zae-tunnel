@@ -81,12 +81,8 @@ The part of a **deployment** that takes a **visitor**'s HTTPS and reaches the de
 _Avoid_: gateway, proxy, relay, ingress, front door
 
 **Public name**:
-The host at which **visitors** reach one **service**, as in `desk--patrick.tunnels.example.com`: a word, and the **namespace** of the service's owner. An **address** is a broker's, and a **full name** is what a client calls a tunnel.
+The host at which **visitors** reach one **service**, as in `x7k2m9qp-web.tunnels.example.com`. zae-tunnel makes it, and nobody picks it. An **address** is a broker's, and a **full name** is what a client calls a tunnel.
 _Avoid_: public address, hostname, public URL, domain
-
-**Namespace**:
-The one word of an **owner** in a **deployment**, under which all their **public names** are, as `patrick` is in `desk--patrick.tunnels.example.com`. It is the username that the **issuer** gives, or a word that they claimed, and it stays when the username changes.
-_Avoid_: handle, username (but as where it comes from), login, owner name, prefix
 
 **Visitor**:
 Who reaches a **service** at its **public name**, with a plain browser or another program that holds none of zae-tunnel's code. A visitor is not a **client**: the edge is.
