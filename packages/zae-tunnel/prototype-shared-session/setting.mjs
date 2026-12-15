@@ -115,8 +115,8 @@ export async function startApp() {
 }
 
 /** An origin of its own for pages: its own service worker, SharedWorker and session. */
-export async function startOrigin(deployment, name, { port = 0, extended = false, locks = false } = {}) {
-  const origin = { name, log: [], version: 1, skip: false, locks, swRunning: new Set(), swStarts: 0, missed: [] };
+export async function startOrigin(deployment, name, { port = 0, extended = false, locks = false, holder = process.env.HOLDER ?? "shared" } = {}) {
+  const origin = { name, holder, log: [], version: 1, skip: false, locks, swRunning: new Set(), swStarts: 0, missed: [] };
   const server = createServer((request, response) => {
     const url = new URL(request.url, "http://page");
     const send = (type, body) => {
@@ -124,14 +124,14 @@ export async function startOrigin(deployment, name, { port = 0, extended = false
       response.end(body);
     };
     if (url.pathname === "/app/") {
-      const config = { broker: deployment.url, token: TOKEN, name, locks, tab: Math.random().toString(36).slice(2, 8), extended };
+      const config = { broker: deployment.url, token: TOKEN, name, locks, tab: Math.random().toString(36).slice(2, 8), extended, holder };
       // A tag in the markup, which the parser asks for before any script runs.
       const markup = url.searchParams.has("markup") ? `<img id="markup" src="/tunnel/home/http/pic.png?who=markup">` : "";
       return send("text/html", `<!doctype html><meta charset="utf-8"><link rel="icon" href="data:,"><title>shared session prototype</title><body>${markup}<script>window.CONFIG=${JSON.stringify(config)}</script><script type="module" src="/page.js"></script><script type="module" src="/scenario.js"></script>`);
     }
     if (url.pathname === "/plain") return send("text/html", `<!doctype html><meta charset="utf-8"><link rel="icon" href="data:,"><body>`);
     if (url.pathname === "/sw.js") return send("text/javascript", readFileSync(join(HERE, "sw.js"), "utf8").replace("__VERSION__", origin.version).replace("__SKIP__", origin.skip).replace("__LOCKS__", origin.locks));
-    if (["/page.js", "/scenario.js", "/shared.js"].includes(url.pathname)) return send("text/javascript", readFileSync(join(HERE, url.pathname.slice(1))));
+    if (["/page.js", "/scenario.js", "/shared.js", "/holder.js"].includes(url.pathname)) return send("text/javascript", readFileSync(join(HERE, url.pathname.slice(1))));
     if (url.pathname.startsWith("/dist/")) {
       const file = normalize(join(DIST, url.pathname.slice(6)));
       if (file.startsWith(DIST) && existsSync(file)) return send(extname(file) === ".wasm" ? "application/wasm" : "text/javascript", readFileSync(file));
@@ -166,8 +166,10 @@ export async function startOrigin(deployment, name, { port = 0, extended = false
       note({ event: "socket-closed" });
     });
   });
+  // Of this origin's own run, not of every origin the stand-in has served.
+  const sessionsBefore = deployment.asked["/sessions"].length;
   const status = setInterval(() => {
-    const text = JSON.stringify({ swStarts: origin.swStarts, swRunning: [...origin.swRunning].join(" ") || "none", sessions: deployment.asked["/sessions"].length });
+    const text = JSON.stringify({ swStarts: origin.swStarts, swRunning: [...origin.swRunning].join(" ") || "none", sessions: deployment.asked["/sessions"].length - sessionsBefore });
     pages.forEach((ws) => ws.send(text));
   }, 1000);
   await new Promise((r) => server.listen(port, "127.0.0.1", r));

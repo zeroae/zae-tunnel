@@ -11,6 +11,7 @@ async function run() {
   const every = () => setInterval(async () => p.tell("tick-report", { events: snapshot(), controller: navigator.serviceWorker.controller?.scriptURL }), 10_000);
 
   if (scenario === "live") return live(p);
+  if (scenario === "bg") return background(p);
   if (scenario === "quiet" || scenario === "tick") {
     p.eventSource(scenario, `mode=${scenario}&who=long-${p.config.name}`);
     every();
@@ -43,34 +44,104 @@ async function run() {
   }
 }
 
+/**
+ * background.mjs: the first tab holds the session (it leads, or is a tab of a page whose
+ * SharedWorker does) and opens the second, as a new tab that hides it or as a window of its
+ * own. The second runs a ticking event stream and a request every 3 s.
+ */
+async function background(p) {
+  const query = new URL(location.href).searchParams;
+  if (query.get("role") === "holder") {
+    while (p.config.holder === "leader" && !p.leader) await new Promise((r) => setTimeout(r, 100));
+    window.open(`/app/?scenario=bg&role=load`, "_blank", query.get("open") === "window" ? "popup,width=600,height=500" : "");
+    // A chain of timers, which a browser throttles in a hidden page: its largest gap shows
+    // whether this one was.
+    let last = Date.now();
+    let reported = 0;
+    let gap = 0;
+    const chain = () => {
+      const now = Date.now();
+      gap = Math.max(gap, now - last);
+      last = now;
+      if (now - reported >= 10_000) {
+        reported = now;
+        p.tell("bg-holder", { visibility: document.visibilityState, leader: Boolean(p.leader), timerGap: gap });
+      }
+      setTimeout(chain, 1000);
+    };
+    document.addEventListener("visibilitychange", () => p.tell("bg-visibility", { visibility: document.visibilityState }));
+    chain();
+    return;
+  }
+  const { seen, source } = p.eventSource("tick", `mode=tick&who=bg-${p.config.name}`);
+  const requests = { done: 0, failed: 0, slowest: 0 };
+  const request = async () => {
+    const began = performance.now();
+    try {
+      await (await fetch(`${p.T}/small`, { signal: AbortSignal.timeout(120_000) })).text();
+      requests.done += 1;
+    } catch {
+      requests.failed += 1;
+    }
+    requests.slowest = Math.max(requests.slowest, Math.round(performance.now() - began));
+    setTimeout(request, 3000);
+  };
+  request();
+  setInterval(() => p.tell("bg-load", {
+    visibility: document.visibilityState,
+    leader: Boolean(p.leader),
+    ticks: seen.ticks,
+    maxGap: Math.max(seen.maxGap, seen.last ? Date.now() - seen.last : 0),
+    errors: seen.errors,
+    readyState: source.readyState,
+    requests: { ...requests },
+  }), 10_000);
+}
+
 /** --serve: the live state, and two tabs' worth of load to watch. */
 function live(p) {
+  document.body.style.cssText = "margin:12px;font:15px/1.45 system-ui,sans-serif;background:#fff;color:#111";
   const pre = document.createElement("pre");
-  document.body.prepend(pre);
-  const button = (label, act) => {
-    const b = Object.assign(document.createElement("button"), { textContent: label, onclick: act });
-    pre.after(b);
-  };
+  pre.id = "panel";
+  pre.style.cssText = "margin:0 0 8px;padding:10px 12px;border:2px solid #246;border-radius:6px;background:#f3f6fb;font:14px/1.45 ui-monospace,monospace;white-space:pre-wrap";
+  const bar = document.createElement("div");
+  bar.style.marginBottom = "8px";
+  document.body.prepend(pre, bar);
+  const button = (label, act) => bar.append(Object.assign(document.createElement("button"), { textContent: label, onclick: act }), " ");
   const who = p.config.tab;
   p.image(who);
   p.video(who);
   p.eventSource("tick", `mode=tick&who=${who}`);
   button("open a quiet event stream", () => p.eventSource(`quiet-${p.events.size}`, `mode=quiet&who=${who}`));
+  button("open a ticking event stream", () => p.eventSource(`tick-${p.events.size}`, `mode=tick&who=${who}`));
   button("close the event streams", () => p.events.forEach(({ source }) => source.close()));
   button("ask for the service worker to claim (after a hard reload)", async () =>
     (await navigator.serviceWorker.ready).active.postMessage({ type: "claim" }));
-  setInterval(async () => {
-    const state = await p.ask("state");
+  const began = Date.now();
+  const markup = () => {
+    const image = document.getElementById("markup");
+    if (!image) return undefined;
+    if (!image.complete) return `STILL PENDING after ${Math.round((Date.now() - began) / 1000)} s`;
+    return image.naturalWidth ? `loaded (${image.naturalWidth}x${image.naturalHeight})` : "BROKEN";
+  };
+  const show = async () => {
+    // With no leader, or a dead one, the question has no answer: say so instead of waiting.
+    const state = await Promise.race([p.ask("state"), new Promise((r) => setTimeout(r, 700))]);
+    const holder = p.config.holder === "leader"
+      ? `LEADER TAB ${state?.shared ?? "?"}${p.leader ? " (this tab)" : " (another tab)"}`
+      : `SharedWorker ${state?.shared ?? "?"}`;
     pre.textContent = [
-      `this tab: ${p.config.tab}  controlled: ${navigator.serviceWorker.controller !== null}`,
-      `session held by SharedWorker ${state.shared}; tabs: ${state.tabs}; ports from the service worker: ${state.swPorts}`,
+      `this tab: ${who}   controlled by the service worker: ${navigator.serviceWorker.controller !== null}`,
+      `SESSION HELD BY: ${holder}`,
+      `tabs connected: ${state?.tabs ?? "?"}   streams open in the session: ${state?.open.length ?? "?"}   ports from the service worker: ${state?.swPorts ?? "?"}`,
       `sessions started at the stand-in broker: ${p.server?.sessions}`,
-      `service worker starts: ${p.server?.swStarts}; running now: ${p.server?.swRunning}`,
-      `this tab's event streams: ${[...p.events].map(([n, { seen, source }]) => `${n}: ${seen.ticks} ticks, ${seen.errors} errors, readyState ${source.readyState}`).join("; ")}`,
-      `streams open in the session (${state.open.length}):`,
-      ...state.open.map((s) => `  ${s}`),
-    ].join("\n");
-  }, 1000);
+      `service worker: started ${p.server?.swStarts} time(s), running now: ${p.server?.swRunning}`,
+      markup() === undefined ? undefined : `<img> in the markup: ${markup()}`,
+      `this tab's event streams: ${[...p.events].map(([n, { seen, source }]) => `${n}: ${seen.ticks} ticks, ${seen.errors} errors, ${["CONNECTING", "OPEN", "CLOSED"][source.readyState]}`).join("; ")}`,
+      ...(state?.open ?? []).map((s) => `  ${s}`),
+    ].filter((line) => line !== undefined).join("\n");
+  };
+  setInterval(show, 1000);
   p.onServer = (server) => (p.server = server);
 }
 

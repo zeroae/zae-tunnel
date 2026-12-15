@@ -13,6 +13,13 @@ import { startOrigin, startSetting } from "./setting.mjs";
 
 const { deployment, app } = await startSetting();
 
+// `HOLDER=leader`: the leader tab holds the session, and its questions are in leader.mjs.
+if (process.env.HOLDER === "leader" && !process.argv.includes("--serve")) {
+  app.stop();
+  await deployment.stop();
+  await import("./leader.mjs");
+}
+
 if (process.argv.includes("--serve")) {
   const origin = await startOrigin(deployment, "serve", { port: Number(process.env.PORT ?? 8439), locks: !process.env.NO_LOCKS });
   console.log(`Open ${origin.url}/app/?scenario=live in two tabs of Chrome. Ctrl-C ends it.`);
