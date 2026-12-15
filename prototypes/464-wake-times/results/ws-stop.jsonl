@@ -1,0 +1,20 @@
+{"how":"stop","t":1797359070.972,"s":"websocket open"}
+{"how":"stop","t":1797359071.853,"s":"echo before the stop"}
+{"how":"stop","t":1797359076.632,"s":"live sessions at AWS: 1"}
+{"how":"stop","t":1797359078.109,"s":"stop-instances called"}
+{"how":"stop","t":1797359078.126,"s":"echo msg 1"}
+{"how":"stop","t":1797359078.993,"s":"CLOSED code=1001 reason="}
+{"how":"stop","t":1797359095.866,"s":"machine stopped; live sessions at AWS: 0; websocket closed"}
+{"how":"stop","t":1797359113.57,"s":"machine stopped; live sessions at AWS: 0; websocket closed"}
+{"how":"stop","t":1797359131.165,"s":"machine stopped; live sessions at AWS: 0; websocket closed"}
+{"how":"stop","t":1797359148.623,"s":"machine stopped; live sessions at AWS: 0; websocket closed"}
+{"how":"stop","t":1797359165.766,"s":"machine stopped; live sessions at AWS: 0; websocket closed"}
+{"how":"stop","t":1797359183.704,"s":"machine stopped; live sessions at AWS: 0; websocket closed"}
+{"how":"stop","t":1797359201.271,"s":"machine stopped; live sessions at AWS: 0; websocket closed"}
+{"how":"stop","t":1797359218.548,"s":"machine stopped; live sessions at AWS: 0; websocket closed"}
+{"how":"stop","t":1797359235.827,"s":"machine stopped; live sessions at AWS: 0; websocket closed"}
+{"how":"stop","t":1797359253.544,"s":"machine stopped; live sessions at AWS: 0; websocket closed"}
+{"how":"stop","t":1797359271.257,"s":"machine stopped; live sessions at AWS: 0; websocket closed"}
+{"how":"stop","t":1797359288.763,"s":"machine stopped; live sessions at AWS: 0; websocket closed"}
+{"how":"stop","t":1797359306.184,"s":"machine stopped; live sessions at AWS: 0; websocket closed"}
+{"how":"stop","t":1797359313.862,"s":"final: machine stopped; live sessions at AWS: 0"}

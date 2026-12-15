@@ -1,0 +1,6 @@
+{"way":"og","test":"POST","instanceBefore":"stopped","instanceThreeSecondsAfter":"stopped","status":403,"ms":73,"waker":false,"body":"<!DOCTYPE HTML PUBLIC \"-//W3C//DTD HTML 4.01 Transitional//E"}
+{"way":"og","test":"WebSocket upgrade","instanceBefore":"stopped","instanceThreeSecondsAfter":"running","status":503,"ms":2742,"waker":true,"body":"{\"t0\": 1797358764.2914503, \"state\": \"stopped\", \"woke\": true,"}
+{"way":"og","test":"GET","instanceBefore":"stopped","instanceThreeSecondsAfter":"running","status":503,"ms":1911,"waker":true,"body":"{\"t0\": 1797358818.9318018, \"state\": \"stopped\", \"woke\": true,"}
+{"way":"fn","test":"POST","instanceBefore":"stopped","instanceThreeSecondsAfter":"running","status":503,"ms":1078,"waker":true,"body":"{\"t0\": 1797358890.5334308, \"state\": \"stopped\", \"woke\": true,"}
+{"way":"fn","test":"WebSocket upgrade","instanceBefore":"stopped","instanceThreeSecondsAfter":"running","status":503,"ms":986,"waker":true,"body":"{\"t0\": 1797358963.115991, \"state\": \"stopped\", \"woke\": true, "}
+{"way":"fn","test":"GET","instanceBefore":"stopped","instanceThreeSecondsAfter":"pending","status":503,"ms":997,"waker":true,"body":"{\"t0\": 1797359028.3124356, \"state\": \"stopped\", \"woke\": true,"}

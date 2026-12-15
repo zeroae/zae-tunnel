@@ -1,0 +1,20 @@
++1.2s websocket open
++2.1s echo before the stop
++6.9s live sessions at AWS: 1
++8.3s stop-instances called
++8.4s echo msg 1
++9.2s CLOSED code=1001 reason=
++26.1s machine stopped; live sessions at AWS: 0; websocket closed
++43.8s machine stopped; live sessions at AWS: 0; websocket closed
++61.4s machine stopped; live sessions at AWS: 0; websocket closed
++78.8s machine stopped; live sessions at AWS: 0; websocket closed
++96.0s machine stopped; live sessions at AWS: 0; websocket closed
++113.9s machine stopped; live sessions at AWS: 0; websocket closed
++131.5s machine stopped; live sessions at AWS: 0; websocket closed
++148.8s machine stopped; live sessions at AWS: 0; websocket closed
++166.1s machine stopped; live sessions at AWS: 0; websocket closed
++183.8s machine stopped; live sessions at AWS: 0; websocket closed
++201.5s machine stopped; live sessions at AWS: 0; websocket closed
++219.0s machine stopped; live sessions at AWS: 0; websocket closed
++236.4s machine stopped; live sessions at AWS: 0; websocket closed
++244.1s final: machine stopped; live sessions at AWS: 0

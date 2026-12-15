@@ -1,8 +1,8 @@
 # Prototype for #464: how long does each candidate take from asleep to a visitor's first byte?
 
 **THROWAWAY. Never merged. No product code changed.** Branch `prototype/464-wake-times`, off `wayfinder/453`.
-Figures of 2026-12-15, `us-east-1`. **This run stopped early: the AWS sign-in (SSO) ran out at 11:49 local while the
-chains were running, so the rest was not run and nothing is removed yet. See "State when it stopped" below.**
+Figures of 2026-12-15, `us-east-1`. The run was cut once by an expired AWS sign-in and finished after the owner signed in
+again (the second part is marked "second part").
 
 ## The question
 
@@ -61,7 +61,7 @@ scripts/chain.sh ws | others | ec2             # the runs; results/*.jsonl, resu
 node scripts/report.mjs                       # the tables
 ```
 
-Remove (everything is tagged `zae-tunnel-prototype=464` where it takes tags; names begin `zae-tunnel-proto-464`):
+Remove (what was done is under "Removed"; everything was tagged `zae-tunnel-prototype=464` where it takes tags; names begin `zae-tunnel-proto-464`):
 
 1. Local: `scripts/device.sh stop <work dir> <repo root>` (the agent and the test app), the 2-hour `scripts/ws.mjs` if it
    still runs, `docker rmi proto464-edge`, the temporary folder.
@@ -92,6 +92,7 @@ Every number below is from a file in `results/`.
 | # | Question | Answer |
 |---|---|---|
 | a | Can a machine that reaches the internet by itself be CloudFront's VPC origin? | **Yes.** A `t4g.nano` with an automatic public IPv4 address in a public subnet (internet gateway, no NAT) was accepted as a VPC origin; the first creation took 9 minutes, an update of it a few. **One catch:** the instance's security group must allow the managed group `CloudFront-VPCOrigins-Service-SG` *by reference*; a rule for the VPC's whole address block did **not** work (504 at exactly the 1-second connect timeout; `tcpdump` on the machine saw no packet). That group exists only once the VPC origin does, so a template needs a second step. After it: 0.05 to 0.09 s to the edge. |
+| b | Does a hibernated machine resume faster than it boots? | **No: it did not resume** (3 tries; see "Hibernation"). |
 | c | Does a changing address behind a DNS name work as CloudFront's origin, and how soon? | **Yes.** The task wrote its public address into an A record (TTL 5) at `fargate.proto464.dev.zeroae.com` 0.5 s after it was RUNNING; CloudFront reached it at a **median 11.8 s (slowest 16.7) after the record was submitted**. The origin is `http-only` (CloudFront needs a certificate that names the origin for https; none here), so the secret header crosses the internet in clear. |
 | d | Can a CloudFront Function send a MicroVM a visitor's page and a WebSocket, with endpoint and token from a KeyValueStore? | **Yes**, a `GET`, a `POST` and a WebSocket upgrade (the token in the header `X-aws-proxy-auth` works for the upgrade; the subprotocol form is not needed). `updateRequestOrigin` with `customHeaders` does it. |
 
@@ -99,28 +100,56 @@ Every number below is from a file in `results/`.
 
 | Candidate, way to wake | Wakes | Median | 90th | Slowest | Fastest | Notes |
 |---|---|---|---|---|---|---|
-| **EC2 stopped**, origin group | 13 (planned 20) | **15.1** | 19.3 | 52.2 | 14.1 | the 52.2 is the first wake: a session to the device that took 38 s (every other session 1.0 s). Wake 14 on failed for the reason in "The cap of 10 live sessions". Right after a sleep (first 5): median 15.1. After a wait (8): 15.0 |
-| EC2 **hibernated** | **0** | | | | | not run |
-| EC2 stopped, function + store | 0 | | | | | not run (the record's delay is measured below) |
-| **Fargate at zero**, origin group | 18 of 20 | **46.1** | 66.4 | 79.2 | 37.4 | right after a sleep (first 5): median 57.6, slowest 79.2; after a wait (13): median 39.3, p90 47.9. the series stopped at the 18th when the credentials ran out |
-| Fargate, function + store | 4 | | | 121.6 | 91.4 | 91.8, 121.6, 91.4, 91.4: the record's delay (27 to 30 s) twice over, see below |
-| **MicroVM, a resume** | 20 | **1.5** | 1.7 | 2.0 | 0.6 | right after a suspend (first 5): 0.6 to 0.7. After 40 s suspended (15): 1.5 to 2.0. The tunnel's session survived every suspend (no new session) |
-| **MicroVM, a wholly new one** | 3 (planned 20) | | | | | 43.1, 51.8, 56.6, with `run-microvm` 0.5 to 1.8 s, RUNNING 1.4 to 2.4 s later, the two writes to the store 1.8 to 3.6 s, and then the store's delay |
+| **EC2 stopped**, origin group | 20 | **16.0** | 18.3 | 31.0 | 13.9 | right after the sleep (first 5): median 15.7, slowest 27.7; after a wait (15): median 16.1, 90th 17.1, slowest 31.0 (one wake over 30 s, caused by a first session to the device that took 17 s). A first series of 13 before the cap (below) had a median of 15.1 and a 52.2 s first wake |
+| EC2 **hibernated** | **0 of 3 tries** | does not come back | | | | see "Hibernation" |
+| Fargate at zero, origin group | 18 of 20 | **46.1** | 66.4 | 79.2 | 37.4 | first 5: median 57.6, slowest 79.2; after a wait (13): median 39.3, 90th 47.9. Stopped at 18 by the sign-in; not repeated |
+| Fargate, function + store | 4 | | | 121.6 | 91.4 | 91.8, 121.6, 91.4, 91.4. Not repeated |
+| **MicroVM, a resume** | 20 | **1.5** | 1.7 | 2.0 | 0.6 | right after a suspend (first 5): 0.6 to 0.7; after 40 s suspended (15): 1.5 to 2.0. The tunnel's session survived every suspend |
+| MicroVM, a wholly new one, **by the store** | 3 | | | 56.6 | 43.1 | 43.1, 51.8, 56.6 (the store's 27 to 30 s on top of 4 to 9 s of `run-microvm` and writes); 2 more failed on the session cap |
+| **MicroVM, a wholly new one, by a resolver** (second part) | 20 | **8.1** | 11.3 | 13.2 | 3.9 | no store: the function makes its one network call, to a Lambda that lists the MicroVMs, starts one if none lives, and gives endpoint and token |
 
-Parts of the EC2 stopped wake (13 wakes, median; the figures for the slowest in `results/before-session-cap/ec2-og.jsonl`):
+Skipped, as the owner decided for the second part: the rest of the Fargate series (18 wakes with a median of 46 s answer
+it) and EC2 with the function (the store's delay answers it).
+
+Parts of the EC2 stopped wake (20 wakes, median / slowest):
 
 | Part | Median | Slowest |
 |---|---|---|
-| CloudFront noticing: the request to the waker's start (the origin group's one 1-second attempt, then the waker) | 1.1 | 1.9 |
-| The wake call (`StartInstances`) | 0.75 | 0.9 |
-| The call returns to process 1 of the machine beginning ("the start") | 5.9 | 8.0 |
-| Process 1 to the program's start (systemd, network, Caddy) | 5.0 | 5.8 |
-| The program's start to the first byte (poll gap of up to 0.25 s, and the first session to the device, 1.0 s) | 2.0 | 38.3 |
+| CloudFront noticing: the request to the waker's start (the origin group's one 1-second attempt, then the waker) | 1.1 | 2.0 |
+| The wake call (`StartInstances`) | 0.7 | 0.9 |
+| The call returns to process 1 of the machine beginning ("the start") | 6.3 | 8.3 |
+| Process 1 to the program's start (systemd, network, Caddy) | 5.3 | 6.5 |
+| The program's start to the first byte (poll gap of up to 0.25 s, and the first session to the device, 1.0 s) | 2.3 | 17.4 |
 
 Parts of the Fargate wake (18 wakes, origin group): `UpdateService` returns to the task **created** a median
 **28 s** (slowest 46); created to its address attached 5.6; created to the image pull starting **15.2**; the pull 2.3
 (a 173 MB image); created to RUNNING **17.6**; RUNNING to the DNS change submitted 0.5; the change to the first byte
-through CloudFront 11.8. (`node scripts/report.mjs`.)
+through CloudFront 11.8.
+
+#### Hibernation (second part)
+
+`stop-instances --hibernate` reached `stopped` in 8 s. On the start the kernel read the 138 MB image in 0.46 s, then the
+network driver failed to restore (`ena ... pci_pm_restore returns -62` at +117 s) and the machine never answered a request:
+first wake of the series, 140 s without a byte; the second hibernate stayed `stopping` for 12 minutes until
+`stop-instances --force`; a third, watched alone, was dead after 2 minutes. Ubuntu 24.04 arm64 AMI (kernel 7.0.0-1021-aws),
+`t4g.nano`, `ec2-hibinit-agent` with a 4 GB swap file, an encrypted 8 GB root. **It did not resume faster than a boot: it did
+not resume.** Not tried: Amazon Linux 2023, another size.
+
+#### The MicroVM, a resume, a new one, and the methods (second part)
+
+- **A POST and a WebSocket upgrade as the request that finds it suspended** (resolver distribution): both are held by Lambda
+  while it resumes and answered at once by the app: POST `200` in 2.35 s, upgrade `101` in 3.4 s (one request each).
+- **As the request that finds none:** the function answers `503` at once (the resolver has started one), and the same request
+  retried every 250 ms is answered: POST `200` after 3.1 s (5 tries), upgrade `101` after 4.5 s (7 tries). A caller that
+  does not retry gets the `503` and nothing more.
+- **Suspending under a WebSocket** (idle policy 60 s): a **quiet** open socket does not hold it up: it suspended after
+  60 s without traffic and **the socket was closed, code 1006, as it did**; state `SUSPENDED` 9 s later; a new connection
+  wakes it (the next request resumed it). With **17 bytes each 10 s** (an untouched T3 Code tab) the MicroVM stayed `RUNNING`
+  for the 5 minutes and the socket stayed open. So any idle policy shorter than the app's own quiet needs the app to
+  keep talking, or a client that reconnects.
+- **The resolver** costs one Lambda call (0.13 to 0.3 s warm) on every request; a cold one is slower than the function's
+  1-second limit, so the first request after a quiet hour gets a `503` (retry). It needs a newer `boto3` than the Lambda
+  runtime has (1.45 as an asset): the runtime's own did not know `lambda-microvms`.
 
 ### The two ways to wake
 
@@ -128,25 +157,36 @@ through CloudFront 11.8. (`node scripts/report.mjs`.)
   runs. **It cannot take a `POST` at all:** CloudFront refuses to create a distribution whose origin group allows `POST`,
   `PUT`, `PATCH` or `DELETE` (`The parameter AllowedMethods cannot include POST, PUT, PATCH, or DELETE for a cached
   behavior associated with an origin group`), so a `POST` to it is a 403 from CloudFront whether the edge sleeps or not.
-  A WebSocket upgrade is a `GET`; to a sleeping edge: **not run**.
+  A WebSocket upgrade is a `GET` and **does fail over**: to the sleeping machine it got the waker's `503` after 2.7 s
+  and the machine was `running` 3 s later; the client must retry.
 - **A CloudFront Function with a KeyValueStore:** takes any method, and a `POST` and a WebSocket went through to the awake edge.
   **How soon a change of the record is seen: 27 to 30 s, every time** (6 flips between `awake` 0 and 1, polling every
   200 ms; `results/kvs-propagation-ec2.jsonl`: 30.3, 27.4, 27.4, 27.0, 26.7, 27.9 s after the write returned; a write
   takes 0.4 to 1.5 s). A change of "asleep" is seen late too, so a sleeper must write it 30 s before it stops, and a waker that
   writes "awake" when the edge is up delays the visitor by 30 s: this way alone spends the whole limit, and in the
   Fargate run it came on top of a 55 s wake. A **new** MicroVM's endpoint and token take the same.
-  `POST` and upgrade to a *sleeping* edge by this way: **not run**.
+  To the **sleeping** machine (second part, `results/methods.jsonl`): a `POST` and a WebSocket upgrade both reach the waker
+  by this way (`503` after 1.0 s each, machine started: the function runs for every method); by the origin group the `POST`
+  is `403` from CloudFront in 0.07 s and **the machine is not started**.
+
+| To the sleeping machine | Origin group | Function + store |
+|---|---|---|
+| `GET` | waker, `503` in 1.9 s, started | waker, `503` in 1.0 s, started |
+| `POST` | `403` from CloudFront, **not started** | waker, `503` in 1.1 s, started |
+| WebSocket upgrade | fails over: waker, `503` in 2.7 s, started | waker, `503` in 1.0 s, started |
 
 ### WebSockets through CloudFront to the device
 
 - **A quiet one is ended after exactly 10 minutes** without a byte from the edge: closed with code 1006 at
   +600.2 s (`results/logs/ws-ec2.log`). AWS's quota is right, the blog's 60 seconds is not what happens here.
-- **One with a message each 30 seconds** had 80 echoes at +40 minutes and was still open when the sign-in ran out; the
-  2-hour result is in `results/logs/ws-ec2.log` once that run ends (it needs no AWS and ran on).
+- **One with a message each 30 seconds stayed open for 2 hours 5 minutes** (125 minutes; 250 messages, 250 echoes, no
+  close; `results/logs/ws-ec2-2h.log`). A first try of this was lost when the local process was killed at 40 minutes (80 echoes).
 - **The edge's program restarting under a WebSocket** (a mistake of this run: Caddy was restarted to fix a header): both
-  open sockets ended with **code 1001 (going away) after 125 s**, ending at the same time. A stop of the machine under a
-  WebSocket: **not run**.
-- **A MicroVM that suspends under a quiet WebSocket:** not run (`scripts/mvm-extra.mjs idle` does it).
+  open sockets ended with **code 1001 (going away) after 125 s**, ending at the same time.
+- **The machine stopped under an open WebSocket** (`stop-instances`, second part, `results/logs/ws-stop.log`): the socket
+  was **closed with code 1001 (going away) 0.9 s after the call**, as the machine shut its programs down; a message sent
+  after that went nowhere. No frame, no error before: a client must reconnect.
+- **A MicroVM under a quiet WebSocket:** see "The MicroVM, a resume..." above (it suspends at its idle limit and the socket closes with 1006).
 
 ### The rate a MicroVM carries (`results/mvm-rate.jsonl`)
 
@@ -169,16 +209,19 @@ broker as built (Cognito's host has one). The test did not call the broker or `s
 
 ### The cap of 10 live sessions (not asked, and it mattered)
 
-An edge that goes to sleep leaves its session to the device live at AWS (`describe-sessions` shows it `Connected`)
+An edge that goes to sleep can leave its session to the device live at AWS (`describe-sessions` shows it `Connected`)
 until the device's agent notices that its client is gone, about 20 minutes. The broker lets a user have **10 live
-sessions**: `cap reached: you can have 10 live sessions: end one, or ask again in 1 minute`. Three chains (EC2, Fargate, MicroVM) ran at once, each waking about every 1.7 minutes, so the 14th EC2 wake, the 6th
-Fargate one and the 4th new MicroVM failed, and every one after it for as long as the old sessions lasted
-(`results/before-session-cap/`; the machine's `connect` logged the refusal each second at first). At the moment of
-the first failure `describe-sessions` listed exactly 10, the oldest 35 minutes old. A real edge that wakes more than ten
-times in 20 minutes would meet it. Whether the sessions of a stopped machine stay live because the client's
-orderly end (systemd logged `Stopped.` at the stop) is lost at the stop, or because AWS lists them until the agent
-gives up, was not told apart. The runs after this one end the sessions between wakes (`endSessions` in `scripts/lib.mjs`),
-as an edge that ended them itself would, and so are fewer than three at a time.
+sessions**: `cap reached: you can have 10 live sessions: end one, or ask again in 1 minute`. In the first part three chains
+(EC2, Fargate, MicroVM) ran at once, each waking about every 1.7 minutes, so the 14th EC2 wake, the 6th Fargate one and the
+4th new MicroVM failed, and every one after it for as long as the old sessions lasted (`results/before-session-cap/`).
+At the first failure `describe-sessions` listed exactly 10, the oldest 35 minutes old.
+
+**Second part, told apart:** with the machine stopped by `stop-instances` under an open WebSocket, the session was live at
+AWS 7 s before the stop and **0 live sessions at the next look, 26 s after the stop, and still 0 for 4 minutes**: the
+orderly stop of the machine ends the session (the client's own end is not lost). So the leaked sessions of the first
+part came from the other ways of stopping: a scale-in of Fargate, terminating or suspending a MicroVM (a suspended one
+keeps its session on purpose), a forced stop. Not told apart between those three. Between the wakes of every series
+the harness ended the live sessions (`endSessions` in `scripts/lib.mjs`).
 
 ### Cost, asleep and awake (against the price lists of 2026-12-10 and 2026-10-19)
 
@@ -192,34 +235,36 @@ as an edge that ended them itself would, and so are fewer than three at a time.
 ## What surprised
 
 - **The record of a KeyValueStore takes 27 to 30 s to be seen**, as steady as a clock. The way to wake that reads it
-  cannot meet 30 s alone; the origin group can, for a `GET`, and cannot take a `POST`.
-- **A resume of a MicroVM is 0.6 to 2 s with the tunnel's session still open**, and it carried 25 to 33 MB/s.
-  Its snag is the wholly new one (43 to 57 s here, with 27 to 30 s of that being the store).
+  cannot meet 30 s alone. The way round (one network call from the function, to a resolver Lambda) took a new MicroVM from
+  43 to 57 s down to a median of 8.1 s.
+- **A resume of a MicroVM is 0.6 to 2 s with the tunnel's session still open**, and it carried 25 to 33 MB/s. A quiet
+  WebSocket does not keep it awake: it suspends and the socket dies (1006); 17 bytes each 10 s keep it awake.
+- **Hibernation on a `t4g.nano` does not come back** (the network driver cannot restore).
 - **Fargate: 28 s from `UpdateService` to a task being *created***, before any image pull.
 - **The VPC origin's security group**: a rule for the VPC's block does not work; the managed group must be named.
-- **The cap of 10 live sessions** and sessions that outlive a sleeping edge.
+- **A `POST` cannot go through an origin group at all**, awake or asleep.
+- **The cap of 10 live sessions** and the sessions that outlive some ways of sleeping, but not an orderly stop of EC2.
 
-## State when it stopped (READ BEFORE ANYTHING ELSE)
+## Removed (second part)
 
-- **The sign-in expired at about 11:49 local (16:49 UTC).** Nothing could call AWS after it. I did not sign in.
-- **Run before it:** the early questions; EC2 stopped (13 wakes, then the cap); Fargate origin group (18 of 20), function
-  (4, then the cap); MicroVM resume (20) and new (3, then the cap); the store's delay (6); WebSockets (quiet one done,
-  ping one at +40 min and running); IPv6; the MicroVM's rate.
-- **Not run:** EC2 hibernated; EC2 stopped with the function; the rest of the Fargate function series, the MicroVM
-  new series (17 more); a `POST` and an upgrade to a *sleeping* edge (`scripts/methods.mjs`); a stop under a WebSocket;
-  a MicroVM suspending under a quiet WebSocket (`scripts/mvm-extra.mjs idle`); the 2-hour result (ran on, local).
-- **Left in the account, and running:** stacks `zae-tunnel-proto-464-{broker,base,ec2,fargate,microvm}`; the EC2
-  instance (running); possibly a Fargate task; MicroVMs (a running one suspends itself after 50 min idle, all end 8 h after
-  they began) and the image `zae-tunnel-proto-464-edge2`; the Route 53 record; the manual changes listed under "Remove".
-  They bill about $0.06 an hour together and nothing else. On this machine: the agent and the test app (device) and the
-  2-hour WebSocket (ends by itself).
-- **To finish:** sign in; `scripts/chain.sh ec2` (EC2 stopped 20, hibernated 20, function 8, the methods); the MicroVM new
-  and idle runs; then remove everything above and list what is left.
+Removed, in this order, and checked after: the MicroVMs and the image `zae-tunnel-proto-464-edge2` (the first image was
+deleted earlier), the stack `zae-tunnel-proto-464-microvm` (two distributions, two functions, the store, the resolver),
+the Route 53 record `fargate.proto464.dev.zeroae.com`, the ECR images, the stack `-fargate`, the hand-made rule and policy on
+the EC2 machine, the IPv6 additions to the VPC, the bucket's contents, the stacks `-ec2`, `-broker` and `-base`
+(a first `destroy` of `-ec2` ended `DELETE_FAILED` on a Lambda `409` and passed when repeated), the log groups of the
+MicroVMs and of the Lambdas, the device's registration in Systems Manager (the node `mi-0f94…` deregistered and its activation
+deleted), and on this machine the agent, the test app, the Docker image and the temporary folder.
+
+What the checks found afterwards: no stack, distribution, VPC origin, key-value store, function, Lambda, MicroVM, image,
+cluster, repository, role, policy, record, bucket or log group of `zae-tunnel-proto-464` is left. The tag index
+(`resourcegroupstaggingapi`) still listed ids of resources that no longer exist (terminated instances, an inactive task
+definition, a deleted service and cluster, the deleted Cognito pool: it lags a day or so). **One thing is left, and cannot be
+removed: the KMS key of the broker's signing, scheduled for deletion by CloudFormation, `PendingDeletion`, which goes on
+2027-01-14.** It costs $0.00 while pending.
 
 ## Spend (limit $12)
 
-An estimate; AWS's billing does not show a day's spend until later. Session starts, each counted at $0.05 (the
-first, $0.05 at the start): about 85 (the wake series, the tests, the IPv6 trials), **about $4.3**. Compute, requests
-and storage so far (EC2 about 6 hours of $0.0092, Fargate about 3 hours of $0.0149, MicroVMs about 6 hours of $0.0315, 2
-CloudFront distributions' requests, Lambda, S3, ECR, a log group): **about $0.5**. **In all about $4.8.** The runs that
-remain would add about $4 (another 70 sessions, an hour of machines) and the 2-hour WebSocket nothing more.
+An estimate; AWS's billing shows a day's spend only later. Session starts counted at $0.05 each, the first $0.05 at the
+start: about 85 in the first part and 50 in the second (46 in `describe-sessions`' history since 16:50 UTC, plus the
+tests), so about **$6.8**; compute, requests and storage (the EC2 machine about 9 hours of $0.0092, Fargate about 3 hours of
+$0.0149, MicroVMs about 12 hours of $0.0315, CloudFront, Lambda, S3, ECR, logs): **about $0.9**. **In all about $7.7.**

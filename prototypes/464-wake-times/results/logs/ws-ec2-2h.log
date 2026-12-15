@@ -1,0 +1,21 @@
+ec2 ping +0.1s open
+ec2 quiet +0.1s open
+ec2 ping +30.0s echo ping 1 (#1)
+ec2 ping +60.1s echo ping 2 (#2)
+ec2 ping +90.1s echo ping 3 (#3)
+ec2 quiet +600.1s error 
+ec2 quiet +600.1s CLOSED code=1006 reason=
+ec2 ping +600.5s echo ping 20 (#20)
+ec2 quiet +720.6s already closed: it was closed at +600.1s
+ec2 ping +1201.0s echo ping 40 (#40)
+ec2 ping +1801.5s echo ping 60 (#60)
+ec2 ping +2401.9s echo ping 80 (#80)
+ec2 ping +3002.5s echo ping 100 (#100)
+ec2 ping +3602.9s echo ping 120 (#120)
+ec2 ping +4203.4s echo ping 140 (#140)
+ec2 ping +4803.9s echo ping 160 (#160)
+ec2 ping +5404.4s echo ping 180 (#180)
+ec2 ping +6004.9s echo ping 200 (#200)
+ec2 ping +6605.4s echo ping 220 (#220)
+ec2 ping +7205.9s echo ping 240 (#240)
+ec2 DONE quiet.closedAt=600.1229999065399 ping.closedAt=null pingEchoes=250/250 quietEchoes=0
