@@ -31,7 +31,7 @@ The worker can take that reach away with a header on its answer, `Content-Securi
 - It can still call other websites, without the person's cookies, and so send out what it itself contains. It can also open a URL of another service by navigating itself, and cannot read the answer from outside it.
 - To trust a service is to trust its device with the person's account in the app. A hole in that service is a hole in the app. The handbook says so beside the setting.
 - An app whose own page hides its referrer should expect its own forms under the prefix to be refused, since a browser then sends `Origin: null`. That was read and not run.
-- The 403 of decision 3 is not one of the client's errors (ADR-0004-002) and has no name yet.
+- The 403 of decision 3 is called `refused` (ADR-0004-002, decision 13).
 
 ## What was run
 
