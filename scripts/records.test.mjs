@@ -98,10 +98,12 @@ test("the decision records are numbered in order, and one that another takes the
       );
     }
   }
-  // A record whose status is not `accepted` is one that another supersedes, and says so.
-  // The reverse is not held: ADR 0003 is superseded whole and still reads `accepted`.
+  // A record whose status is neither `accepted` nor `proposed` is one that another
+  // supersedes, and says so. A proposed one waits for the work it is for, and binds
+  // nobody yet (`docs/agents/domain.md`). The reverse is not held: ADR 0003 is superseded
+  // whole and still reads `accepted`.
   for (const { number, file, matter } of all)
-    if (matter.status !== "accepted")
+    if (!["accepted", "proposed"].includes(matter.status))
       assert.ok(
         matter.status === "superseded" && superseded.has(number),
         `${file} is ${matter.status}, and no record supersedes it`,
