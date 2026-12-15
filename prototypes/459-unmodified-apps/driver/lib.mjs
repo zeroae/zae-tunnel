@@ -69,7 +69,7 @@ export function startA(opts, ends) {
   const conf = path.join(work, 'Caddyfile'); fs.writeFileSync(conf, caddyfile({ ...opts, own: ownOf(ends) }));
   const listen = start(bin('listen'), [ends.broker, ends.token, ...Object.entries(LISTEN).map(([s, p]) => `${s}=${p}`)], { name: 'listen' });
   const caddy = start(caddyBin, ['run', '--config', conf, '--adapter', 'caddyfile'], { name: 'caddy' });
-  return { kind: 'A', procs: { listen, caddy }, stop: async () => { await stop(caddy); await stop(listen); } };
+  return { kind: 'A', procs: { listen, caddy }, stop: async (sig = 'SIGTERM') => { await stop(caddy, sig); await stop(listen, sig); } };
 }
 export function startB(opts, ends) {
   const args = [ends.broker, ends.token, String(PUBLIC_PORT), path.join(work, 'cert.pem'), path.join(work, 'key.pem')];
@@ -77,7 +77,7 @@ export function startB(opts, ends) {
   if (opts.hostonly) args.push('--rewrite-host');
   for (const [k, h] of Object.entries(HOSTS)) args.push(`${h}=${{ app: 'http', probe: 'probe', desk: 't3' }[k]}@${{ app: ends.app.split(':')[1], probe: PROBE_PORT, desk: T3_PORT }[k]}`);
   const edge = start(bin('edge'), args, { name: 'edge' });
-  return { kind: 'B', procs: { edge }, stop: async () => { await stop(edge); } };
+  return { kind: 'B', procs: { edge }, stop: async (sig = 'SIGTERM') => { await stop(edge, sig); } };
 }
 export function start503() {
   const conf = path.join(work, 'Caddyfile503'); fs.writeFileSync(conf, caddyfile({ mode503: true }));

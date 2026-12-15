@@ -199,7 +199,7 @@
     "public": "open",
     "foreign": "HTTP 502",
     "none": "open",
-    "foreignNoCookie": "HTTP 502"
+    "publicOriginNoCookie": "HTTP 502"
   },
   "secondTab": {
     "url": "https://desk.tunnels.test:8443/welcome",

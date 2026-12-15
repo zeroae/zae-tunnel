@@ -35,7 +35,7 @@ const tryOrigin = (origin, withCookie = true) => new Promise(res => {
   const t = setTimeout(() => { res('timeout'); w.terminate(); }, 5000);
   w.on('open', () => { clearTimeout(t); res('open'); w.close(); }); w.on('unexpected-response', (_q, r) => { clearTimeout(t); res('HTTP ' + r.statusCode); }); w.on('error', () => {});
 });
-out.originProbe = { public: await tryOrigin('https://desk.tunnels.test:8443'), foreign: await tryOrigin('https://evil.example'), none: await tryOrigin(null), foreignNoCookie: await tryOrigin('https://desk.tunnels.test:8443', false) };
+out.originProbe = { public: await tryOrigin('https://desk.tunnels.test:8443'), foreign: await tryOrigin('https://evil.example'), none: await tryOrigin(null), publicOriginNoCookie: await tryOrigin('https://desk.tunnels.test:8443', false) };
 // a second tab in the same context, as a person opens another
 const tab2 = await ctx.newPage(); await tab2.goto(url('desk', '/')); await sleep(3000);
 out.secondTab = { url: redact(tab2.url()), signedIn: /Set up your agents/i.test(await tab2.innerText('body')) };

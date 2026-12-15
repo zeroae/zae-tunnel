@@ -97,7 +97,7 @@
     "public": "open",
     "foreign": "open",
     "none": "open",
-    "foreignNoCookie": "HTTP 401"
+    "publicOriginNoCookie": "HTTP 401"
   },
   "secondTab": {
     "url": "https://desk.tunnels.test:8443/welcome",

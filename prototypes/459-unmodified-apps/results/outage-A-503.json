@@ -1,0 +1,1888 @@
+{
+  "kind": "A",
+  "how": "503",
+  "secs": 30,
+  "t0": 1797346038977,
+  "samples": [
+    {
+      "at": "+3s",
+      "t3Text": "Code No project Terminal 1 No project / New thread What should we work on? Enable a provider in Settings to send a message Open provider settings Full access spark-f2ff is reconnecting T3 Code on spar",
+      "t3Banner": "spark-f2ff is reconnecting / Retry now",
+      "t": 3007
+    },
+    {
+      "at": "+10s",
+      "t3Text": "Code No project Terminal 1 No project / New thread What should we work on? Enable a provider in Settings to send a message Open provider settings Full access spark-f2ff is reconnecting T3 Code on spar",
+      "t3Banner": "spark-f2ff is reconnecting / Retry now",
+      "t": 10006
+    },
+    {
+      "at": "+20s",
+      "t3Text": "Code No project Terminal 1 No project / New thread What should we work on? Enable a provider in Settings to send a message Open provider settings Full access spark-f2ff is reconnecting T3 Code on spar",
+      "t3Banner": "spark-f2ff is reconnecting / Retry now",
+      "t": 20011
+    },
+    {
+      "at": "back+2s",
+      "t3Text": "Code No project Terminal 1 No project / New thread What should we work on? Enable a provider in Settings to send a message Open provider settings Full access spark-f2ff is reconnecting T3 Code on spar",
+      "t3Banner": "spark-f2ff is reconnecting / Retry now",
+      "t": 32126
+    },
+    {
+      "at": "back+5s",
+      "t3Text": "Code No project Terminal 1 No project / New thread What should we work on? Enable a provider in Settings to send a message Open provider settings Full access spark-f2ff is reconnecting T3 Code on spar",
+      "t3Banner": "spark-f2ff is reconnecting / Retry now",
+      "t": 35131
+    },
+    {
+      "at": "back+10s",
+      "t3Text": "Code No project Terminal 1 No project / New thread What should we work on? No project Enable a provider in Settings to send a message Open provider settings Full access spark-f2ff Open in VS Code Add ",
+      "t3Banner": null,
+      "t": 40124
+    },
+    {
+      "at": "back+20s",
+      "t3Text": "Code No project Terminal 1 No project / New thread What should we work on? No project Enable a provider in Settings to send a message Open provider settings Full access spark-f2ff Open in VS Code Add ",
+      "t3Banner": null,
+      "t": 50126
+    },
+    {
+      "at": "back+40s",
+      "t3Text": "Code No project Terminal 1 No project / New thread What should we work on? No project Enable a provider in Settings to send a message Open provider settings Full access spark-f2ff Open in VS Code Add ",
+      "t3Banner": null,
+      "t": 70128
+    },
+    {
+      "at": "back+70s",
+      "t3Text": "Code No project Terminal 1 No project / New thread What should we work on? No project Enable a provider in Settings to send a message Open provider settings Full access spark-f2ff Open in VS Code Add ",
+      "t3Banner": null,
+      "t": 100130
+    }
+  ],
+  "backAfterStartMs": 101,
+  "terminal": {
+    "before": true,
+    "afterReturn": true
+  },
+  "probe": {
+    "log": [
+      {
+        "t": -6015,
+        "x": "ws open"
+      },
+      {
+        "t": -5527,
+        "x": "sse open"
+      },
+      {
+        "t": 3,
+        "x": "ws close 1006"
+      },
+      {
+        "t": 3,
+        "x": "sse error readyState=0"
+      },
+      {
+        "t": 3008,
+        "x": "sse error readyState=2"
+      }
+    ],
+    "sseMessages": 12
+  },
+  "testapp": [
+    {
+      "t": 1797346033031,
+      "x": "ws open"
+    },
+    {
+      "t": 1797346038980,
+      "x": "ws close 1006"
+    }
+  ],
+  "events": [
+    {
+      "t": -19224,
+      "label": "t3",
+      "ev": "req",
+      "u": "GET /pair"
+    },
+    {
+      "t": -19156,
+      "label": "t3",
+      "ev": "req",
+      "u": "GET /assets/index-BbFFFHUq.js"
+    },
+    {
+      "t": -19156,
+      "label": "t3",
+      "ev": "req",
+      "u": "GET /assets/preload-helper-WlkEuU2h.js"
+    },
+    {
+      "t": -19156,
+      "label": "t3",
+      "ev": "req",
+      "u": "GET /assets/<redacted>.js"
+    },
+    {
+      "t": -19156,
+      "label": "t3",
+      "ev": "req",
+      "u": "GET /apple-touch-icon.png"
+    },
+    {
+      "t": -19106,
+      "label": "t3",
+      "ev": "req",
+      "u": "GET /assets/main-C8BplcH2.js"
+    },
+    {
+      "t": -19106,
+      "label": "t3",
+      "ev": "req",
+      "u": "GET /assets/<redacted>.js"
+    },
+    {
+      "t": -19106,
+      "label": "t3",
+      "ev": "req",
+      "u": "GET /assets/diffRendering-C4CKImKg.js"
+    },
+    {
+      "t": -19106,
+      "label": "t3",
+      "ev": "req",
+      "u": "GET /assets/diffRendering-C4XMrGDH.css"
+    },
+    {
+      "t": -19106,
+      "label": "t3",
+      "ev": "req",
+      "u": "GET /assets/collapsible-W_gtMjcM.js"
+    },
+    {
+      "t": -19106,
+      "label": "t3",
+      "ev": "req",
+      "u": "GET /assets/select-XJ5wedi4.js"
+    },
+    {
+      "t": -19106,
+      "label": "t3",
+      "ev": "req",
+      "u": "GET /assets/<redacted>.js"
+    },
+    {
+      "t": -19106,
+      "label": "t3",
+      "ev": "req",
+      "u": "GET /assets/textDirection-ekqThIJY.js"
+    },
+    {
+      "t": -19106,
+      "label": "t3",
+      "ev": "req",
+      "u": "GET /assets/pierre-icons-CJcivBBb.js"
+    },
+    {
+      "t": -19106,
+      "label": "t3",
+      "ev": "req",
+      "u": "GET /assets/<redacted>.js"
+    },
+    {
+      "t": -19106,
+      "label": "t3",
+      "ev": "req",
+      "u": "GET /assets/user-Cf9kyqXD.js"
+    },
+    {
+      "t": -19106,
+      "label": "t3",
+      "ev": "req",
+      "u": "GET /assets/command-D74ZcX9E.js"
+    },
+    {
+      "t": -19105,
+      "label": "t3",
+      "ev": "req",
+      "u": "GET /assets/user-plus-DtwlVpJT.js"
+    },
+    {
+      "t": -19105,
+      "label": "t3",
+      "ev": "req",
+      "u": "GET /assets/checkbox-DxGkHRyA.js"
+    },
+    {
+      "t": -19105,
+      "label": "t3",
+      "ev": "req",
+      "u": "GET /assets/refresh-icon-C4-ofF6O.js"
+    },
+    {
+      "t": -19105,
+      "label": "t3",
+      "ev": "req",
+      "u": "GET /assets/<redacted>.js"
+    },
+    {
+      "t": -19105,
+      "label": "t3",
+      "ev": "req",
+      "u": "GET /assets/<redacted>.js"
+    },
+    {
+      "t": -19105,
+      "label": "t3",
+      "ev": "req",
+      "u": "GET /assets/<redacted>.js"
+    },
+    {
+      "t": -19105,
+      "label": "t3",
+      "ev": "req",
+      "u": "GET /assets/<redacted>.logic-DGZKXqai.js"
+    },
+    {
+      "t": -19105,
+      "label": "t3",
+      "ev": "req",
+      "u": "GET /assets/<redacted>.js"
+    },
+    {
+      "t": -19105,
+      "label": "t3",
+      "ev": "req",
+      "u": "GET /assets/rotate-ccw-lTCcRJgO.js"
+    },
+    {
+      "t": -19105,
+      "label": "t3",
+      "ev": "req",
+      "u": "GET /assets/ungroup-vlMDjtRe.js"
+    },
+    {
+      "t": -19105,
+      "label": "t3",
+      "ev": "req",
+      "u": "GET /assets/link-CtcDpwWL.js"
+    },
+    {
+      "t": -19105,
+      "label": "t3",
+      "ev": "req",
+      "u": "GET /assets/<redacted>.js"
+    },
+    {
+      "t": -19105,
+      "label": "t3",
+      "ev": "req",
+      "u": "GET /assets/trash-2-ci_QWEOU.js"
+    },
+    {
+      "t": -19105,
+      "label": "t3",
+      "ev": "req",
+      "u": "GET /assets/moon-CFO80Wbb.js"
+    },
+    {
+      "t": -19105,
+      "label": "t3",
+      "ev": "req",
+      "u": "GET /assets/sun-Bu8lTGCy.js"
+    },
+    {
+      "t": -19104,
+      "label": "t3",
+      "ev": "req",
+      "u": "GET /assets/<redacted>.js"
+    },
+    {
+      "t": -18633,
+      "label": "t3",
+      "ev": "req",
+      "u": "GET /assets/<redacted>.woff2"
+    },
+    {
+      "t": -18632,
+      "label": "t3",
+      "ev": "req",
+      "u": "GET /api/auth/session"
+    },
+    {
+      "t": -18619,
+      "label": "t3",
+      "ev": "req",
+      "u": "GET /.well-known/t3/environment"
+    },
+    {
+      "t": -18616,
+      "label": "t3",
+      "ev": "req",
+      "u": "GET /assets/pair-DJMTi5fT.js"
+    },
+    {
+      "t": -18559,
+      "label": "t3",
+      "ev": "req",
+      "u": "GET /.well-known/t3/environment"
+    },
+    {
+      "t": -18543,
+      "label": "t3",
+      "ev": "req",
+      "u": "GET /api/auth/session"
+    },
+    {
+      "t": -18539,
+      "label": "t3",
+      "ev": "req",
+      "u": "POST /api/auth/browser-session"
+    },
+    {
+      "t": -18513,
+      "label": "t3",
+      "ev": "req",
+      "u": "GET /api/auth/session"
+    },
+    {
+      "t": -18511,
+      "label": "t3",
+      "ev": "req",
+      "u": "GET /api/auth/session"
+    },
+    {
+      "t": -18506,
+      "label": "t3",
+      "ev": "created",
+      "u": "wss://desk.tunnels.test:8443/ws"
+    },
+    {
+      "t": -18461,
+      "label": "t3",
+      "ev": "req",
+      "u": "GET /"
+    },
+    {
+      "t": -18455,
+      "label": "t3",
+      "ev": "req",
+      "u": "GET /assets/_chat-CIkzdj1N.js"
+    },
+    {
+      "t": -18455,
+      "label": "t3",
+      "ev": "req",
+      "u": "GET /assets/ChatView-CJEK4jYa.js"
+    },
+    {
+      "t": -18455,
+      "label": "t3",
+      "ev": "req",
+      "u": "GET /assets/<redacted>.js"
+    },
+    {
+      "t": -18455,
+      "label": "t3",
+      "ev": "req",
+      "u": "GET /assets/arrow-up-right-tr2335X4.js"
+    },
+    {
+      "t": -18454,
+      "label": "t3",
+      "ev": "req",
+      "u": "GET /assets/zap-DJERuTul.js"
+    },
+    {
+      "t": -18454,
+      "label": "t3",
+      "ev": "req",
+      "u": "GET /assets/calendar-clock-Y2UG55O-.js"
+    },
+    {
+      "t": -18454,
+      "label": "t3",
+      "ev": "req",
+      "u": "GET /assets/circle-DJVN8z3u.js"
+    },
+    {
+      "t": -18454,
+      "label": "t3",
+      "ev": "req",
+      "u": "GET /assets/text-wrap-DOu6DPFR.js"
+    },
+    {
+      "t": -18454,
+      "label": "t3",
+      "ev": "req",
+      "u": "GET /assets/eye-off-X2YIXMPB.js"
+    },
+    {
+      "t": -18454,
+      "label": "t3",
+      "ev": "req",
+      "u": "GET /assets/table-2-BdEEakLt.js"
+    },
+    {
+      "t": -18450,
+      "label": "t3",
+      "ev": "req-failed",
+      "u": "/assets/_chat-CIkzdj1N.js",
+      "e": "net::ERR_ABORTED"
+    },
+    {
+      "t": -18450,
+      "label": "t3",
+      "ev": "req-failed",
+      "u": "/assets/ChatView-CJEK4jYa.js",
+      "e": "net::ERR_ABORTED"
+    },
+    {
+      "t": -18450,
+      "label": "t3",
+      "ev": "req-failed",
+      "u": "/assets/<redacted>.js",
+      "e": "net::ERR_ABORTED"
+    },
+    {
+      "t": -18450,
+      "label": "t3",
+      "ev": "req-failed",
+      "u": "/assets/arrow-up-right-tr2335X4.js",
+      "e": "net::ERR_ABORTED"
+    },
+    {
+      "t": -18450,
+      "label": "t3",
+      "ev": "req-failed",
+      "u": "/assets/zap-DJERuTul.js",
+      "e": "net::ERR_ABORTED"
+    },
+    {
+      "t": -18450,
+      "label": "t3",
+      "ev": "req-failed",
+      "u": "/assets/calendar-clock-Y2UG55O-.js",
+      "e": "net::ERR_ABORTED"
+    },
+    {
+      "t": -18450,
+      "label": "t3",
+      "ev": "req-failed",
+      "u": "/assets/circle-DJVN8z3u.js",
+      "e": "net::ERR_ABORTED"
+    },
+    {
+      "t": -18450,
+      "label": "t3",
+      "ev": "req-failed",
+      "u": "/assets/text-wrap-DOu6DPFR.js",
+      "e": "net::ERR_ABORTED"
+    },
+    {
+      "t": -18450,
+      "label": "t3",
+      "ev": "req-failed",
+      "u": "/assets/eye-off-X2YIXMPB.js",
+      "e": "net::ERR_ABORTED"
+    },
+    {
+      "t": -18449,
+      "label": "t3",
+      "ev": "req-failed",
+      "u": "/assets/table-2-BdEEakLt.js",
+      "e": "net::ERR_ABORTED"
+    },
+    {
+      "t": -18448,
+      "label": "t3",
+      "ev": "req",
+      "u": "GET /assets/index-BbFFFHUq.js"
+    },
+    {
+      "t": -18447,
+      "label": "t3",
+      "ev": "req",
+      "u": "GET /assets/preload-helper-WlkEuU2h.js"
+    },
+    {
+      "t": -18447,
+      "label": "t3",
+      "ev": "req",
+      "u": "GET /assets/<redacted>.js"
+    },
+    {
+      "t": -18447,
+      "label": "t3",
+      "ev": "req",
+      "u": "GET /apple-touch-icon.png"
+    },
+    {
+      "t": -18440,
+      "label": "t3",
+      "ev": "req",
+      "u": "GET /assets/main-C8BplcH2.js"
+    },
+    {
+      "t": -18440,
+      "label": "t3",
+      "ev": "req",
+      "u": "GET /assets/<redacted>.js"
+    },
+    {
+      "t": -18440,
+      "label": "t3",
+      "ev": "req",
+      "u": "GET /assets/diffRendering-C4CKImKg.js"
+    },
+    {
+      "t": -18440,
+      "label": "t3",
+      "ev": "req",
+      "u": "GET /assets/diffRendering-C4XMrGDH.css"
+    },
+    {
+      "t": -18439,
+      "label": "t3",
+      "ev": "req",
+      "u": "GET /assets/collapsible-W_gtMjcM.js"
+    },
+    {
+      "t": -18439,
+      "label": "t3",
+      "ev": "req",
+      "u": "GET /assets/select-XJ5wedi4.js"
+    },
+    {
+      "t": -18439,
+      "label": "t3",
+      "ev": "req",
+      "u": "GET /assets/<redacted>.js"
+    },
+    {
+      "t": -18439,
+      "label": "t3",
+      "ev": "req",
+      "u": "GET /assets/textDirection-ekqThIJY.js"
+    },
+    {
+      "t": -18439,
+      "label": "t3",
+      "ev": "req",
+      "u": "GET /assets/pierre-icons-CJcivBBb.js"
+    },
+    {
+      "t": -18439,
+      "label": "t3",
+      "ev": "req",
+      "u": "GET /assets/<redacted>.js"
+    },
+    {
+      "t": -18439,
+      "label": "t3",
+      "ev": "req",
+      "u": "GET /assets/user-Cf9kyqXD.js"
+    },
+    {
+      "t": -18439,
+      "label": "t3",
+      "ev": "req",
+      "u": "GET /assets/command-D74ZcX9E.js"
+    },
+    {
+      "t": -18437,
+      "label": "t3",
+      "ev": "req",
+      "u": "GET /assets/user-plus-DtwlVpJT.js"
+    },
+    {
+      "t": -18437,
+      "label": "t3",
+      "ev": "req",
+      "u": "GET /assets/checkbox-DxGkHRyA.js"
+    },
+    {
+      "t": -18437,
+      "label": "t3",
+      "ev": "req",
+      "u": "GET /assets/refresh-icon-C4-ofF6O.js"
+    },
+    {
+      "t": -18437,
+      "label": "t3",
+      "ev": "req",
+      "u": "GET /assets/<redacted>.js"
+    },
+    {
+      "t": -18437,
+      "label": "t3",
+      "ev": "req",
+      "u": "GET /assets/<redacted>.js"
+    },
+    {
+      "t": -18437,
+      "label": "t3",
+      "ev": "req",
+      "u": "GET /assets/<redacted>.js"
+    },
+    {
+      "t": -18436,
+      "label": "t3",
+      "ev": "req",
+      "u": "GET /assets/<redacted>.logic-DGZKXqai.js"
+    },
+    {
+      "t": -18436,
+      "label": "t3",
+      "ev": "req",
+      "u": "GET /assets/<redacted>.js"
+    },
+    {
+      "t": -18436,
+      "label": "t3",
+      "ev": "req",
+      "u": "GET /assets/rotate-ccw-lTCcRJgO.js"
+    },
+    {
+      "t": -18436,
+      "label": "t3",
+      "ev": "req",
+      "u": "GET /assets/ungroup-vlMDjtRe.js"
+    },
+    {
+      "t": -18432,
+      "label": "t3",
+      "ev": "req",
+      "u": "GET /assets/link-CtcDpwWL.js"
+    },
+    {
+      "t": -18432,
+      "label": "t3",
+      "ev": "req",
+      "u": "GET /assets/<redacted>.js"
+    },
+    {
+      "t": -18432,
+      "label": "t3",
+      "ev": "req",
+      "u": "GET /assets/trash-2-ci_QWEOU.js"
+    },
+    {
+      "t": -18432,
+      "label": "t3",
+      "ev": "req",
+      "u": "GET /assets/moon-CFO80Wbb.js"
+    },
+    {
+      "t": -18432,
+      "label": "t3",
+      "ev": "req",
+      "u": "GET /assets/sun-Bu8lTGCy.js"
+    },
+    {
+      "t": -18432,
+      "label": "t3",
+      "ev": "req",
+      "u": "GET /assets/<redacted>.js"
+    },
+    {
+      "t": -18432,
+      "label": "t3",
+      "ev": "req",
+      "u": "GET /assets/<redacted>.woff2"
+    },
+    {
+      "t": -18293,
+      "label": "t3",
+      "ev": "req",
+      "u": "GET /api/auth/session"
+    },
+    {
+      "t": -18238,
+      "label": "t3",
+      "ev": "req",
+      "u": "GET /.well-known/t3/environment"
+    },
+    {
+      "t": -18227,
+      "label": "t3",
+      "ev": "req",
+      "u": "GET /assets/_chat-CIkzdj1N.js"
+    },
+    {
+      "t": -18227,
+      "label": "t3",
+      "ev": "req",
+      "u": "GET /assets/ChatView-CJEK4jYa.js"
+    },
+    {
+      "t": -18227,
+      "label": "t3",
+      "ev": "req",
+      "u": "GET /assets/<redacted>.js"
+    },
+    {
+      "t": -18227,
+      "label": "t3",
+      "ev": "req",
+      "u": "GET /assets/arrow-up-right-tr2335X4.js"
+    },
+    {
+      "t": -18227,
+      "label": "t3",
+      "ev": "req",
+      "u": "GET /assets/zap-DJERuTul.js"
+    },
+    {
+      "t": -18227,
+      "label": "t3",
+      "ev": "req",
+      "u": "GET /assets/calendar-clock-Y2UG55O-.js"
+    },
+    {
+      "t": -18226,
+      "label": "t3",
+      "ev": "req",
+      "u": "GET /assets/circle-DJVN8z3u.js"
+    },
+    {
+      "t": -18226,
+      "label": "t3",
+      "ev": "req",
+      "u": "GET /assets/text-wrap-DOu6DPFR.js"
+    },
+    {
+      "t": -18226,
+      "label": "t3",
+      "ev": "req",
+      "u": "GET /assets/eye-off-X2YIXMPB.js"
+    },
+    {
+      "t": -18226,
+      "label": "t3",
+      "ev": "req",
+      "u": "GET /assets/table-2-BdEEakLt.js"
+    },
+    {
+      "t": -18226,
+      "label": "t3",
+      "ev": "req",
+      "u": "GET /assets/globe-CK9zehVc.js"
+    },
+    {
+      "t": -18226,
+      "label": "t3",
+      "ev": "req",
+      "u": "GET /assets/hammer-B9rzxdUJ.js"
+    },
+    {
+      "t": -18226,
+      "label": "t3",
+      "ev": "req",
+      "u": "GET /assets/key-round-CdAH4zzZ.js"
+    },
+    {
+      "t": -18226,
+      "label": "t3",
+      "ev": "req",
+      "u": "GET /assets/lock-BwFneJZ4.js"
+    },
+    {
+      "t": -18226,
+      "label": "t3",
+      "ev": "req",
+      "u": "GET /assets/minus-LcF0Xm7T.js"
+    },
+    {
+      "t": -18226,
+      "label": "t3",
+      "ev": "req",
+      "u": "GET /assets/paintbrush-DeCZc0Aj.js"
+    },
+    {
+      "t": -18226,
+      "label": "t3",
+      "ev": "req",
+      "u": "GET /assets/shield-off-Bs4lX0AJ.js"
+    },
+    {
+      "t": -18225,
+      "label": "t3",
+      "ev": "req",
+      "u": "GET /assets/volume-2-DS96bXXf.js"
+    },
+    {
+      "t": -18225,
+      "label": "t3",
+      "ev": "req",
+      "u": "GET /assets/wrench-BfQBmFoY.js"
+    },
+    {
+      "t": -18225,
+      "label": "t3",
+      "ev": "req",
+      "u": "GET /assets/ChatMarkdown-C4EdYYTc.js"
+    },
+    {
+      "t": -18225,
+      "label": "t3",
+      "ev": "req",
+      "u": "GET /assets/lib-CxEMpv58.js"
+    },
+    {
+      "t": -18225,
+      "label": "t3",
+      "ev": "req",
+      "u": "GET /assets/<redacted>.js"
+    },
+    {
+      "t": -18225,
+      "label": "t3",
+      "ev": "req",
+      "u": "GET /assets/chevron-left-DP7Tc1fO.js"
+    },
+    {
+      "t": -18225,
+      "label": "t3",
+      "ev": "req",
+      "u": "GET /assets/mail-G0XxzTnm.js"
+    },
+    {
+      "t": -18223,
+      "label": "t3",
+      "ev": "req",
+      "u": "GET /assets/pause-CJ1UccXt.js"
+    },
+    {
+      "t": -18223,
+      "label": "t3",
+      "ev": "req",
+      "u": "GET /assets/play-Ct_got9w.js"
+    },
+    {
+      "t": -18223,
+      "label": "t3",
+      "ev": "req",
+      "u": "GET /assets/type-KSr0OGEX.js"
+    },
+    {
+      "t": -18223,
+      "label": "t3",
+      "ev": "req",
+      "u": "GET /assets/<redacted>.js"
+    },
+    {
+      "t": -18223,
+      "label": "t3",
+      "ev": "req",
+      "u": "GET /assets/<redacted>.js"
+    },
+    {
+      "t": -18223,
+      "label": "t3",
+      "ev": "req",
+      "u": "GET /assets/sideChatPane-DBeug5ZR.js"
+    },
+    {
+      "t": -18223,
+      "label": "t3",
+      "ev": "req",
+      "u": "GET /assets/<redacted>.js"
+    },
+    {
+      "t": -18223,
+      "label": "t3",
+      "ev": "req",
+      "u": "GET /assets/mic-DhRJQP_m.js"
+    },
+    {
+      "t": -18223,
+      "label": "t3",
+      "ev": "req",
+      "u": "GET /assets/<redacted>.js"
+    },
+    {
+      "t": -18223,
+      "label": "t3",
+      "ev": "req",
+      "u": "GET /assets/<redacted>.js"
+    },
+    {
+      "t": -18223,
+      "label": "t3",
+      "ev": "req",
+      "u": "GET /assets/issueTrackers-DP07ajdN.js"
+    },
+    {
+      "t": -18223,
+      "label": "t3",
+      "ev": "req",
+      "u": "GET /assets/lib-B8BKUkq6.js"
+    },
+    {
+      "t": -18223,
+      "label": "t3",
+      "ev": "req",
+      "u": "GET /assets/purify.es-BiETyXrX.js"
+    },
+    {
+      "t": -18223,
+      "label": "t3",
+      "ev": "req",
+      "u": "GET /assets/<redacted>.js"
+    },
+    {
+      "t": -18223,
+      "label": "t3",
+      "ev": "req",
+      "u": "GET /assets/<redacted>.js"
+    },
+    {
+      "t": -18223,
+      "label": "t3",
+      "ev": "req",
+      "u": "GET /assets/cloud-off-eUNqOXHw.js"
+    },
+    {
+      "t": -18223,
+      "label": "t3",
+      "ev": "req",
+      "u": "GET /assets/<redacted>.js"
+    },
+    {
+      "t": -18223,
+      "label": "t3",
+      "ev": "req",
+      "u": "GET /assets/<redacted>.js"
+    },
+    {
+      "t": -18223,
+      "label": "t3",
+      "ev": "req",
+      "u": "GET /assets/threadSearch-2qo151m5.js"
+    },
+    {
+      "t": -18223,
+      "label": "t3",
+      "ev": "req",
+      "u": "GET /assets/<redacted>.js"
+    },
+    {
+      "t": -18223,
+      "label": "t3",
+      "ev": "req",
+      "u": "GET /assets/readAloud-CKQhffdX.js"
+    },
+    {
+      "t": -18223,
+      "label": "t3",
+      "ev": "req",
+      "u": "GET /assets/<redacted>.js"
+    },
+    {
+      "t": -18223,
+      "label": "t3",
+      "ev": "req",
+      "u": "GET /assets/filePreview-S6zdjtmf.js"
+    },
+    {
+      "t": -18223,
+      "label": "t3",
+      "ev": "req",
+      "u": "GET /assets/folder-open-BJr6po9n.js"
+    },
+    {
+      "t": -18223,
+      "label": "t3",
+      "ev": "req",
+      "u": "GET /assets/<redacted>.js"
+    },
+    {
+      "t": -18223,
+      "label": "t3",
+      "ev": "req",
+      "u": "GET /assets/<redacted>.js"
+    },
+    {
+      "t": -18223,
+      "label": "t3",
+      "ev": "req",
+      "u": "GET /assets/McpServerIcon-BOOsuKTD.js"
+    },
+    {
+      "t": -18223,
+      "label": "t3",
+      "ev": "req",
+      "u": "GET /assets/<redacted>.js"
+    },
+    {
+      "t": -18223,
+      "label": "t3",
+      "ev": "req",
+      "u": "GET /assets/<redacted>.js"
+    },
+    {
+      "t": -18223,
+      "label": "t3",
+      "ev": "req",
+      "u": "GET /assets/<redacted>.js"
+    },
+    {
+      "t": -18223,
+      "label": "t3",
+      "ev": "req",
+      "u": "GET /assets/providerSkills-fo7QrxhG.js"
+    },
+    {
+      "t": -18223,
+      "label": "t3",
+      "ev": "req",
+      "u": "GET /assets/<redacted>.js"
+    },
+    {
+      "t": -18223,
+      "label": "t3",
+      "ev": "req",
+      "u": "GET /assets/DeviceSetup-2uqdg0kj.js"
+    },
+    {
+      "t": -18223,
+      "label": "t3",
+      "ev": "req",
+      "u": "GET /assets/<redacted>.js"
+    },
+    {
+      "t": -18223,
+      "label": "t3",
+      "ev": "req",
+      "u": "GET /assets/wifi-off-DJVD4-q7.js"
+    },
+    {
+      "t": -18223,
+      "label": "t3",
+      "ev": "req",
+      "u": "GET /assets/<redacted>.js"
+    },
+    {
+      "t": -18223,
+      "label": "t3",
+      "ev": "req",
+      "u": "GET /assets/ExpandableText-cfCb6LbM.js"
+    },
+    {
+      "t": -18223,
+      "label": "t3",
+      "ev": "req",
+      "u": "GET /assets/<redacted>.js"
+    },
+    {
+      "t": -18222,
+      "label": "t3",
+      "ev": "req",
+      "u": "GET /assets/flask-conical-CPIOsjcG.js"
+    },
+    {
+      "t": -18220,
+      "label": "t3",
+      "ev": "req",
+      "u": "GET /assets/textarea-c2wi9aEb.js"
+    },
+    {
+      "t": -18220,
+      "label": "t3",
+      "ev": "req",
+      "u": "GET /assets/<redacted>.js"
+    },
+    {
+      "t": -18220,
+      "label": "t3",
+      "ev": "req",
+      "u": "GET /assets/file-diff-JePrbT4G.js"
+    },
+    {
+      "t": -18220,
+      "label": "t3",
+      "ev": "req",
+      "u": "GET /assets/users-Cqo9E33M.js"
+    },
+    {
+      "t": -18219,
+      "label": "t3",
+      "ev": "req",
+      "u": "GET /assets/<redacted>.js"
+    },
+    {
+      "t": -18219,
+      "label": "t3",
+      "ev": "req",
+      "u": "GET /assets/useLiveRefresh-CEbdRiE0.js"
+    },
+    {
+      "t": -18219,
+      "label": "t3",
+      "ev": "req",
+      "u": "GET /assets/<redacted>.js"
+    },
+    {
+      "t": -18219,
+      "label": "t3",
+      "ev": "req",
+      "u": "GET /assets/trending-up-ceJzTIlo.js"
+    },
+    {
+      "t": -18219,
+      "label": "t3",
+      "ev": "req",
+      "u": "GET /assets/<redacted>.js"
+    },
+    {
+      "t": -18219,
+      "label": "t3",
+      "ev": "req",
+      "u": "GET /assets/usageProviders-Dw9RW2ij.js"
+    },
+    {
+      "t": -18219,
+      "label": "t3",
+      "ev": "req",
+      "u": "GET /assets/usageAccess-DblvRNhh.js"
+    },
+    {
+      "t": -18219,
+      "label": "t3",
+      "ev": "req",
+      "u": "GET /assets/SettingsGroup-CLzvLeYk.js"
+    },
+    {
+      "t": -18219,
+      "label": "t3",
+      "ev": "req",
+      "u": "GET /assets/MenuList-Bin8kKqB.js"
+    },
+    {
+      "t": -18219,
+      "label": "t3",
+      "ev": "req",
+      "u": "GET /assets/RightPanelTabs-BC51BaIj.js"
+    },
+    {
+      "t": -18219,
+      "label": "t3",
+      "ev": "req",
+      "u": "GET /assets/volume-off-BXJNhqEo.js"
+    },
+    {
+      "t": -18219,
+      "label": "t3",
+      "ev": "req",
+      "u": "GET /assets/<redacted>.js"
+    },
+    {
+      "t": -18219,
+      "label": "t3",
+      "ev": "req",
+      "u": "GET /assets/<redacted>.js"
+    },
+    {
+      "t": -18219,
+      "label": "t3",
+      "ev": "req",
+      "u": "GET /assets/<redacted>.js"
+    },
+    {
+      "t": -18219,
+      "label": "t3",
+      "ev": "req",
+      "u": "GET /assets/<redacted>.js"
+    },
+    {
+      "t": -18219,
+      "label": "t3",
+      "ev": "req",
+      "u": "GET /assets/<redacted>.js"
+    },
+    {
+      "t": -18219,
+      "label": "t3",
+      "ev": "req",
+      "u": "GET /assets/welcomePage.logic-DqYCfvgC.js"
+    },
+    {
+      "t": -18219,
+      "label": "t3",
+      "ev": "req",
+      "u": "GET /assets/listFormat-BhnLS7Ox.js"
+    },
+    {
+      "t": -18219,
+      "label": "t3",
+      "ev": "req",
+      "u": "GET /assets/<redacted>.js"
+    },
+    {
+      "t": -18219,
+      "label": "t3",
+      "ev": "req",
+      "u": "GET /assets/separator-Dpe15oBG.js"
+    },
+    {
+      "t": -18219,
+      "label": "t3",
+      "ev": "req",
+      "u": "GET /assets/<redacted>.js"
+    },
+    {
+      "t": -18219,
+      "label": "t3",
+      "ev": "req",
+      "u": "GET /assets/package-DvNM6faC.js"
+    },
+    {
+      "t": -18219,
+      "label": "t3",
+      "ev": "req",
+      "u": "GET /assets/<redacted>.js"
+    },
+    {
+      "t": -18219,
+      "label": "t3",
+      "ev": "req",
+      "u": "GET /assets/<redacted>.js"
+    },
+    {
+      "t": -18219,
+      "label": "t3",
+      "ev": "req",
+      "u": "GET /assets/settings-2-D7bdNUZP.js"
+    },
+    {
+      "t": -18219,
+      "label": "t3",
+      "ev": "req",
+      "u": "GET /assets/grip-vertical-Bxm7tqdR.js"
+    },
+    {
+      "t": -18219,
+      "label": "t3",
+      "ev": "req",
+      "u": "GET /assets/<redacted>.js"
+    },
+    {
+      "t": -18219,
+      "label": "t3",
+      "ev": "req",
+      "u": "GET /assets/<redacted>.js"
+    },
+    {
+      "t": -18219,
+      "label": "t3",
+      "ev": "req",
+      "u": "GET /assets/linkedPrompt-DwH_CLB5.js"
+    },
+    {
+      "t": -18219,
+      "label": "t3",
+      "ev": "req",
+      "u": "GET /assets/_chat.index-Dx2EAIdn.js"
+    },
+    {
+      "t": -18219,
+      "label": "t3",
+      "ev": "req",
+      "u": "GET /assets/NoProjectsHero-vY46ybY_.js"
+    },
+    {
+      "t": -18219,
+      "label": "t3",
+      "ev": "req",
+      "u": "GET /assets/CommandBlock-DRKoqnhF.js"
+    },
+    {
+      "t": -18218,
+      "label": "t3",
+      "ev": "req",
+      "u": "GET /assets/authRedirect-Ct3i-FHa.js"
+    },
+    {
+      "t": -18218,
+      "label": "t3",
+      "ev": "req",
+      "u": "GET /assets/<redacted>.js"
+    },
+    {
+      "t": -18215,
+      "label": "t3",
+      "ev": "req",
+      "u": "GET /.well-known/t3/environment"
+    },
+    {
+      "t": -18180,
+      "label": "t3",
+      "ev": "created",
+      "u": "wss://desk.tunnels.test:8443/ws"
+    },
+    {
+      "t": -18053,
+      "label": "t3",
+      "ev": "first-frame",
+      "u": "wss://desk.tunnels.test:8443/ws"
+    },
+    {
+      "t": -18033,
+      "label": "t3",
+      "ev": "req",
+      "u": "GET /api/auth/session"
+    },
+    {
+      "t": -18015,
+      "label": "t3",
+      "ev": "req",
+      "u": "GET /assets/welcome-DYWJNaw9.js"
+    },
+    {
+      "t": -18015,
+      "label": "t3",
+      "ev": "req",
+      "u": "GET /assets/passkeys-DIrV7rZB.js"
+    },
+    {
+      "t": -18015,
+      "label": "t3",
+      "ev": "req",
+      "u": "GET /assets/folder-search-DiQ8hXc2.js"
+    },
+    {
+      "t": -18015,
+      "label": "t3",
+      "ev": "req",
+      "u": "GET /assets/useBlocker-Bz4N6Bug.js"
+    },
+    {
+      "t": -18015,
+      "label": "t3",
+      "ev": "req",
+      "u": "GET /assets/<redacted>.js"
+    },
+    {
+      "t": -18015,
+      "label": "t3",
+      "ev": "req",
+      "u": "GET /assets/settingsLayout-BfaJaDth.js"
+    },
+    {
+      "t": -18015,
+      "label": "t3",
+      "ev": "req",
+      "u": "GET /assets/<redacted>.js"
+    },
+    {
+      "t": -18015,
+      "label": "t3",
+      "ev": "req",
+      "u": "GET /assets/<redacted>.js"
+    },
+    {
+      "t": -18015,
+      "label": "t3",
+      "ev": "req",
+      "u": "GET /assets/<redacted>.js"
+    },
+    {
+      "t": -18015,
+      "label": "t3",
+      "ev": "req",
+      "u": "GET /assets/color-picker-C-J8o9PQ.js"
+    },
+    {
+      "t": -18015,
+      "label": "t3",
+      "ev": "req",
+      "u": "GET /assets/<redacted>.js"
+    },
+    {
+      "t": -18015,
+      "label": "t3",
+      "ev": "req",
+      "u": "GET /assets/lock-open-sLrhwndI.js"
+    },
+    {
+      "t": -18015,
+      "label": "t3",
+      "ev": "req",
+      "u": "GET /assets/<redacted>.js"
+    },
+    {
+      "t": -18015,
+      "label": "t3",
+      "ev": "req",
+      "u": "GET /assets/<redacted>.js"
+    },
+    {
+      "t": -18015,
+      "label": "t3",
+      "ev": "req",
+      "u": "GET /assets/<redacted>.js"
+    },
+    {
+      "t": -18015,
+      "label": "t3",
+      "ev": "req",
+      "u": "GET /assets/FindBar-BqYV1rJy.js"
+    },
+    {
+      "t": -18015,
+      "label": "t3",
+      "ev": "req",
+      "u": "GET /assets/qr-code-BERCo2DJ.js"
+    },
+    {
+      "t": -17222,
+      "label": "t3",
+      "ev": "req",
+      "u": "POST /api/observability/v1/traces"
+    },
+    {
+      "t": -16177,
+      "label": "t3",
+      "ev": "req",
+      "u": "POST /api/observability/v1/traces"
+    },
+    {
+      "t": -13942,
+      "label": "t3",
+      "ev": "req",
+      "u": "POST /api/observability/v1/traces"
+    },
+    {
+      "t": -13124,
+      "label": "t3",
+      "ev": "req",
+      "u": "GET /assets/<redacted>.js"
+    },
+    {
+      "t": -13124,
+      "label": "t3",
+      "ev": "req",
+      "u": "GET /assets/memory-stick-BTkRGAcy.js"
+    },
+    {
+      "t": -13124,
+      "label": "t3",
+      "ev": "req",
+      "u": "GET /assets/check-check-u0l4bVdm.js"
+    },
+    {
+      "t": -13124,
+      "label": "t3",
+      "ev": "req",
+      "u": "GET /assets/arrow-down-up-FtlcPcx0.js"
+    },
+    {
+      "t": -13123,
+      "label": "t3",
+      "ev": "req",
+      "u": "GET /assets/<redacted>.js"
+    },
+    {
+      "t": -13123,
+      "label": "t3",
+      "ev": "req",
+      "u": "GET /assets/at-sign-ASOkgjNh.js"
+    },
+    {
+      "t": -13123,
+      "label": "t3",
+      "ev": "req",
+      "u": "GET /assets/volume-x-BOdoKA_i.js"
+    },
+    {
+      "t": -13123,
+      "label": "t3",
+      "ev": "req",
+      "u": "GET /assets/smile-plus-BAFphMS1.js"
+    },
+    {
+      "t": -13123,
+      "label": "t3",
+      "ev": "req",
+      "u": "GET /assets/power-DpqBsawy.js"
+    },
+    {
+      "t": -13123,
+      "label": "t3",
+      "ev": "req",
+      "u": "GET /assets/calendar-DxRxtBHZ.js"
+    },
+    {
+      "t": -13123,
+      "label": "t3",
+      "ev": "req",
+      "u": "GET /assets/camera-BFRt8uls.js"
+    },
+    {
+      "t": -13122,
+      "label": "t3",
+      "ev": "req",
+      "u": "GET /assets/<redacted>.js"
+    },
+    {
+      "t": -13122,
+      "label": "t3",
+      "ev": "req",
+      "u": "GET /assets/rows-3-0aQa2RQN.js"
+    },
+    {
+      "t": -13122,
+      "label": "t3",
+      "ev": "req",
+      "u": "GET /assets/cpu-BZMkVCNW.js"
+    },
+    {
+      "t": -13122,
+      "label": "t3",
+      "ev": "req",
+      "u": "GET /assets/<redacted>.js"
+    },
+    {
+      "t": -13122,
+      "label": "t3",
+      "ev": "req",
+      "u": "GET /assets/file-braces-Bq1ANFF9.js"
+    },
+    {
+      "t": -13122,
+      "label": "t3",
+      "ev": "req",
+      "u": "GET /assets/folder-tree-BcsTgYcc.js"
+    },
+    {
+      "t": -13122,
+      "label": "t3",
+      "ev": "req",
+      "u": "GET /assets/hard-drive-yVA41qTn.js"
+    },
+    {
+      "t": -13122,
+      "label": "t3",
+      "ev": "req",
+      "u": "GET /assets/headphones-Dk-LlJrC.js"
+    },
+    {
+      "t": -13122,
+      "label": "t3",
+      "ev": "req",
+      "u": "GET /assets/inbox-J5FuVnJo.js"
+    },
+    {
+      "t": -13122,
+      "label": "t3",
+      "ev": "req",
+      "u": "GET /assets/keyboard-DJRTdJ3D.js"
+    },
+    {
+      "t": -13122,
+      "label": "t3",
+      "ev": "req",
+      "u": "GET /assets/log-in-CLhz0I0B.js"
+    },
+    {
+      "t": -13122,
+      "label": "t3",
+      "ev": "req",
+      "u": "GET /assets/maximize-CskciztC.js"
+    },
+    {
+      "t": -13122,
+      "label": "t3",
+      "ev": "req",
+      "u": "GET /assets/<redacted>.js"
+    },
+    {
+      "t": -13122,
+      "label": "t3",
+      "ev": "req",
+      "u": "GET /assets/<redacted>.js"
+    },
+    {
+      "t": -13122,
+      "label": "t3",
+      "ev": "req",
+      "u": "GET /assets/<redacted>.js"
+    },
+    {
+      "t": -13122,
+      "label": "t3",
+      "ev": "req",
+      "u": "GET /assets/upload-0OF4B4vl.js"
+    },
+    {
+      "t": -13122,
+      "label": "t3",
+      "ev": "req",
+      "u": "GET /assets/<redacted>.js"
+    },
+    {
+      "t": -13122,
+      "label": "t3",
+      "ev": "req",
+      "u": "GET /assets/<redacted>.js"
+    },
+    {
+      "t": -13122,
+      "label": "t3",
+      "ev": "req",
+      "u": "GET /assets/plug-2-RcKR3NAI.js"
+    },
+    {
+      "t": -13122,
+      "label": "t3",
+      "ev": "req",
+      "u": "GET /assets/radio-tower-Bn4lazFB.js"
+    },
+    {
+      "t": -13122,
+      "label": "t3",
+      "ev": "req",
+      "u": "GET /assets/scan-DJ-8Ycau.js"
+    },
+    {
+      "t": -12416,
+      "label": "t3",
+      "ev": "req",
+      "u": "POST /api/observability/v1/traces"
+    },
+    {
+      "t": -10335,
+      "label": "t3",
+      "ev": "req",
+      "u": "GET /assets/<redacted>.woff2"
+    },
+    {
+      "t": -10217,
+      "label": "t3",
+      "ev": "req",
+      "u": "GET /assets/ghostty-vt-DJeDULRZ.wasm"
+    },
+    {
+      "t": -10147,
+      "label": "t3",
+      "ev": "req",
+      "u": "GET /assets/<redacted>.wasm"
+    },
+    {
+      "t": -9401,
+      "label": "t3",
+      "ev": "req",
+      "u": "POST /api/observability/v1/traces"
+    },
+    {
+      "t": -6532,
+      "label": "t3",
+      "ev": "req",
+      "u": "POST /api/observability/v1/traces"
+    },
+    {
+      "t": -6017,
+      "label": "probe",
+      "ev": "created",
+      "u": "wss://probe.tunnels.test:8443/ws"
+    },
+    {
+      "t": -6014,
+      "label": "probe",
+      "ev": "first-frame",
+      "u": "wss://probe.tunnels.test:8443/ws"
+    },
+    {
+      "t": -5988,
+      "label": "testapp",
+      "ev": "created",
+      "u": "wss://app.tunnels.test:8443/websocket"
+    },
+    {
+      "t": -5904,
+      "label": "testapp",
+      "ev": "first-frame",
+      "u": "wss://app.tunnels.test:8443/websocket"
+    },
+    {
+      "t": -5525,
+      "label": "t3",
+      "ev": "req",
+      "u": "POST /api/observability/v1/traces"
+    },
+    {
+      "t": -4480,
+      "label": "t3",
+      "ev": "req",
+      "u": "POST /api/observability/v1/traces"
+    },
+    {
+      "t": -3434,
+      "label": "t3",
+      "ev": "req",
+      "u": "POST /api/observability/v1/traces"
+    },
+    {
+      "t": -2389,
+      "label": "t3",
+      "ev": "req",
+      "u": "POST /api/observability/v1/traces"
+    },
+    {
+      "t": -1345,
+      "label": "t3",
+      "ev": "req",
+      "u": "POST /api/observability/v1/traces"
+    },
+    {
+      "t": -298,
+      "label": "t3",
+      "ev": "req",
+      "u": "POST /api/observability/v1/traces"
+    },
+    {
+      "t": 5,
+      "label": "testapp",
+      "ev": "closed",
+      "u": "wss://app.tunnels.test:8443/websocket"
+    },
+    {
+      "t": 5,
+      "label": "probe",
+      "ev": "closed",
+      "u": "wss://probe.tunnels.test:8443/ws"
+    },
+    {
+      "t": 11,
+      "label": "harness",
+      "ev": "proxy gone"
+    },
+    {
+      "t": 11,
+      "label": "t3",
+      "ev": "closed",
+      "u": "wss://desk.tunnels.test:8443/ws"
+    },
+    {
+      "t": 160,
+      "label": "t3",
+      "ev": "req",
+      "u": "GET /.well-known/t3/environment"
+    },
+    {
+      "t": 165,
+      "label": "t3",
+      "ev": "resp-503",
+      "u": "/.well-known/t3/environment"
+    },
+    {
+      "t": 2412,
+      "label": "t3",
+      "ev": "req",
+      "u": "GET /.well-known/t3/environment"
+    },
+    {
+      "t": 2412,
+      "label": "t3",
+      "ev": "resp-503",
+      "u": "/.well-known/t3/environment"
+    },
+    {
+      "t": 10250,
+      "label": "t3",
+      "ev": "req",
+      "u": "GET /.well-known/t3/environment"
+    },
+    {
+      "t": 10251,
+      "label": "t3",
+      "ev": "resp-503",
+      "u": "/.well-known/t3/environment"
+    },
+    {
+      "t": 20790,
+      "label": "t3",
+      "ev": "req",
+      "u": "GET /.well-known/t3/environment"
+    },
+    {
+      "t": 20790,
+      "label": "t3",
+      "ev": "resp-503",
+      "u": "/.well-known/t3/environment"
+    },
+    {
+      "t": 30120,
+      "label": "harness",
+      "ev": "proxy back (port answers)"
+    },
+    {
+      "t": 36808,
+      "label": "t3",
+      "ev": "req",
+      "u": "GET /.well-known/t3/environment"
+    },
+    {
+      "t": 36837,
+      "label": "t3",
+      "ev": "created",
+      "u": "wss://desk.tunnels.test:8443/ws"
+    },
+    {
+      "t": 36925,
+      "label": "t3",
+      "ev": "first-frame",
+      "u": "wss://desk.tunnels.test:8443/ws"
+    },
+    {
+      "t": 36948,
+      "label": "t3",
+      "ev": "req",
+      "u": "GET /api/auth/session"
+    },
+    {
+      "t": 37691,
+      "label": "t3",
+      "ev": "req",
+      "u": "POST /api/observability/v1/traces"
+    },
+    {
+      "t": 38739,
+      "label": "t3",
+      "ev": "req",
+      "u": "POST /api/observability/v1/traces"
+    },
+    {
+      "t": 39784,
+      "label": "t3",
+      "ev": "req",
+      "u": "POST /api/observability/v1/traces"
+    },
+    {
+      "t": 47941,
+      "label": "t3",
+      "ev": "req",
+      "u": "POST /api/observability/v1/traces"
+    },
+    {
+      "t": 58016,
+      "label": "t3",
+      "ev": "req",
+      "u": "POST /api/observability/v1/traces"
+    },
+    {
+      "t": 101136,
+      "label": "t3",
+      "ev": "req",
+      "u": "POST /api/observability/v1/traces"
+    },
+    {
+      "t": 102144,
+      "label": "t3",
+      "ev": "req",
+      "u": "POST /api/observability/v1/traces"
+    }
+  ]
+}
