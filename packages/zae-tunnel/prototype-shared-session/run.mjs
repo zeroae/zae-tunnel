@@ -21,8 +21,10 @@ if (process.env.HOLDER === "leader" && !process.argv.includes("--serve")) {
 }
 
 if (process.argv.includes("--serve")) {
-  const origin = await startOrigin(deployment, "serve", { port: Number(process.env.PORT ?? 8439), locks: !process.env.NO_LOCKS });
-  console.log(`Open ${origin.url}/app/?scenario=live in two tabs of Chrome. Ctrl-C ends it.`);
+  // `END=close+keepalive` ends the session as its holder goes (end.mjs says what the words mean).
+  const end = process.env.END ? { how: process.env.END } : null;
+  const origin = await startOrigin(deployment, "serve", { port: Number(process.env.PORT ?? 8439), locks: !process.env.NO_LOCKS, end });
+  console.log(`Open ${origin.url}${origin.scope}?scenario=live in two tabs of Chrome. ${origin.url}${origin.scope}?scenario=live&frame adds the frame. Ctrl-C ends it.`);
   await new Promise(() => {});
 }
 
@@ -50,7 +52,7 @@ const workers = async (at) =>
 const plain = [];
 async function plainChromium(o, scenario) {
   const profile = mkdtempSync(join(tmpdir(), "zt-proto-profile-"));
-  const child = spawn(chromium.executablePath(), ["--headless=new", "--no-sandbox", "--disable-gpu", "--no-first-run", "--password-store=basic", "--use-mock-keychain", `--user-data-dir=${profile}`, `${o.url}/app/?scenario=${scenario}`], { detached: true, stdio: "ignore" });
+  const child = spawn(chromium.executablePath(), ["--headless=new", "--no-sandbox", "--disable-gpu", "--no-first-run", "--password-store=basic", "--use-mock-keychain", `--user-data-dir=${profile}`, `${o.url}${o.scope}?scenario=${scenario}`], { detached: true, stdio: "ignore" });
   plain.push({ child, profile });
 }
 const long = {};
@@ -86,7 +88,7 @@ async function context() {
 }
 async function tab(ctx, o, query = "") {
   const page = await ctx.newPage();
-  await page.goto(`${o.url}/app/${query}`);
+  await page.goto(`${o.url}${o.scope}${query}`);
   await page.waitForFunction(() => window.p);
   await page.evaluate(async () => {
     await p.start();
@@ -297,7 +299,7 @@ await question(5, "When the worker's body gets cancel()", async () => {
   ];
   for (const [i, [name, query, script]] of cases.entries()) {
     const who = `c5-${i}-`;
-    const url = query === "media" ? `/tunnel/home/http/media.webm?who=${who}` : `/tunnel/home/http/events?mode=${query}&who=${who}`;
+    const url = query === "media" ? `/_zaet/home/http/media.webm?who=${who}` : `/_zaet/home/http/events?mode=${query}&who=${who}`;
     const mark = Date.now();
     await page.evaluate(`(async () => { const URL_ = ${JSON.stringify(url)}; const wait = (ms) => new Promise(r => setTimeout(r, ms)); ${script} })()`);
     await sleep(3000);
@@ -374,7 +376,7 @@ for (const locks of [false, true]) await question(7, `The first load, an ordinar
     });
     say(label, seen, "missed at the page's server:", o.missed.splice(0));
   };
-  await page.goto(`${o.url}/app/?markup`);
+  await page.goto(`${o.url}${o.scope}?markup`);
   await firstLoad("first load:");
   await page.reload({ waitUntil: "commit" });
   await firstLoad("ordinary reload of the only tab:");
@@ -522,7 +524,7 @@ await question(9, "What the hand-off costs (one machine, loopback, Playwright at
   }, { broker: deployment.url, token: (await through.evaluate(() => p.config.token)) });
   for (let round = 1; round <= 2; round += 1) {
     say(`round ${round}`);
-    say("  service worker -> SharedWorker:", await through.evaluate(measure, "/tunnel/home/http"));
+    say("  service worker -> SharedWorker:", await through.evaluate(measure, "/_zaet/home/http"));
     say("  fetch stand-in in a page with its own session:", await other.evaluate(measure, null));
     say("  test app directly (cross-origin, no tunnel):", await other.evaluate(measure, app.url));
   }

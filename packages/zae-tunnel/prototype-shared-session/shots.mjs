@@ -21,7 +21,7 @@ async function setting(name, holder, locks) {
 /** A tab of the live page, once its image and video are there. */
 async function tab({ o, ctx }, query = "") {
   const page = await ctx.newPage();
-  await page.goto(`${o.url}/app/?scenario=live${query}`);
+  await page.goto(`${o.url}${o.scope}?scenario=live${query}`);
   await loaded(page);
   return page;
 }
@@ -58,7 +58,7 @@ for (const holder of ["shared", "leader"]) {
 for (const locks of [false, true]) {
   const s = await setting(`shot-reload-${locks}`, "shared", locks);
   const page = await s.ctx.newPage();
-  await page.goto(`${s.o.url}/app/?scenario=live&markup`);
+  await page.goto(`${s.o.url}${s.o.scope}?scenario=live&markup`);
   // The first load is not controlled: its tag goes to the page's server.
   await sleep(3000);
   await page.reload({ waitUntil: "commit" });

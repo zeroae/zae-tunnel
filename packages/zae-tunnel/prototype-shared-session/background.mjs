@@ -17,7 +17,7 @@ for (const holder of ["leader", "shared"]) {
     const o = await startOrigin(deployment, `bg-${holder}-${open}`, { holder, locks: true });
     const profile = mkdtempSync(join(tmpdir(), "zt-proto-profile-"));
     const headless = process.env.HEADLESS ? ["--headless=new"] : [];
-    const child = spawn(chromium.executablePath(), [...headless, "--no-sandbox", "--disable-gpu", "--no-first-run", "--no-default-browser-check", "--disable-popup-blocking", "--password-store=basic", "--use-mock-keychain", `--user-data-dir=${profile}`, `${o.url}/app/?scenario=bg&role=holder&open=${open}`], { detached: true, stdio: "ignore" });
+    const child = spawn(chromium.executablePath(), [...headless, "--no-sandbox", "--disable-gpu", "--no-first-run", "--no-default-browser-check", "--disable-popup-blocking", "--password-store=basic", "--use-mock-keychain", `--user-data-dir=${profile}`, `${o.url}${o.scope}?scenario=bg&role=holder&open=${open}`], { detached: true, stdio: "ignore" });
     runs.push({ o, holder, open, child, profile });
     await sleep(2000);
   }

@@ -1,13 +1,75 @@
 // PROTOTYPE. What the holder of the one session does with it, the same whether the holder is
 // the SharedWorker (shared.js) or the leader tab (page.js): it answers the service worker's
 // requests from streams of its session, and tells its state.
-export function createHolder({ client, me, tell }) {
+export function createHolder({ makeClient, broker, token, me, tell }) {
+  let client = makeClient();
+  // What ending a session needs and the client does not give: the id of each session, and
+  // its WebSockets. Read off the globals that the package calls, so that it is unchanged.
+  const sessions = new Set();
+  const sockets = new Set();
+  const realFetch = globalThis.fetch.bind(globalThis);
+  globalThis.fetch = async (input, init) => {
+    const response = await realFetch(input, init);
+    if (String(input) === `${broker}/sessions` && response.ok) {
+      const { session } = await response.clone().json();
+      sessions.add(session);
+      tell("session", { session });
+    }
+    return response;
+  };
+  globalThis.WebSocket = class extends globalThis.WebSocket {
+    constructor(url, ...rest) {
+      super(url, ...rest);
+      if (String(url).includes("/data-channel/")) sockets.add(this);
+    }
+  };
+
+  /**
+   * Ends what it holds, as the holder's page goes. `how` names one way or several, joined
+   * by `+`: `close` is the package's Client.close(), `keepalive` and `beacon` ask the broker
+   * directly, and `socket` closes the WebSocket alone.
+   */
+  function end(how) {
+    const ways = how.split("+");
+    const ids = [...sessions];
+    sessions.clear();
+    tell("end", { how, sessions: ids });
+    const url = `${broker}/terminate`;
+    for (const session of ids) {
+      const body = JSON.stringify({ session });
+      if (ways.includes("keepalive")) {
+        realFetch(url, { method: "POST", keepalive: true, headers: { authorization: `Bearer ${token}`, "content-type": "application/json" }, body })
+          .then((r) => tell("end-keepalive", { status: r.status }), (e) => tell("end-keepalive", { error: String(e) }));
+      }
+      if (ways.includes("beacon")) {
+        // A beacon carries no header of ours, so no token.
+        for (const type of ["application/json", "text/plain"]) {
+          try {
+            tell("end-beacon", { type, queued: navigator.sendBeacon(url, new Blob([body], { type })) });
+          } catch (error) {
+            tell("end-beacon", { type, error: String(error) });
+          }
+        }
+      }
+    }
+    if (ways.includes("socket")) sockets.forEach((s) => s.close(1000));
+    if (ways.includes("close")) {
+      const closing = client;
+      // A closed client takes no more calls: whoever asks next gets a new one.
+      client = makeClient();
+      closing.close().then(() => tell("end-closed"), (e) => tell("end-closed", { error: String(e) }));
+    }
+  }
+
   const streams = new Map(); // key -> {path, state, bytes, abort}
   const swPorts = []; // {port, pongs}
   let nextPort = 0;
 
-  // Held for as long as the holder lives: who is granted it knows that it died.
-  navigator.locks.request(`shared-${me}`, () => new Promise(() => {}));
+  // Held for as long as the holder lives: who is granted it knows that it died. The name is
+  // told only once it is granted: a request for it that arrived first was granted at once,
+  // and took the holder for dead (`NO_LOCK_WAIT=1` shows it).
+  const locked = new Promise((granted) =>
+    navigator.locks.request(`shared-${me}`, () => (granted(), new Promise(() => {}))));
 
   async function state() {
     const locks = await navigator.locks.query();
@@ -33,7 +95,9 @@ export function createHolder({ client, me, tell }) {
     };
     try {
       const response = await client.service(m.tunnel, m.service).fetch(m.path, {
+        method: m.method,
         headers: m.headers,
+        body: m.body,
         signal: abort.signal,
         redirect: "manual",
       });
@@ -96,7 +160,7 @@ export function createHolder({ client, me, tell }) {
     };
     // Not every Chromium has this event.
     port.onclose = () => tell("shared-port-closed", { n });
-    port.postMessage({ type: "hello", shared: me });
+    (self.NO_LOCK_WAIT ? Promise.resolve() : locked).then(() => port.postMessage({ type: "hello", shared: me }));
     tell("shared-port", { n });
   }
 
@@ -114,5 +178,5 @@ export function createHolder({ client, me, tell }) {
     return { threw, ports: swPorts.map((e, i) => ({ n: e.n, answered: e.pongs > before[i] })) };
   }
 
-  return { state, swPort, pingPorts };
+  return { state, swPort, pingPorts, end };
 }

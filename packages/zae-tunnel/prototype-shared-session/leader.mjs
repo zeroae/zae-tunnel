@@ -38,7 +38,7 @@ async function context() {
 }
 async function tab(ctx, o, query = "") {
   const page = await ctx.newPage();
-  await page.goto(`${o.url}/app/${query}`);
+  await page.goto(`${o.url}${o.scope}${query}`);
   await page.waitForFunction(() => window.p);
   await page.evaluate(async () => {
     await p.start();
@@ -100,7 +100,7 @@ if (wants(5) && process.env.LONG !== "0") {
   for (const locks of [false, true]) {
     const o = (idle[locks] = await origin(`idle-${locks}`, { locks }));
     const profile = mkdtempSync(join(tmpdir(), "zt-proto-profile-"));
-    const child = spawn(chromium.executablePath(), ["--headless=new", "--no-sandbox", "--disable-gpu", "--no-first-run", "--password-store=basic", "--use-mock-keychain", `--user-data-dir=${profile}`, `${o.url}/app/?scenario=idle`], { detached: true, stdio: "ignore" });
+    const child = spawn(chromium.executablePath(), ["--headless=new", "--no-sandbox", "--disable-gpu", "--no-first-run", "--password-store=basic", "--use-mock-keychain", `--user-data-dir=${profile}`, `${o.url}${o.scope}?scenario=idle`], { detached: true, stdio: "ignore" });
     plain.push({ child, profile, began: Date.now() });
   }
 }
@@ -329,9 +329,9 @@ await question(7, "What it costs, leader tab against SharedWorker, on one run (o
     window.service = new Client(broker, () => token).service("home", "http");
   }, { broker: deployment.url, token: await shared.evaluate(() => p.config.token) });
   const paths = [
-    ["leader tab, asked by the leader", () => leader.evaluate(measure, "/tunnel/home/http")],
-    ["leader tab, asked by a follower", () => follower.evaluate(measure, "/tunnel/home/http")],
-    ["SharedWorker", () => shared.evaluate(measure, "/tunnel/home/http")],
+    ["leader tab, asked by the leader", () => leader.evaluate(measure, "/_zaet/home/http")],
+    ["leader tab, asked by a follower", () => follower.evaluate(measure, "/_zaet/home/http")],
+    ["SharedWorker", () => shared.evaluate(measure, "/_zaet/home/http")],
     ["fetch stand-in in a page with its own session", () => other.evaluate(measure, null)],
   ];
   for (let round = 1; round <= 4; round += 1) {
