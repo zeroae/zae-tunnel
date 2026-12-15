@@ -6,16 +6,16 @@ It was checked on 2026-12-14 by reading the Service Workers, Fetch, HTML and Web
 
 ## Answer
 
-| A request is missed when                                                                 | What a page can do                                                                                                   |
-| ---------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------- |
-| The page loaded before its worker was active                                             | The worker calls `clients.claim()`; the page adds its tags only once `navigator.serviceWorker.controller` is set     |
+| A request is missed when                                                                 | What a page can do                                                                                                    |
+| ---------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------- |
+| The page loaded before its worker was active                                             | The worker calls `clients.claim()`; the page adds its tags only once `navigator.serviceWorker.controller` is set      |
 | The page was hard reloaded                                                               | Ask the active worker to call `clients.claim()` again, or reload normally. Tags already in the HTML have already gone |
-| The page is outside the worker's scope, whatever URL it asks for                         | Put the worker's scope over the page, not only over the prefix                                                       |
-| Another registration on the origin has a longer scope that matches the page              | One worker controls a page. An app with its own worker has to take ours into it                                      |
-| The request is from an `embed` or `object`, or is a download (`<a download>`, "Save as") | Do not use these for a prefix URL                                                                                    |
-| The request is from a frame or worker that has no controller of its own                  | See [frames and workers](#frames-and-workers-inside-a-controlled-page)                                               |
-| It is a `WebSocket`                                                                      | Keep the stand-in                                                                                                    |
-| The worker lets it go, fails to start for a navigation, or is gone                       | The worker answers every prefix request itself and keeps its top level small                                         |
+| The page is outside the worker's scope, whatever URL it asks for                         | Put the worker's scope over the page, not only over the prefix                                                        |
+| Another registration on the origin has a longer scope that matches the page              | One worker controls a page. An app with its own worker has to take ours into it                                       |
+| The request is from an `embed` or `object`, or is a download (`<a download>`, "Save as") | Do not use these for a prefix URL                                                                                     |
+| The request is from a frame or worker that has no controller of its own                  | See [frames and workers](#frames-and-workers-inside-a-controlled-page)                                                |
+| It is a `WebSocket`                                                                      | Keep the stand-in                                                                                                     |
+| The worker lets it go, fails to start for a navigation, or is gone                       | The worker answers every prefix request itself and keeps its top level small                                          |
 
 One thing the worker does catch that a page may not expect: once a page is controlled, **every** request it makes reaches the worker, under the prefix or not. The scope chooses which pages are controlled, not which of their requests are seen.
 
