@@ -139,7 +139,7 @@ Chromium 159.0.8154.6 on one Linux arm64 machine, loopback, 2026-12-14. The numb
 | 6. Does `<video>` seek through the worker's `206`? | 15 MB, 60 s of VP8; seeks to 50 s, 10 s, 35 s | **Yes**, each into a part not buffered, then plays | `seeked` in 7 to 18 ms; all answers `206` |
 | 7. First load | An `<img>` in the markup | Not controlled: that image goes to the page's server. `claim()` on `activate` takes the page within milliseconds | Controlled 10 ms after `register()` |
 | Hard reload | DevTools' `Page.reload` with `ignoreCache` | Not controlled. Asking the worker to `claim()` takes the page back. Tags already asked for are not retried | 1 to 2 ms |
-| Ordinary reload of the only tab | An `<img>` in the markup, 20 times each (third round: 18 load and 2 broken in one run with the lock, 19 and 1 in another; no lock 19 hang, 1 loads) | **With nothing more, the image hangs for ever**: the worker still has a port to the SharedWorker that just ended | No lock: 20 of 20 hang. Web Lock: 19 load, 1 broken, 0 hang. `extendedLifetime`: 20 load. Both: 20 load |
+| Ordinary reload of the only tab | An `<img>` in the markup, 20 times each (third round, with the lock: 19 load and 1 broken in one run, 18 and 2 in two more; without it 19 or 20 of 20 hang) | **With nothing more, the image hangs for ever**: the worker still has a port to the SharedWorker that just ended | No lock: 20 of 20 hang. Web Lock: 19 load, 1 broken, 0 hang. `extendedLifetime`: 20 load. Both: 20 load |
 | 8. An event stream and an update, with `skipWaiting()` | Plain Chromium | The old worker keeps the stream, **and takes new requests**, then is stopped. `EventSource` goes to `CLOSED`. The SharedWorker keeps the stream held (no lock in this run) | Cut 300.0 s after the new worker installed |
 | Without `skipWaiting()` | The same | The stream goes on; the new worker waits | Still ticking after 630 s |
 | 9. What the hand-off costs | 100 small requests (time to first byte) and 7 downloads of 16 MB, twice, Playwright attached | About 1.5 to 2 ms more for each request than the stand-in in a page; the same throughput | Below |
@@ -221,6 +221,17 @@ The SharedWorker's figures agree with question 9 above (2.3 to 2.5 ms, 114 to 12
 ## Results: the third round
 
 The same machine, Chromium 159.0.8154.6 and loopback, 2026-12-14. The service worker has the Web Lock and the scope `/`. "Playwright" is its headless shell; "plain" is the full Chromium, `--headless=new`, with no debugging port, where the page is told over a WebSocket what to do and closes itself with `window.close()`.
+
+### The first two rounds' drivers, run again
+
+After this round's changes, with the prefix `/_zaet/` and the scope `/`: `run.mjs` (questions 1 to 3, 5 to 7 and 9), `leader.mjs` (L1 to L5 and L7), `background.mjs` (40 s, not 420) and `shots.mjs` all ran, and no outcome above changed but the `<img>` figures noted there. Not run again: the long runs of questions 4 and 8. Cost, the same day:
+
+| Path | First byte, median ms | 16 MB, MB/s |
+| --- | --- | --- |
+| Service worker, then SharedWorker (question 9, two rounds) | 2.1; 2.0 | 111; 122 |
+| `fetch` stand-in, page with its own session | 0.9; 0.6 | 123; 124 |
+| Leader tab, asked by the leader or a follower (L7, four rounds) | 1.2 to 2.6 | 87 to 96 |
+| SharedWorker (L7) | 1.7 to 2.5 | 121 to 129 |
 
 ### A defect of the prototype's own, found and fixed
 
@@ -429,7 +440,7 @@ At the tag of the build that was run:
 - A page with its own `beforeunload` prompt, where the person stays after the session was ended; a page restored from the back/forward cache.
 - A frame: calling `unregister`, handing the worker a port from inside it, nested frames, `allow-popups` and the other sandbox words. No catch was built for a root-relative URL.
 - A redirect from a service that names its own host and port in an absolute `Location`: the worker takes only `http://localhost`.
-- The cost figures (question 9, L7) were not run again with the scope `/`.
+- The long runs of questions 4 and 8, and the 420 s in the background, with the scope `/`.
 
 ## Rough edges
 
