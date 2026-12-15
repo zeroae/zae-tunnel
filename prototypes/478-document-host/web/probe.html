@@ -1,0 +1,8 @@
+<!doctype html><title>probe</title><script>
+// PROTOTYPE. A third-party frame's storage: what does it get?
+const r = {}; try { localStorage.setItem("k", "v"); r.localStorage = "ok " + localStorage.getItem("k"); } catch (e) { r.localStorage = e.name; }
+try { document.cookie = "c=1; Secure; SameSite=None; Path=/"; r.cookie = document.cookie.includes("c=1") ? "set" : "NOT set"; } catch (e) { r.cookie = e.name; }
+try { r.indexedDB = typeof indexedDB.open === "function" ? "ok" : "?"; } catch (e) { r.indexedDB = e.name; }
+r.serviceWorker = navigator.serviceWorker ? "present" : "missing";
+(async () => { try { await navigator.serviceWorker.register("/_zaet-host/sw.js", { scope: "/" }); r.register = "ok"; } catch (e) { r.register = e.name + ": " + e.message; } parent.postMessage({ type: "probe", r }, "*"); })();
+</script>

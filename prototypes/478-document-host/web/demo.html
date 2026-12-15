@@ -1,0 +1,75 @@
+<!doctype html><meta charset=utf-8><title>PROTOTYPE 478: a device's report at a document host</title>
+<style>
+ body{font:13px/1.35 system-ui,sans-serif;margin:0;background:#f4f4f2;color:#222}
+ header{padding:8px 14px;background:#222;color:#fff;display:flex;gap:16px;align-items:baseline}
+ header b{color:#ffcf5a} header small{color:#bbb}
+ main{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:10px;padding:10px}
+ .col{background:#fff;border:1px solid #bbb;border-radius:4px;display:flex;flex-direction:column}
+ .col h2{margin:0;padding:6px 8px;font-size:13px;background:#eee;border-bottom:1px solid #bbb}
+ .col h2 span{font-weight:400;color:#555;display:block;font-size:12px}
+ iframe{border:0;width:100%;height:330px;display:block}
+ .bar{padding:5px 8px;border-top:1px solid #ddd;display:flex;gap:8px;align-items:center}
+ button,a.btn{font:inherit;padding:3px 8px;border:1px solid #888;border-radius:3px;background:#fafafa;cursor:pointer;color:#222;text-decoration:none}
+ button.on{background:#ffcf5a;border-color:#a77f00}
+ #ctl{padding:4px 14px 8px;display:flex;gap:8px;align-items:center;flex-wrap:wrap}
+ #panel{margin:0 10px 10px;display:grid;grid-template-columns:1fr 1.3fr 1fr;gap:10px}
+ #panel section{background:#fff;border:1px solid #bbb;border-radius:4px;padding:0 0 4px;min-width:0}
+ #panel h3{margin:0;padding:5px 8px;font-size:12px;background:#eee;border-bottom:1px solid #bbb}
+ #panel pre{margin:0;padding:4px 8px;font:11px/1.45 ui-monospace,monospace;white-space:pre-wrap;word-break:break-all;height:330px;overflow:auto}
+ .bad{color:#b00020}.ok{color:#0a6b2d}.dim{color:#777}
+</style>
+<header><b>PROTOTYPE 478</b> <span>one report, three ways: confined, trusted, at the document host</span><small>throwaway · no tunnel · the "device" is a table in the server</small></header>
+<div id=ctl>document host:
+ <button data-m=up class=on>on</button><button data-m=refuse>refuses connections</button><button data-m=hang>accepts, never answers</button><button data-m=404>answers 404</button>
+ <span class=dim>then press “reload” under the third frame</span> <button id=reset>clear the panel</button> <span id=hoststate></span></div>
+<main>
+ <div class=col><h2>1 · confined <span>service desk/confined: what an app gets today with no document host</span></h2><iframe id=f1></iframe>
+  <div class=bar><a class=btn target=_blank href="/_zaet/desk/confined/index.html">open in a tab</a><button data-r=f1>reload</button></div></div>
+ <div class=col><h2>2 · trusted <span>service desk/trusted: runs as the app's own page (all of the app's powers)</span></h2><iframe id=f2></iframe>
+  <div class=bar><a class=btn target=_blank href="/_zaet/desk/trusted/index.html">open in a tab</a><button data-r=f2>reload</button></div></div>
+ <div class=col><h2>3 · at the document host <span>service desk/files: its own origin, its own name, the parts load</span></h2><iframe id=f3></iframe>
+  <div class=bar><a class=btn target=_blank href="/_zaet/desk/files/index.html">open in a tab</a><button data-r=f3>reload</button></div></div>
+</main>
+<div id=panel>
+ <section><h3>what the device was asked</h3><pre id=dev></pre></section>
+ <section><h3>which way each document went</h3><pre id=way></pre></section>
+ <section><h3>what failed, and what was refused</h3><pre id=bad></pre></section>
+</div>
+<script>
+ window.ZAET_PERSON = "alice";
+ window.ZAET_CFG = JSON.stringify({ broker: "broker.test", docs: "http://*.b.localhost:" + (+location.port + 1), trusted: ["desk/trusted"], noDocs: ["desk/confined"], decide: "worker", remember: false, timeout: 3000 });
+</script>
+<script src="app-lib.js"></script>
+<script>
+ const svc = { f1: "desk/confined", f2: "desk/trusted", f3: "desk/files" };
+ const load = (id) => { const f = document.getElementById(id); f.removeAttribute("src"); setTimeout(() => (f.src = `/_zaet/${svc[id]}/index.html`), 30); };
+ ready.then(() => { load("f1"); load("f2"); load("f3"); });
+ document.querySelectorAll("[data-r]").forEach((b) => (b.onclick = () => load(b.dataset.r)));
+ document.querySelectorAll("[data-m]").forEach((b) => (b.onclick = async () => { await fetch("/__control?docHost=" + b.dataset.m); document.querySelectorAll("[data-m]").forEach((x) => x.classList.toggle("on", x === b)); }));
+ let from = 0; document.getElementById("reset").onclick = async () => { await fetch("/__reset"); from = 0; };
+ const t = (ms) => (ms / 1000).toFixed(1).padStart(5) + "s ";
+ const host = (u) => u.replace(/^http:\/\/[a-z2-7]{52}/, "<name>");
+ async function poll() {
+  const s = await (await fetch("/__state")).json();
+  document.getElementById("hoststate").textContent = "document host is now: " + s.docMode;
+  document.getElementById("dev").textContent = s.device.slice(-40).map((d) => `${t(d.t)}${d.method.padEnd(4)} ${d.service.padEnd(13)} ${d.path}${d.done && d.done !== "complete" ? "  " + d.done : ""}`).join("\n");
+  const way = [], bad = [];
+  for (const e of s.events) {
+   if (e.ev === "appsw-direct") way.push(`${t(e.t)}${e.trusted ? "TRUSTED  " : "direct   "}${e.url.replace("/_zaet/", "")}  (${e.type || ""})`);
+   else if (e.ev === "appsw-confined-direct") way.push(`${t(e.t)}CONFINED ${e.url.replace("/_zaet/", "")}  because ${e.why}`);
+   else if (e.ev === "appsw-to-document-host") way.push(`${t(e.t)}HOST     ${e.url.replace("/_zaet/", "")}  worker kept the answer (${e.ms} ms to decide)`);
+   else if (e.ev === "kept") way.push(`${t(e.t)}         shared worker keeps the answer ${e.id} (${e.type})`);
+   else if (e.ev === "kept-fetched") way.push(`${t(e.t)}         ${e.id} handed to the first navigation at the host`);
+   else if (e.ev === "relay" && e.ok) way.push(`${t(e.t)}         wrapper: relay ready after ${e.ms} ms`);
+   else if (e.ev === "report-loaded") way.push(`${t(e.t)}         wrapper: report loaded (${e.ms} ms)`);
+   else if (e.ev === "relay" && !e.ok) bad.push(`${t(e.t)}wrapper gave up on the host after ${e.ms} ms: ${e.reason}`);
+   else if (e.ev === "host-failed") bad.push(`${t(e.t)}host failed${e.remember ? " (remembered)" : ""}: showing the document confined`);
+   else if (e.ev === "confined-from-kept") way.push(`${t(e.t)}CONFINED the kept answer ${e.id}, no second request`);
+   else if (/refused|expired/.test(e.ev)) bad.push(`${t(e.t)}${e.ev} ${e.asked || e.url || e.id || ""}`);
+  }
+  document.getElementById("way").innerHTML = way.slice(-40).join("\n").replace(/^(.{7})(TRUSTED|HOST)/gm, '$1<b class=ok>$2</b>').replace(/(CONFINED)/g, '<b class=dim>$1</b>');
+  document.getElementById("bad").textContent = bad.slice(-40).join("\n");
+  for (const id of ["dev", "way", "bad"]) { const el = document.getElementById(id); el.scrollTop = el.scrollHeight; }
+ }
+ setInterval(poll, 600); poll();
+</script>

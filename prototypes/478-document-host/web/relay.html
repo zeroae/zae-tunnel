@@ -1,0 +1,21 @@
+<!doctype html><title>relay</title><script>
+// PROTOTYPE. One of the two files of ours at the document host. Registers the worker, hands it the port that the wrapper gave,
+// asks the wrapper for another when the worker asks. It answers only the window that framed it.
+const GUARD = "__GUARD__" === "1", app = "__APP__"; // written into the file by the app's author, not read from the URL
+const sw = navigator.serviceWorker; let reg;
+const up = (m) => parent.postMessage(m, app || "*");
+const ready = (async () => {
+  if (!sw) throw new Error("navigator.serviceWorker is missing");
+  reg = await sw.register("/_zaet-host/sw.js", { scope: "/", updateViaCache: "none" });
+  await sw.ready; if (!sw.controller) await new Promise((r) => sw.addEventListener("controllerchange", r, { once: true }));
+})();
+ready.then(() => up({ type: "relay-ready" }), (e) => up({ type: "relay-failed", reason: e.name + ": " + e.message }));
+async function give(port) { await ready; sw.controller.postMessage({ type: "port" }, [port]); up({ type: "relay-gave" }); }
+addEventListener("message", async (e) => {
+  if (e.source !== parent || (GUARD && e.origin !== app)) return; // the guard: only the app's own page may talk to the relay
+  if (e.data?.type === "port" && e.ports[0]) give(e.ports[0]);
+  if (e.data?.type === "expect") { await ready; const mc = new MessageChannel(); mc.port1.onmessage = () => up({ type: "relay-expected" }); sw.controller.postMessage({ type: "expect", path: e.data.path, kept: e.data.kept }, [mc.port2]); }
+  if (e.data?.type === "update") { await reg.update(); up({ type: "relay-updated" }); }
+});
+sw?.addEventListener("message", (e) => { if (e.data?.type === "need-port") up({ type: "need-port" }); });
+</script>

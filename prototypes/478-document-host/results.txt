@@ -1,0 +1,502 @@
+# Chromium 159.0.8154.6 (Playwright build 1255), headless, Linux aarch64, 2026-12-15. Loopback, *.localhost names, no tunnel, no AWS.
+# Each section: the command, then what it printed. 'x' / 'y' is the way of the paths (point 3), 'site' / 'sub' the kind of document host.
+
+################ node p1.mjs 10 site y
+point 1 | variant=site pathMode=y runs=10
+--- frame, run 1 in full
+{"index":{"path":"/index.html","title":"coverage report","h1":"Coverage report","color":"rgb(1, 2, 3)","js":true,"img":24,"origin":"http://5c4pkjfnllf6o4waxrftodxgjr6e6ealgryat6vcwsavsgwijxhq.b.localhost:39333","q":null},"sub":{"path":"/sub/page.html","title":"sub page","h1":"a sub page","color":"rgb(1, 2, 3)","js":true,"img":null,"origin":"http://5c4pkjfnllf6o4waxrftodxgjr6e6ealgryat6vcwsavsgwijxhq.b.localhost:39333","q":null},"backFromSub":"/index.html","get":{"path":"/search?q=cov","title":"search","h1":"search","color":"rgb(1, 2, 3)","js":true,"img":null,"origin":"http://5c4pkjfnllf6o4waxrftodxgjr6e6ealgryat6vcwsavsgwijxhq.b.localhost:39333","q":"q=cov"},"post":{"path":"/submit","title":"submit","h1":"submitted","color":"rgb(1, 2, 3)","js":true,"img":null,"origin":"http://5c4pkjfnllf6o4waxrftodxgjr6e6ealgryat6vcwsavsgwijxhq.b.localhost:39333","q":"POST body=q=cov"},"deep":{"path":"/deep/a/b/c/report.html","title":"deep report","h1":"deep report","color":"rgb(1, 2, 3)","js":true,"img":null,"origin":"http://5c4pkjfnllf6o4waxrftodxgjr6e6ealgryat6vcwsavsgwijxhq.b.localhost:39333","q":null},"svg":{"ran":true,"type":"image/svg+xml","origin":"http://5c4pkjfnllf6o4waxrftodxgjr6e6ealgryat6vcwsavsgwijxhq.b.localhost:39333"}}
+frames: a.localhost:44245/ | a.localhost:44245/_zaet/desk/files/index.html | <name>.b.localhost:39333/index.html | <name>.b.localhost:39333/_zaet-host/relay.html
+device saw for the first document: GET /index.html, GET /style.css, GET /pic.png, GET /app.js
+doc host server saw: /_zaet-host/relay.html, /_zaet-host/sw.js
+--- tab, run 1 in full
+{"index":{"path":"/index.html","title":"coverage report","h1":"Coverage report","color":"rgb(1, 2, 3)","js":true,"img":24,"origin":"http://5c4pkjfnllf6o4waxrftodxgjr6e6ealgryat6vcwsavsgwijxhq.b.localhost:41883","q":null},"sub":{"path":"/sub/page.html","title":"sub page","h1":"a sub page","color":"rgb(1, 2, 3)","js":true,"img":null,"origin":"http://5c4pkjfnllf6o4waxrftodxgjr6e6ealgryat6vcwsavsgwijxhq.b.localhost:41883","q":null},"backFromSub":"/index.html","get":{"path":"/search?q=cov","title":"search","h1":"search","color":"rgb(1, 2, 3)","js":true,"img":null,"origin":"http://5c4pkjfnllf6o4waxrftodxgjr6e6ealgryat6vcwsavsgwijxhq.b.localhost:41883","q":"q=cov"},"post":{"path":"/submit","title":"submit","h1":"submitted","color":"rgb(1, 2, 3)","js":true,"img":null,"origin":"http://5c4pkjfnllf6o4waxrftodxgjr6e6ealgryat6vcwsavsgwijxhq.b.localhost:41883","q":"POST body=q=cov"},"deep":{"path":"/deep/a/b/c/report.html","title":"deep report","h1":"deep report","color":"rgb(1, 2, 3)","js":true,"img":null,"origin":"http://5c4pkjfnllf6o4waxrftodxgjr6e6ealgryat6vcwsavsgwijxhq.b.localhost:41883","q":null},"svg":{"ran":true,"type":"image/svg+xml","origin":"http://5c4pkjfnllf6o4waxrftodxgjr6e6ealgryat6vcwsavsgwijxhq.b.localhost:41883"}}
+frames: a.localhost:33775/_zaet/desk/files/index.html | <name>.b.localhost:41883/index.html | <name>.b.localhost:41883/_zaet-host/relay.html
+device saw for the first document: GET /index.html, GET /style.css, GET /pic.png, GET /app.js
+doc host server saw: /_zaet-host/relay.html, /_zaet-host/sw.js
+rows:
+{"kind":"frame","run":1,"ok":true,"frames":4,"indexHtmlRequestsAtDeviceForTheFirstDocument":1,"deviceSawForFirstDocument":4,"docHostServerHitsForFirstDocument":2,"wrapperPhase":"done"}
+{"kind":"tab","run":1,"ok":true,"frames":3,"indexHtmlRequestsAtDeviceForTheFirstDocument":1,"deviceSawForFirstDocument":4,"docHostServerHitsForFirstDocument":2,"wrapperPhase":"done"}
+{"kind":"frame","run":2,"ok":true,"frames":4,"indexHtmlRequestsAtDeviceForTheFirstDocument":1,"deviceSawForFirstDocument":4,"docHostServerHitsForFirstDocument":2,"wrapperPhase":"done"}
+{"kind":"tab","run":2,"ok":true,"frames":3,"indexHtmlRequestsAtDeviceForTheFirstDocument":1,"deviceSawForFirstDocument":4,"docHostServerHitsForFirstDocument":2,"wrapperPhase":"done"}
+{"kind":"frame","run":3,"ok":true,"frames":4,"indexHtmlRequestsAtDeviceForTheFirstDocument":1,"deviceSawForFirstDocument":4,"docHostServerHitsForFirstDocument":2,"wrapperPhase":"done"}
+{"kind":"tab","run":3,"ok":true,"frames":3,"indexHtmlRequestsAtDeviceForTheFirstDocument":1,"deviceSawForFirstDocument":4,"docHostServerHitsForFirstDocument":2,"wrapperPhase":"done"}
+{"kind":"frame","run":4,"ok":true,"frames":4,"indexHtmlRequestsAtDeviceForTheFirstDocument":1,"deviceSawForFirstDocument":4,"docHostServerHitsForFirstDocument":2,"wrapperPhase":"done"}
+{"kind":"tab","run":4,"ok":true,"frames":3,"indexHtmlRequestsAtDeviceForTheFirstDocument":1,"deviceSawForFirstDocument":4,"docHostServerHitsForFirstDocument":2,"wrapperPhase":"done"}
+{"kind":"frame","run":5,"ok":true,"frames":4,"indexHtmlRequestsAtDeviceForTheFirstDocument":1,"deviceSawForFirstDocument":4,"docHostServerHitsForFirstDocument":2,"wrapperPhase":"done"}
+{"kind":"tab","run":5,"ok":true,"frames":3,"indexHtmlRequestsAtDeviceForTheFirstDocument":1,"deviceSawForFirstDocument":4,"docHostServerHitsForFirstDocument":2,"wrapperPhase":"done"}
+{"kind":"frame","run":6,"ok":true,"frames":4,"indexHtmlRequestsAtDeviceForTheFirstDocument":1,"deviceSawForFirstDocument":4,"docHostServerHitsForFirstDocument":2,"wrapperPhase":"done"}
+{"kind":"tab","run":6,"ok":true,"frames":3,"indexHtmlRequestsAtDeviceForTheFirstDocument":1,"deviceSawForFirstDocument":4,"docHostServerHitsForFirstDocument":2,"wrapperPhase":"done"}
+{"kind":"frame","run":7,"ok":true,"frames":4,"indexHtmlRequestsAtDeviceForTheFirstDocument":1,"deviceSawForFirstDocument":4,"docHostServerHitsForFirstDocument":2,"wrapperPhase":"done"}
+{"kind":"tab","run":7,"ok":true,"frames":3,"indexHtmlRequestsAtDeviceForTheFirstDocument":1,"deviceSawForFirstDocument":4,"docHostServerHitsForFirstDocument":2,"wrapperPhase":"done"}
+{"kind":"frame","run":8,"ok":true,"frames":4,"indexHtmlRequestsAtDeviceForTheFirstDocument":1,"deviceSawForFirstDocument":4,"docHostServerHitsForFirstDocument":2,"wrapperPhase":"done"}
+{"kind":"tab","run":8,"ok":true,"frames":3,"indexHtmlRequestsAtDeviceForTheFirstDocument":1,"deviceSawForFirstDocument":4,"docHostServerHitsForFirstDocument":2,"wrapperPhase":"done"}
+{"kind":"frame","run":9,"ok":true,"frames":4,"indexHtmlRequestsAtDeviceForTheFirstDocument":1,"deviceSawForFirstDocument":4,"docHostServerHitsForFirstDocument":2,"wrapperPhase":"done"}
+{"kind":"tab","run":9,"ok":true,"frames":3,"indexHtmlRequestsAtDeviceForTheFirstDocument":1,"deviceSawForFirstDocument":4,"docHostServerHitsForFirstDocument":2,"wrapperPhase":"done"}
+{"kind":"frame","run":10,"ok":true,"frames":4,"indexHtmlRequestsAtDeviceForTheFirstDocument":1,"deviceSawForFirstDocument":4,"docHostServerHitsForFirstDocument":2,"wrapperPhase":"done"}
+{"kind":"tab","run":10,"ok":true,"frames":3,"indexHtmlRequestsAtDeviceForTheFirstDocument":1,"deviceSawForFirstDocument":4,"docHostServerHitsForFirstDocument":2,"wrapperPhase":"done"}
+RESULT frame in a frame: 10/10 runs completed the whole tour; tab by a plain link: 10/10
+extra | deeper path, a query and a fragment | /_zaet/desk/files/deep/a/b/c/report.html?x=1&y=two#frag -> {"path":"/deep/a/b/c/report.html","search":"?x=1&y=two","hash":"#frag","title":"deep report","color":"rgb(1, 2, 3)","js":true,"svg":false,"type":"text/html"}
+extra | an SVG document | /_zaet/desk/files/doc.svg -> {"path":"/doc.svg","search":"","hash":"","title":"","color":null,"js":false,"svg":true,"type":"image/svg+xml"}
+extra | the folder itself | /_zaet/desk/files/ -> {"path":"/","search":"","hash":"","title":"coverage report","color":"rgb(1, 2, 3)","js":true,"svg":false,"type":"text/html"}
+extra | /_zaet/desk/files without the slash, fetch redirect:manual -> ["opaqueredirect",0]
+
+################ node p1.mjs 10 sub y
+point 1 | variant=sub pathMode=y runs=10
+--- frame, run 1 in full
+{"index":{"path":"/index.html","title":"coverage report","h1":"Coverage report","color":"rgb(1, 2, 3)","js":true,"img":24,"origin":"http://5c4pkjfnllf6o4waxrftodxgjr6e6ealgryat6vcwsavsgwijxhq.a.localhost:35119","q":null},"sub":{"path":"/sub/page.html","title":"sub page","h1":"a sub page","color":"rgb(1, 2, 3)","js":true,"img":null,"origin":"http://5c4pkjfnllf6o4waxrftodxgjr6e6ealgryat6vcwsavsgwijxhq.a.localhost:35119","q":null},"backFromSub":"/index.html","get":{"path":"/search?q=cov","title":"search","h1":"search","color":"rgb(1, 2, 3)","js":true,"img":null,"origin":"http://5c4pkjfnllf6o4waxrftodxgjr6e6ealgryat6vcwsavsgwijxhq.a.localhost:35119","q":"q=cov"},"post":{"path":"/submit","title":"submit","h1":"submitted","color":"rgb(1, 2, 3)","js":true,"img":null,"origin":"http://5c4pkjfnllf6o4waxrftodxgjr6e6ealgryat6vcwsavsgwijxhq.a.localhost:35119","q":"POST body=q=cov"},"deep":{"path":"/deep/a/b/c/report.html","title":"deep report","h1":"deep report","color":"rgb(1, 2, 3)","js":true,"img":null,"origin":"http://5c4pkjfnllf6o4waxrftodxgjr6e6ealgryat6vcwsavsgwijxhq.a.localhost:35119","q":null},"svg":{"ran":true,"type":"image/svg+xml","origin":"http://5c4pkjfnllf6o4waxrftodxgjr6e6ealgryat6vcwsavsgwijxhq.a.localhost:35119"}}
+frames: a.localhost:34207/ | a.localhost:34207/_zaet/desk/files/index.html | <name>.a.localhost:35119/index.html | <name>.a.localhost:35119/_zaet-host/relay.html
+device saw for the first document: GET /index.html, GET /style.css, GET /pic.png, GET /app.js
+doc host server saw: /_zaet-host/relay.html, /_zaet-host/sw.js
+--- tab, run 1 in full
+{"index":{"path":"/index.html","title":"coverage report","h1":"Coverage report","color":"rgb(1, 2, 3)","js":true,"img":24,"origin":"http://5c4pkjfnllf6o4waxrftodxgjr6e6ealgryat6vcwsavsgwijxhq.a.localhost:46583","q":null},"sub":{"path":"/sub/page.html","title":"sub page","h1":"a sub page","color":"rgb(1, 2, 3)","js":true,"img":null,"origin":"http://5c4pkjfnllf6o4waxrftodxgjr6e6ealgryat6vcwsavsgwijxhq.a.localhost:46583","q":null},"backFromSub":"/index.html","get":{"path":"/search?q=cov","title":"search","h1":"search","color":"rgb(1, 2, 3)","js":true,"img":null,"origin":"http://5c4pkjfnllf6o4waxrftodxgjr6e6ealgryat6vcwsavsgwijxhq.a.localhost:46583","q":"q=cov"},"post":{"path":"/submit","title":"submit","h1":"submitted","color":"rgb(1, 2, 3)","js":true,"img":null,"origin":"http://5c4pkjfnllf6o4waxrftodxgjr6e6ealgryat6vcwsavsgwijxhq.a.localhost:46583","q":"POST body=q=cov"},"deep":{"path":"/deep/a/b/c/report.html","title":"deep report","h1":"deep report","color":"rgb(1, 2, 3)","js":true,"img":null,"origin":"http://5c4pkjfnllf6o4waxrftodxgjr6e6ealgryat6vcwsavsgwijxhq.a.localhost:46583","q":null},"svg":{"ran":true,"type":"image/svg+xml","origin":"http://5c4pkjfnllf6o4waxrftodxgjr6e6ealgryat6vcwsavsgwijxhq.a.localhost:46583"}}
+frames: a.localhost:41893/_zaet/desk/files/index.html | <name>.a.localhost:46583/index.html | <name>.a.localhost:46583/_zaet-host/relay.html
+device saw for the first document: GET /index.html, GET /style.css, GET /pic.png, GET /app.js
+doc host server saw: /_zaet-host/relay.html, /_zaet-host/sw.js
+rows:
+{"kind":"frame","run":1,"ok":true,"frames":4,"indexHtmlRequestsAtDeviceForTheFirstDocument":1,"deviceSawForFirstDocument":4,"docHostServerHitsForFirstDocument":2,"wrapperPhase":"done"}
+{"kind":"tab","run":1,"ok":true,"frames":3,"indexHtmlRequestsAtDeviceForTheFirstDocument":1,"deviceSawForFirstDocument":4,"docHostServerHitsForFirstDocument":2,"wrapperPhase":"done"}
+{"kind":"frame","run":2,"ok":true,"frames":4,"indexHtmlRequestsAtDeviceForTheFirstDocument":1,"deviceSawForFirstDocument":4,"docHostServerHitsForFirstDocument":2,"wrapperPhase":"done"}
+{"kind":"tab","run":2,"ok":true,"frames":3,"indexHtmlRequestsAtDeviceForTheFirstDocument":1,"deviceSawForFirstDocument":4,"docHostServerHitsForFirstDocument":2,"wrapperPhase":"done"}
+{"kind":"frame","run":3,"ok":true,"frames":4,"indexHtmlRequestsAtDeviceForTheFirstDocument":1,"deviceSawForFirstDocument":4,"docHostServerHitsForFirstDocument":2,"wrapperPhase":"done"}
+{"kind":"tab","run":3,"ok":true,"frames":3,"indexHtmlRequestsAtDeviceForTheFirstDocument":1,"deviceSawForFirstDocument":4,"docHostServerHitsForFirstDocument":2,"wrapperPhase":"done"}
+{"kind":"frame","run":4,"ok":true,"frames":4,"indexHtmlRequestsAtDeviceForTheFirstDocument":1,"deviceSawForFirstDocument":4,"docHostServerHitsForFirstDocument":2,"wrapperPhase":"done"}
+{"kind":"tab","run":4,"ok":true,"frames":3,"indexHtmlRequestsAtDeviceForTheFirstDocument":1,"deviceSawForFirstDocument":4,"docHostServerHitsForFirstDocument":2,"wrapperPhase":"done"}
+{"kind":"frame","run":5,"ok":true,"frames":4,"indexHtmlRequestsAtDeviceForTheFirstDocument":1,"deviceSawForFirstDocument":4,"docHostServerHitsForFirstDocument":2,"wrapperPhase":"done"}
+{"kind":"tab","run":5,"ok":true,"frames":3,"indexHtmlRequestsAtDeviceForTheFirstDocument":1,"deviceSawForFirstDocument":4,"docHostServerHitsForFirstDocument":2,"wrapperPhase":"done"}
+{"kind":"frame","run":6,"ok":true,"frames":4,"indexHtmlRequestsAtDeviceForTheFirstDocument":1,"deviceSawForFirstDocument":4,"docHostServerHitsForFirstDocument":2,"wrapperPhase":"done"}
+{"kind":"tab","run":6,"ok":true,"frames":3,"indexHtmlRequestsAtDeviceForTheFirstDocument":1,"deviceSawForFirstDocument":4,"docHostServerHitsForFirstDocument":2,"wrapperPhase":"done"}
+{"kind":"frame","run":7,"ok":true,"frames":4,"indexHtmlRequestsAtDeviceForTheFirstDocument":1,"deviceSawForFirstDocument":4,"docHostServerHitsForFirstDocument":2,"wrapperPhase":"done"}
+{"kind":"tab","run":7,"ok":true,"frames":3,"indexHtmlRequestsAtDeviceForTheFirstDocument":1,"deviceSawForFirstDocument":4,"docHostServerHitsForFirstDocument":2,"wrapperPhase":"done"}
+{"kind":"frame","run":8,"ok":true,"frames":4,"indexHtmlRequestsAtDeviceForTheFirstDocument":1,"deviceSawForFirstDocument":4,"docHostServerHitsForFirstDocument":2,"wrapperPhase":"done"}
+{"kind":"tab","run":8,"ok":true,"frames":3,"indexHtmlRequestsAtDeviceForTheFirstDocument":1,"deviceSawForFirstDocument":4,"docHostServerHitsForFirstDocument":2,"wrapperPhase":"done"}
+{"kind":"frame","run":9,"ok":true,"frames":4,"indexHtmlRequestsAtDeviceForTheFirstDocument":1,"deviceSawForFirstDocument":4,"docHostServerHitsForFirstDocument":2,"wrapperPhase":"done"}
+{"kind":"tab","run":9,"ok":true,"frames":3,"indexHtmlRequestsAtDeviceForTheFirstDocument":1,"deviceSawForFirstDocument":4,"docHostServerHitsForFirstDocument":2,"wrapperPhase":"done"}
+{"kind":"frame","run":10,"ok":true,"frames":4,"indexHtmlRequestsAtDeviceForTheFirstDocument":1,"deviceSawForFirstDocument":4,"docHostServerHitsForFirstDocument":2,"wrapperPhase":"done"}
+{"kind":"tab","run":10,"ok":true,"frames":3,"indexHtmlRequestsAtDeviceForTheFirstDocument":1,"deviceSawForFirstDocument":4,"docHostServerHitsForFirstDocument":2,"wrapperPhase":"done"}
+RESULT frame in a frame: 10/10 runs completed the whole tour; tab by a plain link: 10/10
+extra | deeper path, a query and a fragment | /_zaet/desk/files/deep/a/b/c/report.html?x=1&y=two#frag -> {"path":"/deep/a/b/c/report.html","search":"?x=1&y=two","hash":"#frag","title":"deep report","color":"rgb(1, 2, 3)","js":true,"svg":false,"type":"text/html"}
+extra | an SVG document | /_zaet/desk/files/doc.svg -> {"path":"/doc.svg","search":"","hash":"","title":"","color":null,"js":false,"svg":true,"type":"image/svg+xml"}
+extra | the folder itself | /_zaet/desk/files/ -> {"path":"/","search":"","hash":"","title":"coverage report","color":"rgb(1, 2, 3)","js":true,"svg":false,"type":"text/html"}
+extra | /_zaet/desk/files without the slash, fetch redirect:manual -> ["opaqueredirect",0]
+
+################ node p1.mjs 10 site x
+point 1 | variant=site pathMode=x runs=10
+--- frame, run 1 in full
+{"index":{"path":"/_zaet/desk/files/index.html","title":"coverage report","h1":"Coverage report","color":"rgb(1, 2, 3)","js":true,"img":24,"origin":"http://5c4pkjfnllf6o4waxrftodxgjr6e6ealgryat6vcwsavsgwijxhq.b.localhost:41161","q":null},"sub":{"path":"/_zaet/desk/files/sub/page.html","title":"sub page","h1":"a sub page","color":"rgb(1, 2, 3)","js":true,"img":null,"origin":"http://5c4pkjfnllf6o4waxrftodxgjr6e6ealgryat6vcwsavsgwijxhq.b.localhost:41161","q":null},"backFromSub":"/_zaet/desk/files/index.html","get":{"path":"/_zaet/desk/files/search?q=cov","title":"search","h1":"search","color":"rgb(1, 2, 3)","js":true,"img":null,"origin":"http://5c4pkjfnllf6o4waxrftodxgjr6e6ealgryat6vcwsavsgwijxhq.b.localhost:41161","q":"q=cov"},"post":{"path":"/_zaet/desk/files/submit","title":"submit","h1":"submitted","color":"rgb(1, 2, 3)","js":true,"img":null,"origin":"http://5c4pkjfnllf6o4waxrftodxgjr6e6ealgryat6vcwsavsgwijxhq.b.localhost:41161","q":"POST body=q=cov"},"deep":{"path":"/_zaet/desk/files/deep/a/b/c/report.html","title":"deep report","h1":"deep report","color":"rgb(1, 2, 3)","js":true,"img":null,"origin":"http://5c4pkjfnllf6o4waxrftodxgjr6e6ealgryat6vcwsavsgwijxhq.b.localhost:41161","q":null},"svg":{"ran":true,"type":"image/svg+xml","origin":"http://5c4pkjfnllf6o4waxrftodxgjr6e6ealgryat6vcwsavsgwijxhq.b.localhost:41161"}}
+frames: a.localhost:37613/ | a.localhost:37613/_zaet/desk/files/index.html | <name>.b.localhost:41161/_zaet/desk/files/index.html | <name>.b.localhost:41161/_zaet-host/relay.html
+device saw for the first document: GET /index.html, GET /style.css, GET /pic.png, GET /app.js
+doc host server saw: /_zaet-host/relay.html, /_zaet-host/sw.js
+--- tab, run 1 in full
+{"index":{"path":"/_zaet/desk/files/index.html","title":"coverage report","h1":"Coverage report","color":"rgb(1, 2, 3)","js":true,"img":24,"origin":"http://5c4pkjfnllf6o4waxrftodxgjr6e6ealgryat6vcwsavsgwijxhq.b.localhost:39877","q":null},"sub":{"path":"/_zaet/desk/files/sub/page.html","title":"sub page","h1":"a sub page","color":"rgb(1, 2, 3)","js":true,"img":null,"origin":"http://5c4pkjfnllf6o4waxrftodxgjr6e6ealgryat6vcwsavsgwijxhq.b.localhost:39877","q":null},"backFromSub":"/_zaet/desk/files/index.html","get":{"path":"/_zaet/desk/files/search?q=cov","title":"search","h1":"search","color":"rgb(1, 2, 3)","js":true,"img":null,"origin":"http://5c4pkjfnllf6o4waxrftodxgjr6e6ealgryat6vcwsavsgwijxhq.b.localhost:39877","q":"q=cov"},"post":{"path":"/_zaet/desk/files/submit","title":"submit","h1":"submitted","color":"rgb(1, 2, 3)","js":true,"img":null,"origin":"http://5c4pkjfnllf6o4waxrftodxgjr6e6ealgryat6vcwsavsgwijxhq.b.localhost:39877","q":"POST body=q=cov"},"deep":{"path":"/_zaet/desk/files/deep/a/b/c/report.html","title":"deep report","h1":"deep report","color":"rgb(1, 2, 3)","js":true,"img":null,"origin":"http://5c4pkjfnllf6o4waxrftodxgjr6e6ealgryat6vcwsavsgwijxhq.b.localhost:39877","q":null},"svg":{"ran":true,"type":"image/svg+xml","origin":"http://5c4pkjfnllf6o4waxrftodxgjr6e6ealgryat6vcwsavsgwijxhq.b.localhost:39877"}}
+frames: a.localhost:43643/_zaet/desk/files/index.html | <name>.b.localhost:39877/_zaet/desk/files/index.html | <name>.b.localhost:39877/_zaet-host/relay.html
+device saw for the first document: GET /index.html, GET /style.css, GET /pic.png, GET /app.js
+doc host server saw: /_zaet-host/relay.html, /_zaet-host/sw.js
+rows:
+{"kind":"frame","run":1,"ok":true,"frames":4,"indexHtmlRequestsAtDeviceForTheFirstDocument":1,"deviceSawForFirstDocument":4,"docHostServerHitsForFirstDocument":2,"wrapperPhase":"done"}
+{"kind":"tab","run":1,"ok":true,"frames":3,"indexHtmlRequestsAtDeviceForTheFirstDocument":1,"deviceSawForFirstDocument":4,"docHostServerHitsForFirstDocument":2,"wrapperPhase":"done"}
+{"kind":"frame","run":2,"ok":true,"frames":4,"indexHtmlRequestsAtDeviceForTheFirstDocument":1,"deviceSawForFirstDocument":4,"docHostServerHitsForFirstDocument":2,"wrapperPhase":"done"}
+{"kind":"tab","run":2,"ok":true,"frames":3,"indexHtmlRequestsAtDeviceForTheFirstDocument":1,"deviceSawForFirstDocument":4,"docHostServerHitsForFirstDocument":2,"wrapperPhase":"done"}
+{"kind":"frame","run":3,"ok":true,"frames":4,"indexHtmlRequestsAtDeviceForTheFirstDocument":1,"deviceSawForFirstDocument":4,"docHostServerHitsForFirstDocument":2,"wrapperPhase":"done"}
+{"kind":"tab","run":3,"ok":true,"frames":3,"indexHtmlRequestsAtDeviceForTheFirstDocument":1,"deviceSawForFirstDocument":4,"docHostServerHitsForFirstDocument":2,"wrapperPhase":"done"}
+{"kind":"frame","run":4,"ok":true,"frames":4,"indexHtmlRequestsAtDeviceForTheFirstDocument":1,"deviceSawForFirstDocument":4,"docHostServerHitsForFirstDocument":2,"wrapperPhase":"done"}
+{"kind":"tab","run":4,"ok":true,"frames":3,"indexHtmlRequestsAtDeviceForTheFirstDocument":1,"deviceSawForFirstDocument":4,"docHostServerHitsForFirstDocument":2,"wrapperPhase":"done"}
+{"kind":"frame","run":5,"ok":true,"frames":4,"indexHtmlRequestsAtDeviceForTheFirstDocument":1,"deviceSawForFirstDocument":4,"docHostServerHitsForFirstDocument":2,"wrapperPhase":"done"}
+{"kind":"tab","run":5,"ok":true,"frames":3,"indexHtmlRequestsAtDeviceForTheFirstDocument":1,"deviceSawForFirstDocument":4,"docHostServerHitsForFirstDocument":2,"wrapperPhase":"done"}
+{"kind":"frame","run":6,"ok":true,"frames":4,"indexHtmlRequestsAtDeviceForTheFirstDocument":1,"deviceSawForFirstDocument":4,"docHostServerHitsForFirstDocument":2,"wrapperPhase":"done"}
+{"kind":"tab","run":6,"ok":true,"frames":3,"indexHtmlRequestsAtDeviceForTheFirstDocument":1,"deviceSawForFirstDocument":4,"docHostServerHitsForFirstDocument":2,"wrapperPhase":"done"}
+{"kind":"frame","run":7,"ok":true,"frames":4,"indexHtmlRequestsAtDeviceForTheFirstDocument":1,"deviceSawForFirstDocument":4,"docHostServerHitsForFirstDocument":2,"wrapperPhase":"done"}
+{"kind":"tab","run":7,"ok":true,"frames":3,"indexHtmlRequestsAtDeviceForTheFirstDocument":1,"deviceSawForFirstDocument":4,"docHostServerHitsForFirstDocument":2,"wrapperPhase":"done"}
+{"kind":"frame","run":8,"ok":true,"frames":4,"indexHtmlRequestsAtDeviceForTheFirstDocument":1,"deviceSawForFirstDocument":4,"docHostServerHitsForFirstDocument":2,"wrapperPhase":"done"}
+{"kind":"tab","run":8,"ok":true,"frames":3,"indexHtmlRequestsAtDeviceForTheFirstDocument":1,"deviceSawForFirstDocument":4,"docHostServerHitsForFirstDocument":2,"wrapperPhase":"done"}
+{"kind":"frame","run":9,"ok":true,"frames":4,"indexHtmlRequestsAtDeviceForTheFirstDocument":1,"deviceSawForFirstDocument":4,"docHostServerHitsForFirstDocument":2,"wrapperPhase":"done"}
+{"kind":"tab","run":9,"ok":true,"frames":3,"indexHtmlRequestsAtDeviceForTheFirstDocument":1,"deviceSawForFirstDocument":4,"docHostServerHitsForFirstDocument":2,"wrapperPhase":"done"}
+{"kind":"frame","run":10,"ok":true,"frames":4,"indexHtmlRequestsAtDeviceForTheFirstDocument":1,"deviceSawForFirstDocument":4,"docHostServerHitsForFirstDocument":2,"wrapperPhase":"done"}
+{"kind":"tab","run":10,"ok":true,"frames":3,"indexHtmlRequestsAtDeviceForTheFirstDocument":1,"deviceSawForFirstDocument":4,"docHostServerHitsForFirstDocument":2,"wrapperPhase":"done"}
+RESULT frame in a frame: 10/10 runs completed the whole tour; tab by a plain link: 10/10
+extra | deeper path, a query and a fragment | /_zaet/desk/files/deep/a/b/c/report.html?x=1&y=two#frag -> {"path":"/_zaet/desk/files/deep/a/b/c/report.html","search":"?x=1&y=two","hash":"#frag","title":"deep report","color":"rgb(1, 2, 3)","js":true,"svg":false,"type":"text/html"}
+extra | an SVG document | /_zaet/desk/files/doc.svg -> {"path":"/_zaet/desk/files/doc.svg","search":"","hash":"","title":"","color":null,"js":false,"svg":true,"type":"image/svg+xml"}
+extra | the folder itself | /_zaet/desk/files/ -> {"path":"/_zaet/desk/files/","search":"","hash":"","title":"coverage report","color":"rgb(1, 2, 3)","js":true,"svg":false,"type":"text/html"}
+extra | /_zaet/desk/files without the slash, fetch redirect:manual -> ["opaqueredirect",0]
+
+################ node p2.mjs 10
+point 2 | runs=10 | the device answers after 40 ms, so each extra request shows
+worker  | kept; the worker sees the head and decides (head message, then keep message)
+        | requests for /index.html at the device, each run: 1,1,1,1,1,1,1,1,1,1 | all requests at the device: 4,4,4,4,4,4,4,4,4,4 | first paint after show(), ms: 156,174,165,163,171,177,181,308,263,230 (median 177)
+shared  | kept; the SharedWorker decides by content-type (one message)
+        | requests for /index.html at the device, each run: 1,1,1,1,1,1,1,1,1,1 | all requests at the device: 4,4,4,4,4,4,4,4,4,4 | first paint after show(), ms: 248,206,237,166,164,187,197,171,172,165 (median 187)
+twice   | asking twice: the worker sees the head, drops it, the document host asks again
+        | requests for /index.html at the device, each run: 2,2,2,2,2,2,2,2,2,2 | all requests at the device: 5,5,5,5,5,5,5,5,5,5 | first paint after show(), ms: 201,200,214,205,195,221,206,202,211,210 (median 206)
+--- a kept answer that is never fetched (the person is not signed in, so the wrapper stops before it asks), once, on a document that streams 200 x 64 KB
+1.2 s after the navigation: {"keptNow":1,"keptExpired":0,"deviceEntry":["/slow.html null"]}
+6.2 s after (the kept answer waits 5 s): {"keptNow":0,"keptExpired":1,"deviceEntry":["/slow.html aborted after 98 of 200 chunks"]}
+wrapper log: [{"t":181,"who":"wrapper","ev":"no-person","people":0}]
+--- a reload, once
+first document: requests at the device: /index.html, /style.css, /pic.png, /app.js
+reload of the report frame (at the document host): new requests at the device: /index.html, /style.css, /pic.png, /app.js | the app's worker and the wrapper were not involved: 2 appsw events in total
+reload of the wrapper (at the app): new requests at the device: /index.html, /style.css, /pic.png, /app.js | events: appsw-who, kept, appsw-to-document-host, kept-fetched
+PDF        | opened in a tab of its own | content-type: application/pdf | content-security-policy: undefined | frames: 3 | requests at the device: 1 | requests at the document host: 0 | wrapper events: 0 | every response seen for it: 200 csp=none fromSW=true type=document ; 200 csp=none fromSW=false type=document
+image      | opened in a tab of its own | content-type: image/png | content-security-policy: sandbox allow-scripts | frames: 1 | requests at the device: 1 | requests at the document host: 0 | wrapper events: 0 | every response seen for it: 200 csp=sandbox allow-scripts fromSW=true type=document
+plain text | opened in a tab of its own | content-type: text/plain; charset=utf-8 | content-security-policy: sandbox allow-scripts | frames: 1 | requests at the device: 1 | requests at the document host: 0 | wrapper events: 0 | every response seen for it: 200 csp=sandbox allow-scripts fromSW=true type=document
+plain text in an iframe of the app's page | frame url: http://a.localhost:34141/_zaet/desk/files/data.txt | appsw events: ["appsw-who:","appsw-confined-direct:"]
+trusted service desk/trusted, HTML in an iframe of the app's page: {"origin":"http://a.localhost:34141","sameOriginAsTheApp":true,"css":"rgb(1, 2, 3)","js":true,"img":24} | requests at the document host: 0 | frames: 3 | appsw events: ["appsw-direct:true","appsw-direct:true","appsw-direct:true","appsw-direct:true"]
+
+################ node p3.mjs
+=== way X: the same path as at the app
+relative URLs, the whole tour of point 1: all steps worked | location.pathname of the report: /_zaet/desk/files/index.html (the app's URL was /_zaet/desk/files/index.html)
+root.html (script /assets/app.js, style /style.css, image /pic.png, all root-relative): {"path":"/_zaet/desk/files/root.html","assetScriptRan":false,"assetPath":null,"styled":"rgb(0, 0, 0)","image":0}
+   requests that went to the document host's own server for it: ["/_zaet-host/relay.html","/style.css","/pic.png","/assets/app.js"] | device saw: /root.html
+   click a root-relative link /index.html     -> {"path":"/index.html","title":"","text":"document host: 404 (no worker answered /"}
+   click a root-relative GET form /search?q=  -> {"path":"/search?q=root","title":"","text":"document host: 404 (no worker answered /"}
+   click a link whose answer is 302 Location: /sub/page.html (root-relative redirect) -> {"path":"/redir","title":"","text":"document host: 404 (no worker answered /"}
+   click a link whose answer is 302 Location: sub/page.html (relative redirect)       -> {"path":"/redir-rel","title":"","text":"document host: 404 (no worker answered /"}
+   from index.html, a relative URL 'redir' whose answer is 302 Location: /sub/page.html (root-relative redirect, reached by a URL that works) -> {"path":"/_zaet/desk/files/sub/page.html","title":"sub page","styled":"rgb(1, 2, 3)"}
+   fetch from the report:  {"/_zaet-host/relay.html":"200 <!doctype html><title>relay</title><","/_zaet/desk/other/secret.txt":"403 this port is for desk/files","/secret.txt":"404 document host: 404 (no worker answer","/_zaet/desk/files/secret.txt":"200 SECRET-OF-desk/files"}
+=== way Y: the service at the root of its own host
+relative URLs, the whole tour of point 1: all steps worked | location.pathname of the report: /index.html (the app's URL was /_zaet/desk/files/index.html)
+root.html (script /assets/app.js, style /style.css, image /pic.png, all root-relative): {"path":"/root.html","assetScriptRan":true,"assetPath":"/assets/app.js","styled":"rgb(1, 2, 3)","image":24}
+   requests that went to the document host's own server for it: ["/_zaet-host/relay.html"] | device saw: /root.html, /style.css, /pic.png, /assets/app.js
+   click a root-relative link /index.html     -> {"path":"/index.html","title":"coverage report","text":"Coverage report  lines 91%, branches 78%"}
+   click a root-relative GET form /search?q=  -> {"path":"/search?q=root","title":"search","text":"search  q=root  back"}
+   click a link whose answer is 302 Location: /sub/page.html (root-relative redirect) -> {"path":"/sub/page.html","title":"sub page","text":"a sub page  the page in the subfolder  b"}
+   click a link whose answer is 302 Location: sub/page.html (relative redirect)       -> {"path":"/sub/page.html","title":"sub page","text":"a sub page  the page in the subfolder  b"}
+   from index.html, a relative URL 'redir' whose answer is 302 Location: /sub/page.html (root-relative redirect, reached by a URL that works) -> {"path":"/sub/page.html","title":"sub page","styled":"rgb(1, 2, 3)"}
+   fetch from the report:  {"/_zaet-host/relay.html":"200 <!doctype html><title>relay</title><","/_zaet/desk/other/secret.txt":"404 device: no such file /_zaet/desk/oth","/secret.txt":"200 SECRET-OF-desk/files","/_zaet/desk/files/secret.txt":"404 device: no such file /_zaet/desk/fil"}
+
+################ node p4.mjs site y
+=== point 4 | variant=site pathMode=y | the report is probes.html of desk/files; desk/other and its worker are alive at http://sodk5imwl2s2b4lqp76oq…
+  own service, fetch POST                                                                  -> 200 <!doctype html><meta charset=utf-8><title>su
+  own service, fetch PUT                                                                   -> 200 <!doctype html><meta charset=utf-8><title>su
+  own service, fetch DELETE                                                                -> 200 SECRET-OF-desk/files
+  own service, a Worker made from a file of the service                                    -> started
+  other service, same tunnel: fetch of the app's path /_zaet/desk/other/secret.txt at its own host -> 404 device: no such file /_zaet/desk/other/secre
+  other tunnel: fetch /_zaet/lap/files/secret.txt at its own host                          -> 404 device: no such file /_zaet/lap/files/secret
+  other service's own host, fetch (cors)                                                   -> ERR TypeError: Failed to fetch
+  other service's own host, fetch (no-cors)                                                -> opaque 0
+  other tunnel's host, fetch (no-cors)                                                     -> opaque 0
+  the app's own server, /_zaet/desk/other/secret.txt, fetch with credentials               -> ERR TypeError: Failed to fetch
+  the app's own server, /cookies, fetch with credentials                                   -> 200 ok
+  a service worker that the device supplies (register /evil-sw.js)                         -> ERR TypeError: Failed to register a ServiceWorker for scope ('http://5c4pkjfnllf6o4wa
+  SharedWorker at the app (new SharedWorker(A/shared.js))                                  -> ERR SecurityError: Failed to construct 'SharedWorker': Script at 'http://a.localhost:3306
+  device saw during these probes: POST desk/files /submit ; PUT desk/files /submit ; DELETE desk/files /secret.txt ; GET desk/files /app.js ; GET desk/files /_zaet/desk/other/secret.txt ; GET desk/files /_zaet/lap/files/secret.txt
+  app server saw (misses and cookies): ["GET /_zaet/desk/other/secret.txt"] | /cookies requests: [{"site":"cross-site","cookie":null}]
+  nested iframe at the other service's own host                                            -> loaded, unreadable | device saw: ["GET desk/other /secret.txt"]
+  nested iframe at the app's URL /_zaet/desk/other/secret.txt                              -> loaded, unreadable | device saw: []
+  taking the relay's port, as e8: {"reachedRelay":true,"tookPort":true,"ownService":"200 (stream)","otherServiceByAppPath":"404 (stream)","otherTunnelByAppPath":"404 (stream)"}
+  shared worker refusals: []
+  parent.parent.document                                                       -> ERR SecurityError
+  parent.document (the wrapper)                                                -> ERR SecurityError
+  top.location.href read                                                       -> ERR SecurityError
+  parent.parent.localStorage                                                   -> ERR SecurityError
+  parent.parent.frames.length (allowed cross-origin)                           -> 2
+  parent.frames.length (the wrapper's frames)                                  -> 2
+  parent.frames[1].document.title (the relay: same origin as the report)       -> relay
+  window.origin                                                                -> http://5c4pkjfnllf6o4waxrftodxgjr6e6ealgryat6vcwsavsgwijxhq.b.localhost:44693
+  localStorage of its own (not the app's)                                      -> http://5c4pkjfnllf6o4waxrftodxgjr6e6ealgryat6vcwsavsgwijxhq.b.localhost:44693 has 1 key
+  at the wrapper, after the report posted relay-ready, need-port, relay-gave to parent: {"phase":"done","ignored":[{"origin":"http://5c4pkjfnllf6o4waxrftodxgjr6e6ealgryat6vcwsavsgwijxhq.b.localhost:44693","fromReport":true,"type":"relay-ready"},{"origin":"http://5c4pkjfnllf6o4waxrftodxgjr6e6ealgryat6vcwsavsgwijxhq.b.localhost:44693","fromReport":true,"type":"need-port"},{"origin":"http://5c4pkjfnllf6o4waxrftodxgjr6e6ealgryat6vcwsavsgwijxhq.b.localhost:44693","fromReport":true,"type":"relay-gave"}]}
+  at the app's page, after parent.parent.postMessage: [{"origin":"http://5c4pkjfnllf6o4waxrftodxgjr6e6ealgryat6vcwsavsgwijxhq.b.localhost:44693","data":{"type":"hello-app"},"source":"frames[0] of an iframe (the report)"}]
+  at the report, after the app posted to frames[0]: [{"origin":"http://a.localhost:44995","data":{"from":"the app"},"sourceIsTop":true,"sourceIsParent":false}]
+  the app reaching into the report by frames[0]: ERR SecurityError | frames[0] is the report: ERR SecurityError
+  cookies the app's server received from the report: [{"path":"/cookies?strict-probe","site":"cross-site","cookie":null},{"path":"/cookies?after-toss","site":"cross-site","cookie":null}]
+  toss a cookie for the app's host (Domain=a.localhost): {"tossAttempt":"document.cookie accepted: "} | the app page then reads document.cookie = "sid_domain=Dm"
+--- the wrapper's sandbox as designed; the report is in an iframe of the app's page
+  without a click (the page's own script, at load): {"open":"null","top":"SecurityError","parent":"SecurityError"} | new windows: 0 | downloads: 0 | top is still http://a.localhost/
+  with a real mouse click on a button or link (Playwright locator.click, trusted input events): {"window.open":{"newWindows":0,"downloads":0,"topNow":"http://a.localhost/","reportFrameStillThere":true},"target=_blank link":{"newWindows":0,"downloads":0,"topNow":"http://a.localhost/","reportFrameStillThere":true},"download link":{"newWindows":0,"downloads":0,"topNow":"http://a.localhost/","reportFrameStillThere":true},"parent.location":{"newWindows":0,"downloads":0,"topNow":"http://a.localhost/","reportFrameStillThere":true},"top.location":{"newWindows":0,"downloads":0,"topNow":"http://a.localhost/","reportFrameStillThere":true}} | the page's own record: {"open":"null","parent":"SecurityError","top":"SecurityError"}
+  window.open from frame.evaluate (Playwright's evaluate carries a user gesture): null | new windows: 0
+--- the wrapper's sandbox as designed; the report is in a tab of its own
+  without a click (the page's own script, at load): {"open":"null","top":"SecurityError","parent":"SecurityError"} | new windows: 0 | downloads: 0 | top is still http://a.localhost/_zaet/desk/files/probes.html
+  with a real mouse click on a button or link (Playwright locator.click, trusted input events): {"window.open":{"newWindows":0,"downloads":0,"topNow":"http://a.localhost/_zaet/desk/files/probes.html","reportFrameStillThere":true},"target=_blank link":{"newWindows":0,"downloads":0,"topNow":"http://a.localhost/_zaet/desk/files/probes.html","reportFrameStillThere":true},"download link":{"newWindows":0,"downloads":0,"topNow":"http://a.localhost/_zaet/desk/files/probes.html","reportFrameStillThere":true},"parent.location":{"newWindows":0,"downloads":0,"topNow":"http://a.localhost/_zaet/desk/files/probes.html","reportFrameStillThere":true},"top.location":{"newWindows":0,"downloads":0,"topNow":"http://a.localhost/_zaet/desk/files/probes.html","reportFrameStillThere":true}} | the page's own record: {"open":"null","parent":"SecurityError","top":"SecurityError"}
+  window.open from frame.evaluate (Playwright's evaluate carries a user gesture): null | new windows: 0
+--- CONTROL: sandbox with popups, downloads and top navigation by user activation allowed; the report is in an iframe of the app's page
+  without a click (the page's own script, at load): {"open":"[object Window]","top":"SecurityError","parent":"SecurityError"} | new windows: 1 | downloads: 0 | top is still http://a.localhost/
+  with a real mouse click on a button or link (Playwright locator.click, trusted input events): {"window.open":{"newWindows":1,"downloads":0,"topNow":"http://a.localhost/","reportFrameStillThere":true},"target=_blank link":{"newWindows":1,"downloads":0,"topNow":"http://a.localhost/","reportFrameStillThere":true},"download link":{"newWindows":0,"downloads":1,"topNow":"http://a.localhost/","reportFrameStillThere":true},"parent.location":{"newWindows":0,"downloads":0,"topNow":"http://a.localhost/","reportFrameStillThere":true},"top.location":{"newWindows":0,"downloads":0,"topNow":"http://c.localhost/__top-hit","reportFrameStillThere":false,"topWentTo":"http://c.localhost/__top-hit"}} | the page's own record: undefined
+  window.open from frame.evaluate (Playwright's evaluate carries a user gesture): undefined | new windows: 3
+--- WITH THE GUARD (the worker at each host answers a navigation only if its referrer is its own origin or the app's): nested iframe at the other service's host -> unreadable | device saw: [] | refusals at the document host: 1
+    WITH THE GUARD: nested iframe at the app's URL /_zaet/desk/other/secret.txt -> loaded | device saw: [] | refusals by the app's worker: 0
+    with the guard on, the whole tour of point 1: all steps worked | a reload of the report frame: {"js":true,"color":"rgb(1, 2, 3)"} | refusals so far: 1
+
+################ node p4.mjs sub y
+=== point 4 | variant=sub pathMode=y | the report is probes.html of desk/files; desk/other and its worker are alive at http://sodk5imwl2s2b4lqp76oq…
+  own service, fetch POST                                                                  -> 200 <!doctype html><meta charset=utf-8><title>su
+  own service, fetch PUT                                                                   -> 200 <!doctype html><meta charset=utf-8><title>su
+  own service, fetch DELETE                                                                -> 200 SECRET-OF-desk/files
+  own service, a Worker made from a file of the service                                    -> started
+  other service, same tunnel: fetch of the app's path /_zaet/desk/other/secret.txt at its own host -> 404 device: no such file /_zaet/desk/other/secre
+  other tunnel: fetch /_zaet/lap/files/secret.txt at its own host                          -> 404 device: no such file /_zaet/lap/files/secret
+  other service's own host, fetch (cors)                                                   -> ERR TypeError: Failed to fetch
+  other service's own host, fetch (no-cors)                                                -> opaque 0
+  other tunnel's host, fetch (no-cors)                                                     -> opaque 0
+  the app's own server, /_zaet/desk/other/secret.txt, fetch with credentials               -> ERR TypeError: Failed to fetch
+  the app's own server, /cookies, fetch with credentials                                   -> 200 ok
+  a service worker that the device supplies (register /evil-sw.js)                         -> ERR TypeError: Failed to register a ServiceWorker for scope ('http://5c4pkjfnllf6o4wa
+  SharedWorker at the app (new SharedWorker(A/shared.js))                                  -> ERR SecurityError: Failed to construct 'SharedWorker': Script at 'http://a.localhost:3475
+  device saw during these probes: POST desk/files /submit ; PUT desk/files /submit ; DELETE desk/files /secret.txt ; GET desk/files /app.js ; GET desk/files /_zaet/desk/other/secret.txt ; GET desk/files /_zaet/lap/files/secret.txt
+  app server saw (misses and cookies): ["GET /_zaet/desk/other/secret.txt"] | /cookies requests: [{"site":"same-site","cookie":"sid_strict=S; sid_lax=L; sid_domain=Dm"}]
+  nested iframe at the other service's own host                                            -> loaded, unreadable | device saw: ["GET desk/other /secret.txt"]
+  nested iframe at the app's URL /_zaet/desk/other/secret.txt                              -> loaded, unreadable | device saw: ["GET desk/other /secret.txt"]
+  taking the relay's port, as e8: {"reachedRelay":true,"tookPort":true,"ownService":"200 (stream)","otherServiceByAppPath":"404 (stream)","otherTunnelByAppPath":"404 (stream)"}
+  shared worker refusals: []
+  parent.parent.document                                                       -> ERR SecurityError
+  parent.document (the wrapper)                                                -> ERR SecurityError
+  top.location.href read                                                       -> ERR SecurityError
+  parent.parent.localStorage                                                   -> ERR SecurityError
+  parent.parent.frames.length (allowed cross-origin)                           -> 2
+  parent.frames.length (the wrapper's frames)                                  -> 2
+  parent.frames[1].document.title (the relay: same origin as the report)       -> relay
+  window.origin                                                                -> http://5c4pkjfnllf6o4waxrftodxgjr6e6ealgryat6vcwsavsgwijxhq.a.localhost:42039
+  localStorage of its own (not the app's)                                      -> http://5c4pkjfnllf6o4waxrftodxgjr6e6ealgryat6vcwsavsgwijxhq.a.localhost:42039 has 1 key
+  at the wrapper, after the report posted relay-ready, need-port, relay-gave to parent: {"phase":"done","ignored":[{"origin":"http://5c4pkjfnllf6o4waxrftodxgjr6e6ealgryat6vcwsavsgwijxhq.a.localhost:42039","fromReport":true,"type":"relay-ready"},{"origin":"http://5c4pkjfnllf6o4waxrftodxgjr6e6ealgryat6vcwsavsgwijxhq.a.localhost:42039","fromReport":true,"type":"need-port"},{"origin":"http://5c4pkjfnllf6o4waxrftodxgjr6e6ealgryat6vcwsavsgwijxhq.a.localhost:42039","fromReport":true,"type":"relay-gave"}]}
+  at the app's page, after parent.parent.postMessage: [{"origin":"http://5c4pkjfnllf6o4waxrftodxgjr6e6ealgryat6vcwsavsgwijxhq.a.localhost:42039","data":{"type":"hello-app"},"source":"frames[0] of an iframe (the report)"}]
+  at the report, after the app posted to frames[0]: [{"origin":"http://a.localhost:43251","data":{"from":"the app"},"sourceIsTop":true,"sourceIsParent":false}]
+  the app reaching into the report by frames[0]: ERR SecurityError | frames[0] is the report: ERR SecurityError
+  cookies the app's server received from the report: [{"path":"/cookies?strict-probe","site":"same-site","cookie":"sid_strict=S; sid_lax=L; sid_domain=Dm"},{"path":"/cookies?after-toss","site":"same-site","cookie":"sid_strict=S; sid_lax=L; sid_domain=Dm; tossed=1"}]
+  toss a cookie for the app's host (Domain=a.localhost): {"tossAttempt":"document.cookie accepted: sid_domain=Dm; tossed=1"} | the app page then reads document.cookie = "sid_domain=Dm; tossed=1"
+--- the wrapper's sandbox as designed; the report is in an iframe of the app's page
+  without a click (the page's own script, at load): {"open":"null","top":"SecurityError","parent":"SecurityError"} | new windows: 0 | downloads: 0 | top is still http://a.localhost/
+  with a real mouse click on a button or link (Playwright locator.click, trusted input events): {"window.open":{"newWindows":0,"downloads":0,"topNow":"http://a.localhost/","reportFrameStillThere":true},"target=_blank link":{"newWindows":0,"downloads":0,"topNow":"http://a.localhost/","reportFrameStillThere":true},"download link":{"newWindows":0,"downloads":0,"topNow":"http://a.localhost/","reportFrameStillThere":true},"parent.location":{"newWindows":0,"downloads":0,"topNow":"http://a.localhost/","reportFrameStillThere":true},"top.location":{"newWindows":0,"downloads":0,"topNow":"http://a.localhost/","reportFrameStillThere":true}} | the page's own record: {"open":"null","parent":"SecurityError","top":"SecurityError"}
+  window.open from frame.evaluate (Playwright's evaluate carries a user gesture): null | new windows: 0
+--- the wrapper's sandbox as designed; the report is in a tab of its own
+  without a click (the page's own script, at load): {"open":"null","top":"SecurityError","parent":"SecurityError"} | new windows: 0 | downloads: 0 | top is still http://a.localhost/_zaet/desk/files/probes.html
+  with a real mouse click on a button or link (Playwright locator.click, trusted input events): {"window.open":{"newWindows":0,"downloads":0,"topNow":"http://a.localhost/_zaet/desk/files/probes.html","reportFrameStillThere":true},"target=_blank link":{"newWindows":0,"downloads":0,"topNow":"http://a.localhost/_zaet/desk/files/probes.html","reportFrameStillThere":true},"download link":{"newWindows":0,"downloads":0,"topNow":"http://a.localhost/_zaet/desk/files/probes.html","reportFrameStillThere":true},"parent.location":{"newWindows":0,"downloads":0,"topNow":"http://a.localhost/_zaet/desk/files/probes.html","reportFrameStillThere":true},"top.location":{"newWindows":0,"downloads":0,"topNow":"http://a.localhost/_zaet/desk/files/probes.html","reportFrameStillThere":true}} | the page's own record: {"open":"null","parent":"SecurityError","top":"SecurityError"}
+  window.open from frame.evaluate (Playwright's evaluate carries a user gesture): null | new windows: 0
+--- CONTROL: sandbox with popups, downloads and top navigation by user activation allowed; the report is in an iframe of the app's page
+  without a click (the page's own script, at load): {"open":"[object Window]","top":"SecurityError","parent":"SecurityError"} | new windows: 1 | downloads: 0 | top is still http://a.localhost/
+  with a real mouse click on a button or link (Playwright locator.click, trusted input events): {"window.open":{"newWindows":1,"downloads":0,"topNow":"http://a.localhost/","reportFrameStillThere":true},"target=_blank link":{"newWindows":1,"downloads":0,"topNow":"http://a.localhost/","reportFrameStillThere":true},"download link":{"newWindows":0,"downloads":1,"topNow":"http://a.localhost/","reportFrameStillThere":true},"parent.location":{"newWindows":0,"downloads":0,"topNow":"http://a.localhost/","reportFrameStillThere":true},"top.location":{"newWindows":0,"downloads":0,"topNow":"http://c.localhost/__top-hit","reportFrameStillThere":false,"topWentTo":"http://c.localhost/__top-hit"}} | the page's own record: undefined
+  window.open from frame.evaluate (Playwright's evaluate carries a user gesture): undefined | new windows: 3
+--- WITH THE GUARD (the worker at each host answers a navigation only if its referrer is its own origin or the app's): nested iframe at the other service's host -> unreadable | device saw: [] | refusals at the document host: 1
+    WITH THE GUARD: nested iframe at the app's URL /_zaet/desk/other/secret.txt -> loaded | device saw: [] | refusals by the app's worker: 1
+    with the guard on, the whole tour of point 1: all steps worked | a reload of the report frame: {"js":true,"color":"rgb(1, 2, 3)"} | refusals so far: 1
+
+################ node p4.mjs site x
+=== point 4 | variant=site pathMode=x | the report is probes.html of desk/files; desk/other and its worker are alive at http://sodk5imwl2s2b4lqp76oq…
+  own service, fetch POST                                                                  -> 200 <!doctype html><meta charset=utf-8><title>su
+  own service, fetch PUT                                                                   -> 200 <!doctype html><meta charset=utf-8><title>su
+  own service, fetch DELETE                                                                -> 200 SECRET-OF-desk/files
+  own service, a Worker made from a file of the service                                    -> started
+  other service, same tunnel: fetch of the app's path /_zaet/desk/other/secret.txt at its own host -> 403 this port is for desk/files
+  other tunnel: fetch /_zaet/lap/files/secret.txt at its own host                          -> 403 this port is for desk/files
+  other service's own host, fetch (cors)                                                   -> ERR TypeError: Failed to fetch
+  other service's own host, fetch (no-cors)                                                -> opaque 0
+  other tunnel's host, fetch (no-cors)                                                     -> opaque 0
+  the app's own server, /_zaet/desk/other/secret.txt, fetch with credentials               -> ERR TypeError: Failed to fetch
+  the app's own server, /cookies, fetch with credentials                                   -> 200 ok
+  a service worker that the device supplies (register /evil-sw.js)                         -> ERR TypeError: Failed to register a ServiceWorker for scope ('http://5c4pkjfnllf6o4wa
+  SharedWorker at the app (new SharedWorker(A/shared.js))                                  -> ERR SecurityError: Failed to construct 'SharedWorker': Script at 'http://a.localhost:3830
+  device saw during these probes: POST desk/files /submit ; PUT desk/files /submit ; DELETE desk/files /secret.txt ; GET desk/files /app.js
+  app server saw (misses and cookies): ["GET /_zaet/desk/other/secret.txt"] | /cookies requests: [{"site":"cross-site","cookie":null}]
+  nested iframe at the other service's own host                                            -> loaded, unreadable | device saw: ["GET desk/other /secret.txt"]
+  nested iframe at the app's URL /_zaet/desk/other/secret.txt                              -> loaded, unreadable | device saw: []
+  taking the relay's port, as e8: {"reachedRelay":true,"tookPort":true,"ownService":"200 (stream)","otherServiceByAppPath":"403 this port is for desk/files","otherTunnelByAppPath":"403 this port is for desk/files"}
+  shared worker refusals: [{"t":462,"who":"shared","ev":"refused","asked":"/_zaet/desk/other/secret.txt","tiedTo":"desk/files"},{"t":462,"who":"shared","ev":"refused","asked":"/_zaet/lap/files/secret.txt","tiedTo":"desk/files"}]
+  parent.parent.document                                                       -> ERR SecurityError
+  parent.document (the wrapper)                                                -> ERR SecurityError
+  top.location.href read                                                       -> ERR SecurityError
+  parent.parent.localStorage                                                   -> ERR SecurityError
+  parent.parent.frames.length (allowed cross-origin)                           -> 2
+  parent.frames.length (the wrapper's frames)                                  -> 2
+  parent.frames[1].document.title (the relay: same origin as the report)       -> relay
+  window.origin                                                                -> http://5c4pkjfnllf6o4waxrftodxgjr6e6ealgryat6vcwsavsgwijxhq.b.localhost:38961
+  localStorage of its own (not the app's)                                      -> http://5c4pkjfnllf6o4waxrftodxgjr6e6ealgryat6vcwsavsgwijxhq.b.localhost:38961 has 1 key
+  at the wrapper, after the report posted relay-ready, need-port, relay-gave to parent: {"phase":"done","ignored":[{"origin":"http://5c4pkjfnllf6o4waxrftodxgjr6e6ealgryat6vcwsavsgwijxhq.b.localhost:38961","fromReport":true,"type":"relay-ready"},{"origin":"http://5c4pkjfnllf6o4waxrftodxgjr6e6ealgryat6vcwsavsgwijxhq.b.localhost:38961","fromReport":true,"type":"need-port"},{"origin":"http://5c4pkjfnllf6o4waxrftodxgjr6e6ealgryat6vcwsavsgwijxhq.b.localhost:38961","fromReport":true,"type":"relay-gave"}]}
+  at the app's page, after parent.parent.postMessage: [{"origin":"http://5c4pkjfnllf6o4waxrftodxgjr6e6ealgryat6vcwsavsgwijxhq.b.localhost:38961","data":{"type":"hello-app"},"source":"frames[0] of an iframe (the report)"}]
+  at the report, after the app posted to frames[0]: [{"origin":"http://a.localhost:38185","data":{"from":"the app"},"sourceIsTop":true,"sourceIsParent":false}]
+  the app reaching into the report by frames[0]: ERR SecurityError | frames[0] is the report: ERR SecurityError
+  cookies the app's server received from the report: [{"path":"/cookies?strict-probe","site":"cross-site","cookie":null},{"path":"/cookies?after-toss","site":"cross-site","cookie":null}]
+  toss a cookie for the app's host (Domain=a.localhost): {"tossAttempt":"document.cookie accepted: "} | the app page then reads document.cookie = "sid_domain=Dm"
+--- the wrapper's sandbox as designed; the report is in an iframe of the app's page
+  without a click (the page's own script, at load): {"open":"null","top":"SecurityError","parent":"SecurityError"} | new windows: 0 | downloads: 0 | top is still http://a.localhost/
+  with a real mouse click on a button or link (Playwright locator.click, trusted input events): {"window.open":{"newWindows":0,"downloads":0,"topNow":"http://a.localhost/","reportFrameStillThere":true},"target=_blank link":{"newWindows":0,"downloads":0,"topNow":"http://a.localhost/","reportFrameStillThere":true},"download link":{"newWindows":0,"downloads":0,"topNow":"http://a.localhost/","reportFrameStillThere":true},"parent.location":{"newWindows":0,"downloads":0,"topNow":"http://a.localhost/","reportFrameStillThere":true},"top.location":{"newWindows":0,"downloads":0,"topNow":"http://a.localhost/","reportFrameStillThere":true}} | the page's own record: {"open":"null","parent":"SecurityError","top":"SecurityError"}
+  window.open from frame.evaluate (Playwright's evaluate carries a user gesture): null | new windows: 0
+--- the wrapper's sandbox as designed; the report is in a tab of its own
+  without a click (the page's own script, at load): {"open":"null","top":"SecurityError","parent":"SecurityError"} | new windows: 0 | downloads: 0 | top is still http://a.localhost/_zaet/desk/files/probes.html
+  with a real mouse click on a button or link (Playwright locator.click, trusted input events): {"window.open":{"newWindows":0,"downloads":0,"topNow":"http://a.localhost/_zaet/desk/files/probes.html","reportFrameStillThere":true},"target=_blank link":{"newWindows":0,"downloads":0,"topNow":"http://a.localhost/_zaet/desk/files/probes.html","reportFrameStillThere":true},"download link":{"newWindows":0,"downloads":0,"topNow":"http://a.localhost/_zaet/desk/files/probes.html","reportFrameStillThere":true},"parent.location":{"newWindows":0,"downloads":0,"topNow":"http://a.localhost/_zaet/desk/files/probes.html","reportFrameStillThere":true},"top.location":{"newWindows":0,"downloads":0,"topNow":"http://a.localhost/_zaet/desk/files/probes.html","reportFrameStillThere":true}} | the page's own record: {"open":"null","parent":"SecurityError","top":"SecurityError"}
+  window.open from frame.evaluate (Playwright's evaluate carries a user gesture): null | new windows: 0
+--- CONTROL: sandbox with popups, downloads and top navigation by user activation allowed; the report is in an iframe of the app's page
+  without a click (the page's own script, at load): {"open":"[object Window]","top":"SecurityError","parent":"SecurityError"} | new windows: 1 | downloads: 0 | top is still http://a.localhost/
+  with a real mouse click on a button or link (Playwright locator.click, trusted input events): {"window.open":{"newWindows":1,"downloads":0,"topNow":"http://a.localhost/","reportFrameStillThere":true},"target=_blank link":{"newWindows":1,"downloads":0,"topNow":"http://a.localhost/","reportFrameStillThere":true},"download link":{"newWindows":0,"downloads":1,"topNow":"http://a.localhost/","reportFrameStillThere":true},"parent.location":{"newWindows":0,"downloads":0,"topNow":"http://a.localhost/","reportFrameStillThere":true},"top.location":{"newWindows":0,"downloads":0,"topNow":"http://c.localhost/__top-hit","reportFrameStillThere":false,"topWentTo":"http://c.localhost/__top-hit"}} | the page's own record: undefined
+  window.open from frame.evaluate (Playwright's evaluate carries a user gesture): undefined | new windows: 3
+--- WITH THE GUARD (the worker at each host answers a navigation only if its referrer is its own origin or the app's): nested iframe at the other service's host -> unreadable | device saw: [] | refusals at the document host: 1
+    WITH THE GUARD: nested iframe at the app's URL /_zaet/desk/other/secret.txt -> loaded | device saw: [] | refusals by the app's worker: 0
+    with the guard on, the whole tour of point 1: all steps worked | a reload of the report frame: {"js":true,"color":"rgb(1, 2, 3)"} | refusals so far: 1
+
+################ node p5.mjs site y
+point 5 | variant=site pathMode=y | each attack once, without and with the guard (the proposed change)
+=== guard off
+(a) report navigates its own frame to <other service's host>/…secret.txt -> frame now shows: "SECRET-OF-desk/other" | device saw: ["desk/other/secret.txt"]
+(b) report navigates its own frame to <app>/_zaet/desk/other/index.html -> frames: a.localhost:46301/ | a.localhost:46301/_zaet/desk/other/index.html | <name>.b.localhost:37623/index.html | <name>.b.localhost:37623/_zaet-host/relay.html | a.localhost:46301/_zaet/desk/files/index.html | a.localhost:46301/_zaet/desk/other/index.html | <name>.b.localhost:37623/_zaet-host/relay.html | <name>.b.localhost:37623/index.html | <name>.b.localhost:37623/_zaet-host/relay.html | device saw: ["desk/other/index.html","desk/other/style.css","desk/other/pic.png","desk/other/app.js"] | appsw events: ["appsw-who","appsw-to-document-host"]
+(c) report submits a POST form to <app>/_zaet/desk/other/submit -> device saw: ["POST desk/other/submit","GET desk/other/style.css","GET desk/other/app.js"] | the worker saw: [{"originHeader":"http://5c4pkjfnllf6o4waxrftodxgjr6e6ealgryat6vcwsavsgwijxhq.b.localhost:33295","referrer":"http://<name>.b.localhost:33295/"}]
+(d) report frames the other service's relay, hands it its own port, frames <other host>/evil.html -> {"fromTheOtherServicesStorage":"DATA-OF-SERVICE-OTHER","ourPortWasAsked":1} | device saw: []
+=== guard ON
+(a) report navigates its own frame to <other service's host>/…secret.txt -> frame now shows: "refused: this navigation was not started by this document or by the app's wrapper" | device saw: []
+(b) report navigates its own frame to <app>/_zaet/desk/other/index.html -> frames: a.localhost:46353/ | a.localhost:46353/_zaet/desk/other/index.html | <name>.b.localhost:39773/index.html | <name>.b.localhost:39773/_zaet-host/relay.html | a.localhost:46353/_zaet/desk/files/index.html | a.localhost:46353/_zaet/desk/other/index.html | <name>.b.localhost:39773/_zaet-host/relay.html | device saw: [] | appsw events: ["appsw-refused-navigation-from-doc-host"]
+(c) report submits a POST form to <app>/_zaet/desk/other/submit -> device saw: [] | the worker saw: []
+(d) report frames the other service's relay, hands it its own port, frames <other host>/evil.html -> {"fromTheOtherServicesStorage":"nothing came back","ourPortWasAsked":0} | device saw: []
+=== decision 3 of ADR-0004-004 alone (the worker at the app refuses a form navigation whose Origin is not the app's), nothing else
+(c) report submits a POST form to <app>/_zaet/desk/other/submit -> device saw: []
+(b) with decision 3 alone, the GET navigation to <app>/_zaet/desk/other/index.html -> device saw: ["desk/other/index.html","desk/other/style.css","desk/other/pic.png","desk/other/app.js"]
+
+################ node p5.mjs sub y
+point 5 | variant=sub pathMode=y | each attack once, without and with the guard (the proposed change)
+=== guard off
+(a) report navigates its own frame to <other service's host>/…secret.txt -> frame now shows: "SECRET-OF-desk/other" | device saw: ["desk/other/secret.txt"]
+(b) report navigates its own frame to <app>/_zaet/desk/other/index.html -> frames: a.localhost:45441/ | a.localhost:45441/_zaet/desk/other/index.html | <name>.a.localhost:36489/index.html | <name>.a.localhost:36489/_zaet-host/relay.html | a.localhost:45441/_zaet/desk/files/index.html | a.localhost:45441/_zaet/desk/other/index.html | <name>.a.localhost:36489/_zaet-host/relay.html | <name>.a.localhost:36489/index.html | <name>.a.localhost:36489/_zaet-host/relay.html | device saw: ["desk/other/index.html","desk/other/style.css","desk/other/pic.png","desk/other/app.js"] | appsw events: ["appsw-who","appsw-to-document-host"]
+(c) report submits a POST form to <app>/_zaet/desk/other/submit -> device saw: ["POST desk/other/submit","GET desk/other/style.css","GET desk/other/app.js"] | the worker saw: [{"originHeader":"http://5c4pkjfnllf6o4waxrftodxgjr6e6ealgryat6vcwsavsgwijxhq.a.localhost:44377","referrer":"http://<name>.a.localhost:44377/"}]
+(d) report frames the other service's relay, hands it its own port, frames <other host>/evil.html -> {"fromTheOtherServicesStorage":"DATA-OF-SERVICE-OTHER","ourPortWasAsked":1} | device saw: []
+=== guard ON
+(a) report navigates its own frame to <other service's host>/…secret.txt -> frame now shows: "refused: this navigation was not started by this document or by the app's wrapper" | device saw: []
+(b) report navigates its own frame to <app>/_zaet/desk/other/index.html -> frames: a.localhost:33545/ | a.localhost:33545/_zaet/desk/other/index.html | <name>.a.localhost:42107/index.html | <name>.a.localhost:42107/_zaet-host/relay.html | a.localhost:33545/_zaet/desk/files/index.html | a.localhost:33545/_zaet/desk/other/index.html | <name>.a.localhost:42107/_zaet-host/relay.html | device saw: [] | appsw events: ["appsw-refused-navigation-from-doc-host"]
+(c) report submits a POST form to <app>/_zaet/desk/other/submit -> device saw: [] | the worker saw: []
+(d) report frames the other service's relay, hands it its own port, frames <other host>/evil.html -> {"fromTheOtherServicesStorage":"nothing came back","ourPortWasAsked":0} | device saw: []
+=== decision 3 of ADR-0004-004 alone (the worker at the app refuses a form navigation whose Origin is not the app's), nothing else
+(c) report submits a POST form to <app>/_zaet/desk/other/submit -> device saw: []
+(b) with decision 3 alone, the GET navigation to <app>/_zaet/desk/other/index.html -> device saw: ["desk/other/index.html","desk/other/style.css","desk/other/pic.png","desk/other/app.js"]
+
+################ node p5.mjs site x
+point 5 | variant=site pathMode=x | each attack once, without and with the guard (the proposed change)
+=== guard off
+(a) report navigates its own frame to <other service's host>/…secret.txt -> frame now shows: "SECRET-OF-desk/other" | device saw: ["desk/other/secret.txt"]
+(b) report navigates its own frame to <app>/_zaet/desk/other/index.html -> frames: a.localhost:39287/ | a.localhost:39287/_zaet/desk/other/index.html | <name>.b.localhost:38147/_zaet/desk/other/index.html | <name>.b.localhost:38147/_zaet-host/relay.html | a.localhost:39287/_zaet/desk/files/index.html | a.localhost:39287/_zaet/desk/other/index.html | <name>.b.localhost:38147/_zaet-host/relay.html | <name>.b.localhost:38147/_zaet/desk/other/index.html | <name>.b.localhost:38147/_zaet-host/relay.html | device saw: ["desk/other/index.html","desk/other/style.css","desk/other/pic.png","desk/other/app.js"] | appsw events: ["appsw-who","appsw-to-document-host"]
+(c) report submits a POST form to <app>/_zaet/desk/other/submit -> device saw: ["POST desk/other/submit","GET desk/other/style.css","GET desk/other/app.js"] | the worker saw: [{"originHeader":"http://5c4pkjfnllf6o4waxrftodxgjr6e6ealgryat6vcwsavsgwijxhq.b.localhost:43339","referrer":"http://<name>.b.localhost:43339/"}]
+(d) report frames the other service's relay, hands it its own port, frames <other host>/evil.html -> {"fromTheOtherServicesStorage":"nothing came back","ourPortWasAsked":0} | device saw: []
+=== guard ON
+(a) report navigates its own frame to <other service's host>/…secret.txt -> frame now shows: "refused: this navigation was not started by this document or by the app's wrapper" | device saw: []
+(b) report navigates its own frame to <app>/_zaet/desk/other/index.html -> frames: a.localhost:38233/ | a.localhost:38233/_zaet/desk/other/index.html | <name>.b.localhost:43581/_zaet/desk/other/index.html | <name>.b.localhost:43581/_zaet-host/relay.html | a.localhost:38233/_zaet/desk/files/index.html | a.localhost:38233/_zaet/desk/other/index.html | <name>.b.localhost:43581/_zaet-host/relay.html | device saw: [] | appsw events: ["appsw-refused-navigation-from-doc-host"]
+(c) report submits a POST form to <app>/_zaet/desk/other/submit -> device saw: [] | the worker saw: []
+(d) report frames the other service's relay, hands it its own port, frames <other host>/evil.html -> {"fromTheOtherServicesStorage":"nothing came back","ourPortWasAsked":0} | device saw: []
+=== decision 3 of ADR-0004-004 alone (the worker at the app refuses a form navigation whose Origin is not the app's), nothing else
+(c) report submits a POST form to <app>/_zaet/desk/other/submit -> device saw: []
+(b) with decision 3 alone, the GET navigation to <app>/_zaet/desk/other/index.html -> device saw: ["desk/other/index.html","desk/other/style.css","desk/other/pic.png","desk/other/app.js"]
+
+################ node p6.mjs 10
+=== (a) third-party storage blocked in the browser
+ default profile (Playwright's context)
+   a third-party frame at x.b.localhost, in the app's page: {"localStorage":"ok v","cookie":"set","indexedDB":"ok","serviceWorker":"present","register":"ok"}
+   (control) first-party localStorage works, first-party cookie: sid_domain=Dm; own=1
+ profile whose Preferences set cookie_controls_mode=1 and block_third_party_cookies=true (storage partitioning ON, as in a user's Chromium)
+   a third-party frame at x.b.localhost, in the app's page: {"localStorage":"ok v","cookie":"NOT set","indexedDB":"ok","serviceWorker":"present","register":"ok"}
+   (control) first-party localStorage works, first-party cookie: sid_domain=Dm; own=1
+ the same profile with ThirdPartyStoragePartitioning switched OFF (Playwright's default)
+   a third-party frame at x.b.localhost, in the app's page: {"localStorage":"SecurityError","cookie":"NOT set","indexedDB":"ok","serviceWorker":"present","register":"NotSupportedError: Failed to register a ServiceWorker for scope ('http://x.b.localhost:43731/') with script ('http://x.b.localhost:43731/_zaet-host/sw.js'): The user denied permission to use Service Worker."}
+   (control) first-party localStorage works, first-party cookie: sid_domain=Dm; own=1
+=== third-party cookies blocked (Preferences), storage partitioning ON | remembered between documents: no | 10 runs
+   the wrapper noticed after (ms): 40,42,49,42,79,34,30,26,25,31 (median 40, max 79) | reason: undefined
+   first document shown confined after show() (ms): 146,133,115,101,136,89,89,89,88,95 (median 101, max 146) | shown confined (opaque origin, no styles, no script of the report): 0/10, shown at the document host: 10/10 | requests for index.html at the device: 1
+   second document, another URL, shown confined after (ms): 109,97,62,61,94,62,60,61,60,60 (median 62, max 109) | shown confined: 0/10, at the document host: 10/10 | wrapper tried the document host again: 10/10 | answered directly because the failure was remembered: 0/10
+=== third-party cookies blocked (Preferences), storage partitioning ON | remembered between documents: yes (60 s) | 10 runs
+   the wrapper noticed after (ms): 34,28,33,30,28,33,34,34,31,31 (median 33, max 34) | reason: undefined
+   first document shown confined after show() (ms): 91,86,92,89,90,92,98,93,94,89 (median 92, max 98) | shown confined (opaque origin, no styles, no script of the report): 0/10, shown at the document host: 10/10 | requests for index.html at the device: 1
+   second document, another URL, shown confined after (ms): 64,61,61,59,61,60,61,63,62,60 (median 61, max 64) | shown confined: 0/10, at the document host: 10/10 | wrapper tried the document host again: 10/10 | answered directly because the failure was remembered: 0/10
+=== third-party cookies blocked (Preferences), storage partitioning OFF | remembered between documents: no | 10 runs
+   the wrapper noticed after (ms): 14,13,17,22,16,15,16,18,27,13 (median 16, max 27) | reason: relay says: NotSupportedError: Failed to register a ServiceWorker for scope ('http://5c4pkjfnllf6o4waxrftodxgjr6e6ealgryat6vcwsavsgwijxhq.b.localhost:35479/') with script ('http://5c4pkjfnllf6o4waxrftodxgjr6e6ealgryat6vcwsavsgwijxhq.b.localhost:35479/_zaet-host/sw.js'): The user denied permission to use Service Worker.
+   first document shown confined after show() (ms): 63,70,81,78,66,67,90,87,132,66 (median 78, max 132) | shown confined (opaque origin, no styles, no script of the report): 10/10, shown at the document host: 0/10 | requests for index.html at the device: 1
+   second document, another URL, shown confined after (ms): 57,58,74,114,61,59,139,68,105,59 (median 68, max 139) | shown confined: 10/10, at the document host: 0/10 | wrapper tried the document host again: 10/10 | answered directly because the failure was remembered: 0/10
+=== third-party cookies blocked (Preferences), storage partitioning OFF | remembered between documents: yes (60 s) | 10 runs
+   the wrapper noticed after (ms): 17,22,18,38,25,12,19,19,19,14 (median 19, max 38) | reason: relay says: NotSupportedError: Failed to register a ServiceWorker for scope ('http://5c4pkjfnllf6o4waxrftodxgjr6e6ealgryat6vcwsavsgwijxhq.b.localhost:40979/') with script ('http://5c4pkjfnllf6o4waxrftodxgjr6e6ealgryat6vcwsavsgwijxhq.b.localhost:40979/_zaet-host/sw.js'): The user denied permission to use Service Worker.
+   first document shown confined after show() (ms): 64,93,70,137,138,77,235,87,107,92 (median 93, max 235) | shown confined (opaque origin, no styles, no script of the report): 10/10, shown at the document host: 0/10 | requests for index.html at the device: 1
+   second document, another URL, shown confined after (ms): 31,33,35,63,37,32,33,33,34,42 (median 34, max 63) | shown confined: 10/10, at the document host: 0/10 | wrapper tried the document host again: 0/10 | answered directly because the failure was remembered: 10/10
+=== document host: connection refused | remembered between documents: no | 10 runs
+   the wrapper noticed after (ms): 453,436,452,454,463,436,437,458,462,457 (median 454, max 463) | reason: the relay frame loaded and nothing answered
+   first document shown confined after show() (ms): 523,480,510,520,524,491,505,513,561,516 (median 516, max 561) | shown confined (opaque origin, no styles, no script of the report): 10/10, shown at the document host: 0/10 | requests for index.html at the device: 1
+   second document, another URL, shown confined after (ms): 475,502,504,793,502,503,479,563,510,499 (median 503, max 793) | shown confined: 10/10, at the document host: 0/10 | wrapper tried the document host again: 10/10 | answered directly because the failure was remembered: 0/10
+=== document host: connection refused | remembered between documents: yes (60 s) | 10 runs
+   the wrapper noticed after (ms): 463,456,438,518,457,455,454,459,464,449 (median 457, max 518) | reason: the relay frame loaded and nothing answered
+   first document shown confined after show() (ms): 527,520,488,591,507,503,512,523,577,527 (median 523, max 591) | shown confined (opaque origin, no styles, no script of the report): 10/10, shown at the document host: 0/10 | requests for index.html at the device: 1
+   second document, another URL, shown confined after (ms): 32,32,32,34,30,33,34,34,60,32 (median 33, max 60) | shown confined: 10/10, at the document host: 0/10 | wrapper tried the document host again: 0/10 | answered directly because the failure was remembered: 10/10
+=== document host: a name that does not resolve (*.nxdomain.invalid) | remembered between documents: no | 10 runs
+   the wrapper noticed after (ms): 453,456,437,445,456,439,438,457,454,454 (median 454, max 457) | reason: the relay frame loaded and nothing answered
+   first document shown confined after show() (ms): 497,548,508,503,514,628,491,513,505,512 (median 512, max 628) | shown confined (opaque origin, no styles, no script of the report): 10/10, shown at the document host: 0/10 | requests for index.html at the device: 1
+   second document, another URL, shown confined after (ms): 490,531,540,472,507,601,491,493,491,477 (median 493, max 601) | shown confined: 10/10, at the document host: 0/10 | wrapper tried the document host again: 10/10 | answered directly because the failure was remembered: 0/10
+=== document host: a name that does not resolve (*.nxdomain.invalid) | remembered between documents: yes (60 s) | 10 runs
+   the wrapper noticed after (ms): 453,453,455,456,437,439,437,458,436,441 (median 453, max 458) | reason: the relay frame loaded and nothing answered
+   first document shown confined after show() (ms): 500,501,504,507,489,491,485,509,499,499 (median 500, max 509) | shown confined (opaque origin, no styles, no script of the report): 10/10, shown at the document host: 0/10 | requests for index.html at the device: 1
+   second document, another URL, shown confined after (ms): 33,32,30,32,32,33,32,32,30,32 (median 32, max 33) | shown confined: 10/10, at the document host: 0/10 | wrapper tried the document host again: 0/10 | answered directly because the failure was remembered: 10/10
+=== document host: accepts the connection and never answers | remembered between documents: no | 10 runs
+   the wrapper noticed after (ms): 3000,3001,3000,3001,3000,3000,3001,3001,3001,3000 (median 3001, max 3001) | reason: no answer after 3000 ms
+   first document shown confined after show() (ms): 3066,3061,3057,3048,3052,3064,3051,3052,3053,3058 (median 3057, max 3066) | shown confined (opaque origin, no styles, no script of the report): 10/10, shown at the document host: 0/10 | requests for index.html at the device: 1
+   second document, another URL, shown confined after (ms): 3051,3036,3039,3056,3037,3036,3051,3056,3046,3044 (median 3046, max 3056) | shown confined: 10/10, at the document host: 0/10 | wrapper tried the document host again: 10/10 | answered directly because the failure was remembered: 0/10
+=== document host: accepts the connection and never answers | remembered between documents: yes (60 s) | 10 runs
+   the wrapper noticed after (ms): 3001,3000,3000,3000,3000,3001,3000,3000,3001,3001 (median 3000, max 3001) | reason: no answer after 3000 ms
+   first document shown confined after show() (ms): 3077,3052,3053,3052,3048,3060,3059,3056,3055,3067 (median 3056, max 3077) | shown confined (opaque origin, no styles, no script of the report): 10/10, shown at the document host: 0/10 | requests for index.html at the device: 1
+   second document, another URL, shown confined after (ms): 32,31,33,31,31,32,30,32,33,33 (median 32, max 33) | shown confined: 10/10, at the document host: 0/10 | wrapper tried the document host again: 0/10 | answered directly because the failure was remembered: 10/10
+=== document host: answers 404 for our files | remembered between documents: no | 10 runs
+   the wrapper noticed after (ms): 410,411,411,413,409,410,412,414,411,414 (median 411, max 414) | reason: the relay frame loaded and nothing answered
+   first document shown confined after show() (ms): 462,457,465,472,461,465,468,469,469,466 (median 466, max 472) | shown confined (opaque origin, no styles, no script of the report): 10/10, shown at the document host: 0/10 | requests for index.html at the device: 1
+   second document, another URL, shown confined after (ms): 453,462,452,446,457,445,459,447,452,452 (median 452, max 462) | shown confined: 10/10, at the document host: 0/10 | wrapper tried the document host again: 10/10 | answered directly because the failure was remembered: 0/10
+=== document host: answers 404 for our files | remembered between documents: yes (60 s) | 10 runs
+   the wrapper noticed after (ms): 414,410,415,412,409,412,410,411,412,410 (median 412, max 415) | reason: the relay frame loaded and nothing answered
+   first document shown confined after show() (ms): 468,457,474,467,459,462,452,465,468,467 (median 467, max 474) | shown confined (opaque origin, no styles, no script of the report): 10/10, shown at the document host: 0/10 | requests for index.html at the device: 1
+   second document, another URL, shown confined after (ms): 32,32,32,29,32,32,31,32,31,32 (median 32, max 32) | shown confined: 10/10, at the document host: 0/10 | wrapper tried the document host again: 0/10 | answered directly because the failure was remembered: 10/10
+
+################ node p6x.mjs
+--- document host refusing, remembered=false: the first document is shown confined at /_zaet/desk/files/index.html
+    after the click: {"url":"/_zaet/desk/files/sub/page.html","origin":"null","text":"a sub page | the page in the subfolder | back to the index","css":"rgb(0, 0, 0)"} | wrapper attempts at the document host: 2 | appsw: appsw-who,appsw-to-document-host,appsw-who,appsw-confined-direct,appsw-who,appsw-to-document-host,appsw-who,appsw-confined-direct
+--- document host refusing, remembered=true: the first document is shown confined at /_zaet/desk/files/index.html
+    after the click: {"url":"/_zaet/desk/files/sub/page.html","origin":"null","text":"a sub page | the page in the subfolder | back to the index","css":"rgb(0, 0, 0)"} | wrapper attempts at the document host: 1 | appsw: appsw-who,appsw-to-document-host,appsw-who,appsw-confined-direct,appsw-who,appsw-confined-direct
+
+################ node p7.mjs
+=== names: SHA-256 of broker, person, tunnel, service, in base 32, lower case (each is 52 characters, a DNS label allows 63)
+   alice, desk, files         5c4pkjfnllf6o4waxrftodxgjr6e6ealgryat6vcwsavsgwijxhq  (52)
+   bob,   desk, files         qr7azfpfsla5ieesfvwsioboge7275zh4kvtdxh6ionfbmt64pza  (52)
+   alice, desk, other         sodk5imwl2s2b4lqp76oqxsmsadjniklqwt3pnyfhz2m6gm27agq  (52)
+   alice, lap,  files         urnj2ige2h33jkntwnlm4hcpksbl7yhbryxg3dmprupoajzngczq  (52)
+   alice at another broker    sc4naukiu76ftoklaaxv7kddfcy6bogeawtzffs7bp5tedpd67yq  (52)
+   all five differ: true
+=== one browser (one context, one SharedWorker), one person at a time
+   alice's report is at the name for alice and wrote localStorage note='alice's note'
+   bob's report is at the name for bob | what it reads of localStorage note: null
+   alice again: her localStorage note is "alice's note" (bob wrote his own at his name)
+   shared worker, who the wrapper believed each time: [] (none means every wrapper found its person)
+=== both people signed in at once (two tabs of one browser), the wrapper of a frame and of a tab
+   alice's page, a frame, as ADR-0004-005 decision 6 has it (the one person signed in over all tabs): "sign-in needed (2 people are signed in) | phase sign-in needed"
+   event.clientId that the worker saw on the frame's navigation (so it cannot tell which tab embeds it): [{"clientId":"(empty)"},{"clientId":"(empty)"}]
+   CHANGE: the wrapper in a frame asks the page that embeds it (same origin) who it is. Both signed in at once: alice's frame is at alice's name | bob's frame is at bob's name
+   CHANGE: a link opened in a tab of its own, both signed in: the tab shows "sign-in needed (2 people are signed in) | phase sign-in needed" (a request that leads to no tab: decision 6 holds, 401 'sign-in needed')
+
+################ node p8.mjs 10
+=== a worker stopped (CDP ServiceWorker.stopWorker) with a report open, then the next link: 10 runs each
+  stopped only the worker at the document host (workers stopped per run: 1): next link worked 10/10, ms 152,131,140,166,129,128,134,159,144,149 (median 144) | next part (fetch) status 200 | the app's page was asked for a new port (by the app's worker): 0,0,0,0,0,0,0,0,0,0 | the wrapper was asked for a new port (by the relay, for the worker at the document host): 1,1,1,1,1,1,1,1,1,1 | a new report opened by the app afterwards worked 10/10
+  stopped only the app's own worker (workers stopped per run: 1): next link worked 10/10, ms 134,126,117,137,159,154,128,137,173,134 (median 137) | next part (fetch) status 200 | the app's page was asked for a new port (by the app's worker): 1,1,1,1,1,1,1,1,1,1 | the wrapper was asked for a new port (by the relay, for the worker at the document host): 0,0,0,0,0,0,0,0,0,0 | a new report opened by the app afterwards worked 10/10
+  stopped both (workers stopped per run: 2): next link worked 10/10, ms 151,150,153,172,155,151,163,161,169,186 (median 161) | next part (fetch) status 200 | the app's page was asked for a new port (by the app's worker): 1,1,1,1,1,1,1,1,1,1 | the wrapper was asked for a new port (by the relay, for the worker at the document host): 1,1,1,1,1,1,1,1,1,1 | a new report opened by the app afterwards worked 10/10
+=== a stop in the middle of a stream, once (30 chunks of 1 KiB)
+  stop of the worker at the document host: {"chunks":10,"err":"TypeError: network error"}
+  the next link afterwards: {"ok":true,"ms":118}
+=== a new release of the two files while a report is open, once
+  version of the worker that controls the open report before: v1
+  after the relay asked for an update (the browser checks the file on its own too: on a navigation in scope, and every 24 hours at the latest): the controller of the open report is v2 | server of the document host was asked for ["/_zaet-host/sw.js"]
+  the open report goes on: a part by fetch: 200 | the next link: {"ok":true,"ms":210} | the new worker had no port, so it asked the page for one: "(the wrapper's relay answered via need-port)"
+  the relay page that is open is still the old file (a page is not replaced by a release): its relay code version is unchanged; a new wrapper loads the new one
+=== the app's page closed while a wrapper tab stays open, once
+  app's page closed. Pages at the app's origin left: 1 (the wrapper tab)
+  the next link in the tab: {"ok":true,"ms":88}
+  both workers stopped, then the next link (back, then sub again): {"ok":true,"ms":74}
+  a new tab opened at /_zaet/desk/files/index.html with only the wrapper tab around (the app's worker restarted, it asked the pages for a port): FAILED: "sign-in needed (0 people are signed in)"
+=== no page of the app at all, once: a worker that is registered, a new tab opens a report URL
+  the worker still holds the port of the page that closed (its SharedWorker is gone): status 504 after 8015 ms | page says: "tunnel: session did not answer"
+  the next request (the worker dropped the port; no page can give a new one): status 504 after 1515 ms | page says: "tunnel: no page of the app answered with a port"
+
+################ node p9.mjs 10
+point 9 | variant=site runs=10 | "painted" = two animation frames after the load event of the report's own document, measured by its own inline script (Date.now), from the call that adds the iframe
+   run 1, confined, cold      : frames under the app's page: 1 | requests at the device: 1 (index.html 1) | requests to the app's server: 3 | requests to the document host's server: [] | wrapper log: 
+   run 1, confined, warm      : frames under the app's page: 1 | requests at the device: 1 (index.html 1) | requests to the app's server: 3 | requests to the document host's server: [] | wrapper log: 
+   run 1, document host, cold : frames under the app's page: 3 | requests at the device: 4 (index.html 1) | requests to the app's server: 0 | requests to the document host's server: ["/_zaet-host/relay.html","/_zaet-host/sw.js"] | wrapper log: relay@24 report-loaded@55
+   run 1, document host, warm : frames under the app's page: 3 | requests at the device: 4 (index.html 1) | requests to the app's server: 0 | requests to the document host's server: ["/_zaet-host/relay.html"] | wrapper log: relay@12 report-loaded@34
+confined, cold       ms: 44,43,42,47,41,48,42,53,50,43 (median 44, min 41, max 53)
+confined, warm       ms: 37,39,39,42,41,44,38,40,40,41 (median 40, min 37, max 44)
+document host, cold  ms: 93,91,91,56,67,84,89,98,90,92 (median 91, min 56, max 98)
+document host, warm  ms: 57,54,58,47,56,49,54,53,50,54 (median 54, min 47, max 58)
+(the confined document has no style, no script of the report and no image: its parts do not load. The report at the document host loads index.html, style.css, app.js and pic.png.)
+
+################ node p9.mjs 10 sub
+point 9 | variant=sub runs=10 | "painted" = two animation frames after the load event of the report's own document, measured by its own inline script (Date.now), from the call that adds the iframe
+   run 1, confined, cold      : frames under the app's page: 1 | requests at the device: 1 (index.html 1) | requests to the app's server: 3 | requests to the document host's server: [] | wrapper log: 
+   run 1, confined, warm      : frames under the app's page: 1 | requests at the device: 1 (index.html 1) | requests to the app's server: 3 | requests to the document host's server: [] | wrapper log: 
+   run 1, document host, cold : frames under the app's page: 3 | requests at the device: 4 (index.html 1) | requests to the app's server: 0 | requests to the document host's server: ["/_zaet-host/relay.html","/_zaet-host/sw.js"] | wrapper log: relay@19 report-loaded@43
+   run 1, document host, warm : frames under the app's page: 3 | requests at the device: 4 (index.html 1) | requests to the app's server: 0 | requests to the document host's server: ["/_zaet-host/relay.html"] | wrapper log: relay@12 report-loaded@30
+confined, cold       ms: 47,56,49,48,50,47,41,45,51,48 (median 48, min 41, max 56)
+confined, warm       ms: 44,40,43,42,44,42,45,43,41,44 (median 43, min 40, max 45)
+document host, cold  ms: 90,77,76,76,77,66,80,81,89,78 (median 78, min 66, max 90)
+document host, warm  ms: 77,69,74,71,73,52,69,77,70,69 (median 71, min 52, max 77)
+(the confined document has no style, no script of the report and no image: its parts do not load. The report at the document host loads index.html, style.css, app.js and pic.png.)
+guard off: first load of the no-referrer document: shown at the host
+          after a click on its link: {"path":"/sub/page.html","text":"a sub page | the page in the subfolder | back to the indexapp.js ran"}
+guard ON : first load of the no-referrer document: shown at the host
+          after a click on its link: {"path":"/sub/page.html","text":"refused: this navigation was not started by this document or by the ap"}
