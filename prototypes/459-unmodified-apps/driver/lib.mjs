@@ -85,8 +85,9 @@ export function start503() {
   return { stop: () => stop(caddy) };
 }
 
-export async function startEnds() {
-  const p = start(bin('ends'), ['--probe-port', String(PROBE_PORT), '--t3-port', String(T3_PORT)], { name: 'ends' });
+export const TAP_PORT = 3997;
+export async function startEnds(tap) {
+  const p = start(bin('ends'), ['--probe-port', String(PROBE_PORT), '--t3-port', String(tap ? TAP_PORT : T3_PORT)], { name: 'ends' });
   // its first line of output is JSON; read from its log
   const logf = path.join(work, 'ends.log');
   for (let i = 0; i < 100; i++) {
@@ -108,11 +109,12 @@ export async function waitUp(h = 'probe', ms = 30000) {
   throw new Error('proxy not up');
 }
 
-export async function setup({ t3 = true } = {}) {
+export async function setup({ t3 = true, tap = false } = {}) {
+  const tapp = tap ? start('node', [path.join(here, 'tap.mjs'), String(TAP_PORT), String(T3_PORT), path.join(work, 'tap.jsonl')], { name: 'tap' }) : null;
   const probe = start('node', [path.join(here, 'probe.mjs'), String(PROBE_PORT)], { name: 'probe' });
   const t3p = t3 ? await startT3() : null;
-  const ends = await startEnds();
-  return { probe, t3: t3p, ends, stopAll: async () => { await stop(ends.proc); await stop(probe); if (t3p) await stop(t3p); } };
+  const ends = await startEnds(tap);
+  return { probe, t3: t3p, ends, stopAll: async () => { await stop(ends.proc); await stop(probe); if (t3p) await stop(t3p); if (tapp) await stop(tapp); } };
 }
 
 export function pairLink() { // a one-time link at the public name; held in memory only

@@ -1,0 +1,190 @@
+{
+  "kind": "A",
+  "pids": [
+    "listen",
+    "caddy"
+  ],
+  "steps": {
+    "start (after 2.5 s)": {
+      "wallS": 0,
+      "listen": {
+        "cpuS": 0,
+        "cpuPct": null,
+        "rssKB": 4872,
+        "peakRssKB": 4872,
+        "threads": 21
+      },
+      "caddy": {
+        "cpuS": 0,
+        "cpuPct": null,
+        "rssKB": 35088,
+        "peakRssKB": 35088,
+        "threads": 12
+      }
+    },
+    "rest 30 s, nothing open": {
+      "wallS": 30,
+      "listen": {
+        "cpuS": 0,
+        "cpuPct": 0,
+        "rssKB": 4872,
+        "peakRssKB": 4872,
+        "threads": 21
+      },
+      "caddy": {
+        "cpuS": 0,
+        "cpuPct": 0,
+        "rssKB": 35092,
+        "peakRssKB": 35092,
+        "threads": 12
+      }
+    },
+    "one small page x200 sequential (probe /whoami)": {
+      "wallS": 10.61,
+      "listen": {
+        "cpuS": 0.07,
+        "cpuPct": 0.7,
+        "rssKB": 5524,
+        "peakRssKB": 5524,
+        "threads": 21
+      },
+      "caddy": {
+        "cpuS": 0.34,
+        "cpuPct": 3.2,
+        "rssKB": 38136,
+        "peakRssKB": 38136,
+        "threads": 15
+      },
+      "requests": 200
+    },
+    "download 100 MB (test app /source)": {
+      "wallS": 0.45,
+      "listen": {
+        "cpuS": 0.39,
+        "cpuPct": 87.2,
+        "rssKB": 7932,
+        "peakRssKB": 7932,
+        "threads": 21
+      },
+      "caddy": {
+        "cpuS": 0.26,
+        "cpuPct": 58.2,
+        "rssKB": 38172,
+        "peakRssKB": 38172,
+        "threads": 15
+      },
+      "bytes": 100000000,
+      "mbPerS": 223.7
+    },
+    "upload 50 MB (test app /sink)": {
+      "wallS": 0.31,
+      "listen": {
+        "cpuS": 0.25,
+        "cpuPct": 80.1,
+        "rssKB": 8796,
+        "peakRssKB": 9620,
+        "threads": 21
+      },
+      "caddy": {
+        "cpuS": 0.14,
+        "cpuPct": 44.9,
+        "rssKB": 42308,
+        "peakRssKB": 42308,
+        "threads": 16
+      },
+      "report": "50000000 457",
+      "mbPerS": 160.3
+    },
+    "20 parallel streams of 5 MB": {
+      "wallS": 0.43,
+      "listen": {
+        "cpuS": 0.69,
+        "cpuPct": 159.4,
+        "rssKB": 11552,
+        "peakRssKB": 11552,
+        "threads": 21
+      },
+      "caddy": {
+        "cpuS": 0.51,
+        "cpuPct": 117.8,
+        "rssKB": 46604,
+        "peakRssKB": 46604,
+        "threads": 23
+      },
+      "streams": 20,
+      "totalMB": 100,
+      "wallS2": 0.4
+    },
+    "WebSocket echo: 300 x 64 KB (probe /ws)": {
+      "wallS": 0.22,
+      "listen": {
+        "cpuS": 0.18,
+        "cpuPct": 81.8,
+        "rssKB": 12776,
+        "peakRssKB": 12776,
+        "threads": 21
+      },
+      "caddy": {
+        "cpuS": 0.05,
+        "cpuPct": 22.7,
+        "rssKB": 46616,
+        "peakRssKB": 46616,
+        "threads": 23
+      },
+      "messages": 300,
+      "mb": 19.7
+    },
+    "100 idle WebSockets open for 20 s (probe /ws, a tick a second)": {
+      "wallS": 21.04,
+      "listen": {
+        "cpuS": 0.13,
+        "cpuPct": 0.6,
+        "rssKB": 14364,
+        "peakRssKB": 14364,
+        "threads": 21
+      },
+      "caddy": {
+        "cpuS": 0.22,
+        "cpuPct": 1,
+        "rssKB": 57176,
+        "peakRssKB": 57176,
+        "threads": 24
+      },
+      "open": 100
+    },
+    "T3 Code in Chromium: pair, start page, terminal, 20 s of it open": {
+      "wallS": 27.39,
+      "listen": {
+        "cpuS": 0.12,
+        "cpuPct": 0.4,
+        "rssKB": 17956,
+        "peakRssKB": 17956,
+        "threads": 21
+      },
+      "caddy": {
+        "cpuS": 0.2,
+        "cpuPct": 0.7,
+        "rssKB": 51440,
+        "peakRssKB": 61932,
+        "threads": 25
+      }
+    },
+    "rest 30 s again, T3 tab open and untouched": {
+      "wallS": 30,
+      "listen": {
+        "cpuS": 0,
+        "cpuPct": 0,
+        "rssKB": 17956,
+        "peakRssKB": 17956,
+        "threads": 21
+      },
+      "caddy": {
+        "cpuS": 0,
+        "cpuPct": 0,
+        "rssKB": 51440,
+        "peakRssKB": 61932,
+        "threads": 25
+      }
+    }
+  }
+}

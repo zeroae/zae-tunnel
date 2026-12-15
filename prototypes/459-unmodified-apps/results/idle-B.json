@@ -1,0 +1,440 @@
+{
+  "kind": "B",
+  "minutesPerPhase": 16,
+  "note": "hidden is emulated (visibilityState and visibilitychange), not Chromium's own",
+  "phases": [
+    {
+      "name": "front",
+      "seconds": 960,
+      "wsFrames": 105,
+      "wsWireBytesTotal": 3435,
+      "byKind": {
+        "app→browser text": {
+          "frames": 105,
+          "wireBytes": 3435
+        }
+      },
+      "longestWsSilenceS": 10.048,
+      "httpRequests": 17,
+      "httpByPath": {
+        "POST /api/observability/v1/traces": 17
+      },
+      "longestHttpSilenceS": 75.001,
+      "longestSilenceAnyS": 10.048,
+      "wsOpened": 0,
+      "wsClosedDuring": 0
+    },
+    {
+      "name": "hidden",
+      "seconds": 960,
+      "wsFrames": 103,
+      "wsWireBytesTotal": 2659,
+      "byKind": {
+        "app→browser text": {
+          "frames": 103,
+          "wireBytes": 2659
+        }
+      },
+      "longestWsSilenceS": 10.061,
+      "httpRequests": 15,
+      "httpByPath": {
+        "POST /api/observability/v1/traces": 15
+      },
+      "longestHttpSilenceS": 75.004,
+      "longestSilenceAnyS": 10.061,
+      "wsOpened": 0,
+      "wsClosedDuring": 0
+    }
+  ],
+  "edge": {
+    "pids": [
+      "edge"
+    ],
+    "samples": [
+      {
+        "t": 30,
+        "phase": "front",
+        "edge_rssKB": 9076,
+        "edge_cpuS": 0.16
+      },
+      {
+        "t": 60,
+        "phase": "front",
+        "edge_rssKB": 9076,
+        "edge_cpuS": 0.17
+      },
+      {
+        "t": 90,
+        "phase": "front",
+        "edge_rssKB": 9076,
+        "edge_cpuS": 0.17
+      },
+      {
+        "t": 120,
+        "phase": "front",
+        "edge_rssKB": 9076,
+        "edge_cpuS": 0.17
+      },
+      {
+        "t": 150,
+        "phase": "front",
+        "edge_rssKB": 9076,
+        "edge_cpuS": 0.17
+      },
+      {
+        "t": 180,
+        "phase": "front",
+        "edge_rssKB": 9076,
+        "edge_cpuS": 0.17
+      },
+      {
+        "t": 210,
+        "phase": "front",
+        "edge_rssKB": 9076,
+        "edge_cpuS": 0.17
+      },
+      {
+        "t": 240,
+        "phase": "front",
+        "edge_rssKB": 9076,
+        "edge_cpuS": 0.17
+      },
+      {
+        "t": 270,
+        "phase": "front",
+        "edge_rssKB": 9076,
+        "edge_cpuS": 0.17
+      },
+      {
+        "t": 300,
+        "phase": "front",
+        "edge_rssKB": 9076,
+        "edge_cpuS": 0.19
+      },
+      {
+        "t": 330,
+        "phase": "front",
+        "edge_rssKB": 9076,
+        "edge_cpuS": 0.19
+      },
+      {
+        "t": 360,
+        "phase": "front",
+        "edge_rssKB": 9076,
+        "edge_cpuS": 0.19
+      },
+      {
+        "t": 390,
+        "phase": "front",
+        "edge_rssKB": 9076,
+        "edge_cpuS": 0.19
+      },
+      {
+        "t": 420,
+        "phase": "front",
+        "edge_rssKB": 9076,
+        "edge_cpuS": 0.19
+      },
+      {
+        "t": 450,
+        "phase": "front",
+        "edge_rssKB": 9076,
+        "edge_cpuS": 0.19
+      },
+      {
+        "t": 480,
+        "phase": "front",
+        "edge_rssKB": 9076,
+        "edge_cpuS": 0.19
+      },
+      {
+        "t": 510,
+        "phase": "front",
+        "edge_rssKB": 9076,
+        "edge_cpuS": 0.19
+      },
+      {
+        "t": 540,
+        "phase": "front",
+        "edge_rssKB": 9076,
+        "edge_cpuS": 0.2
+      },
+      {
+        "t": 570,
+        "phase": "front",
+        "edge_rssKB": 9076,
+        "edge_cpuS": 0.2
+      },
+      {
+        "t": 600,
+        "phase": "front",
+        "edge_rssKB": 9076,
+        "edge_cpuS": 0.2
+      },
+      {
+        "t": 630,
+        "phase": "front",
+        "edge_rssKB": 9076,
+        "edge_cpuS": 0.21
+      },
+      {
+        "t": 660,
+        "phase": "front",
+        "edge_rssKB": 9076,
+        "edge_cpuS": 0.21
+      },
+      {
+        "t": 690,
+        "phase": "front",
+        "edge_rssKB": 9076,
+        "edge_cpuS": 0.21
+      },
+      {
+        "t": 720,
+        "phase": "front",
+        "edge_rssKB": 9076,
+        "edge_cpuS": 0.21
+      },
+      {
+        "t": 750,
+        "phase": "front",
+        "edge_rssKB": 9076,
+        "edge_cpuS": 0.21
+      },
+      {
+        "t": 780,
+        "phase": "front",
+        "edge_rssKB": 9076,
+        "edge_cpuS": 0.21
+      },
+      {
+        "t": 810,
+        "phase": "front",
+        "edge_rssKB": 9076,
+        "edge_cpuS": 0.21
+      },
+      {
+        "t": 840,
+        "phase": "front",
+        "edge_rssKB": 9076,
+        "edge_cpuS": 0.21
+      },
+      {
+        "t": 870,
+        "phase": "front",
+        "edge_rssKB": 9076,
+        "edge_cpuS": 0.22
+      },
+      {
+        "t": 900,
+        "phase": "front",
+        "edge_rssKB": 9076,
+        "edge_cpuS": 0.23
+      },
+      {
+        "t": 930,
+        "phase": "front",
+        "edge_rssKB": 9076,
+        "edge_cpuS": 0.23
+      },
+      {
+        "t": 960,
+        "phase": "front",
+        "edge_rssKB": 9076,
+        "edge_cpuS": 0.23
+      },
+      {
+        "t": 990,
+        "phase": "hidden",
+        "edge_rssKB": 9076,
+        "edge_cpuS": 0.23
+      },
+      {
+        "t": 1020,
+        "phase": "hidden",
+        "edge_rssKB": 9076,
+        "edge_cpuS": 0.23
+      },
+      {
+        "t": 1050,
+        "phase": "hidden",
+        "edge_rssKB": 9076,
+        "edge_cpuS": 0.24
+      },
+      {
+        "t": 1080,
+        "phase": "hidden",
+        "edge_rssKB": 9076,
+        "edge_cpuS": 0.24
+      },
+      {
+        "t": 1110,
+        "phase": "hidden",
+        "edge_rssKB": 9076,
+        "edge_cpuS": 0.24
+      },
+      {
+        "t": 1140,
+        "phase": "hidden",
+        "edge_rssKB": 9076,
+        "edge_cpuS": 0.24
+      },
+      {
+        "t": 1170,
+        "phase": "hidden",
+        "edge_rssKB": 9076,
+        "edge_cpuS": 0.24
+      },
+      {
+        "t": 1200,
+        "phase": "hidden",
+        "edge_rssKB": 9076,
+        "edge_cpuS": 0.24
+      },
+      {
+        "t": 1230,
+        "phase": "hidden",
+        "edge_rssKB": 9076,
+        "edge_cpuS": 0.25
+      },
+      {
+        "t": 1260,
+        "phase": "hidden",
+        "edge_rssKB": 9076,
+        "edge_cpuS": 0.25
+      },
+      {
+        "t": 1290,
+        "phase": "hidden",
+        "edge_rssKB": 9076,
+        "edge_cpuS": 0.25
+      },
+      {
+        "t": 1320,
+        "phase": "hidden",
+        "edge_rssKB": 9076,
+        "edge_cpuS": 0.25
+      },
+      {
+        "t": 1350,
+        "phase": "hidden",
+        "edge_rssKB": 9076,
+        "edge_cpuS": 0.25
+      },
+      {
+        "t": 1380,
+        "phase": "hidden",
+        "edge_rssKB": 9076,
+        "edge_cpuS": 0.26
+      },
+      {
+        "t": 1410,
+        "phase": "hidden",
+        "edge_rssKB": 9076,
+        "edge_cpuS": 0.26
+      },
+      {
+        "t": 1440,
+        "phase": "hidden",
+        "edge_rssKB": 9076,
+        "edge_cpuS": 0.26
+      },
+      {
+        "t": 1470,
+        "phase": "hidden",
+        "edge_rssKB": 9076,
+        "edge_cpuS": 0.26
+      },
+      {
+        "t": 1500,
+        "phase": "hidden",
+        "edge_rssKB": 9076,
+        "edge_cpuS": 0.27
+      },
+      {
+        "t": 1530,
+        "phase": "hidden",
+        "edge_rssKB": 9076,
+        "edge_cpuS": 0.27
+      },
+      {
+        "t": 1560,
+        "phase": "hidden",
+        "edge_rssKB": 9076,
+        "edge_cpuS": 0.27
+      },
+      {
+        "t": 1590,
+        "phase": "hidden",
+        "edge_rssKB": 9076,
+        "edge_cpuS": 0.27
+      },
+      {
+        "t": 1620,
+        "phase": "hidden",
+        "edge_rssKB": 9076,
+        "edge_cpuS": 0.27
+      },
+      {
+        "t": 1650,
+        "phase": "hidden",
+        "edge_rssKB": 9076,
+        "edge_cpuS": 0.27
+      },
+      {
+        "t": 1680,
+        "phase": "hidden",
+        "edge_rssKB": 9076,
+        "edge_cpuS": 0.27
+      },
+      {
+        "t": 1710,
+        "phase": "hidden",
+        "edge_rssKB": 9076,
+        "edge_cpuS": 0.27
+      },
+      {
+        "t": 1740,
+        "phase": "hidden",
+        "edge_rssKB": 9076,
+        "edge_cpuS": 0.29
+      },
+      {
+        "t": 1770,
+        "phase": "hidden",
+        "edge_rssKB": 9076,
+        "edge_cpuS": 0.29
+      },
+      {
+        "t": 1800,
+        "phase": "hidden",
+        "edge_rssKB": 9080,
+        "edge_cpuS": 0.29
+      },
+      {
+        "t": 1830,
+        "phase": "hidden",
+        "edge_rssKB": 9080,
+        "edge_cpuS": 0.29
+      },
+      {
+        "t": 1860,
+        "phase": "hidden",
+        "edge_rssKB": 9080,
+        "edge_cpuS": 0.29
+      },
+      {
+        "t": 1890,
+        "phase": "hidden",
+        "edge_rssKB": 9080,
+        "edge_cpuS": 0.29
+      },
+      {
+        "t": 1920,
+        "phase": "hidden",
+        "edge_rssKB": 9080,
+        "edge_cpuS": 0.29
+      }
+    ]
+  }
+}

@@ -1,0 +1,119 @@
+{
+  "kind": "B",
+  "pids": [
+    "edge"
+  ],
+  "steps": {
+    "start (after 2.5 s)": {
+      "wallS": 0,
+      "edge": {
+        "cpuS": 0,
+        "cpuPct": 0,
+        "rssKB": 5096,
+        "peakRssKB": 5096,
+        "threads": 21
+      }
+    },
+    "rest 30 s, nothing open": {
+      "wallS": 30,
+      "edge": {
+        "cpuS": 0,
+        "cpuPct": 0,
+        "rssKB": 5096,
+        "peakRssKB": 5096,
+        "threads": 21
+      }
+    },
+    "one small page x200 sequential (probe /whoami)": {
+      "wallS": 6.32,
+      "edge": {
+        "cpuS": 0.19,
+        "cpuPct": 3,
+        "rssKB": 7016,
+        "peakRssKB": 7016,
+        "threads": 21
+      },
+      "requests": 200
+    },
+    "download 100 MB (test app /source)": {
+      "wallS": 0.5,
+      "edge": {
+        "cpuS": 0.5,
+        "cpuPct": 100.2,
+        "rssKB": 7904,
+        "peakRssKB": 9768,
+        "threads": 21
+      },
+      "bytes": 100000000,
+      "mbPerS": 200.4
+    },
+    "upload 50 MB (test app /sink)": {
+      "wallS": 0.32,
+      "edge": {
+        "cpuS": 0.25,
+        "cpuPct": 77.6,
+        "rssKB": 13376,
+        "peakRssKB": 13376,
+        "threads": 21
+      },
+      "report": "50000000 457",
+      "mbPerS": 155.3
+    },
+    "20 parallel streams of 5 MB": {
+      "wallS": 0.47,
+      "edge": {
+        "cpuS": 0.69,
+        "cpuPct": 147.1,
+        "rssKB": 16916,
+        "peakRssKB": 16916,
+        "threads": 21
+      },
+      "streams": 20,
+      "totalMB": 100,
+      "wallS2": 0.5
+    },
+    "WebSocket echo: 300 x 64 KB (probe /ws)": {
+      "wallS": 0.27,
+      "edge": {
+        "cpuS": 0.21,
+        "cpuPct": 78.4,
+        "rssKB": 21108,
+        "peakRssKB": 21108,
+        "threads": 21
+      },
+      "messages": 300,
+      "mb": 19.7
+    },
+    "100 idle WebSockets open for 20 s (probe /ws, a tick a second)": {
+      "wallS": 21.02,
+      "edge": {
+        "cpuS": 0.15,
+        "cpuPct": 0.7,
+        "rssKB": 29420,
+        "peakRssKB": 31012,
+        "threads": 21
+      },
+      "open": 100
+    },
+    "T3 Code in Chromium: pair, start page, terminal, 20 s of it open": {
+      "wallS": 27.42,
+      "edge": {
+        "cpuS": 0.17,
+        "cpuPct": 0.6,
+        "rssKB": 26504,
+        "peakRssKB": 31012,
+        "threads": 21
+      }
+    },
+    "rest 30 s again, T3 tab open and untouched": {
+      "wallS": 30,
+      "edge": {
+        "cpuS": 0,
+        "cpuPct": 0,
+        "rssKB": 26504,
+        "peakRssKB": 31012,
+        "threads": 21
+      }
+    }
+  }
+}

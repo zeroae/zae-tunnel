@@ -1,0 +1,10 @@
+import { chromium } from 'playwright-core';
+const sl = (ms) => new Promise(r => setTimeout(r, ms));
+const b = await chromium.launch({ headless: false });
+const c = await b.newContext(); const p1 = await c.newPage(); await p1.goto('about:blank');
+const [p2] = await Promise.all([c.waitForEvent('page'), p1.evaluate(() => { window.open('about:blank', '_blank'); })]);
+await sl(1000);
+console.log('opener', await p1.evaluate(() => document.visibilityState), 'popup', await p2.evaluate(() => document.visibilityState));
+await p1.bringToFront(); await sl(800);
+console.log('after bringToFront opener', await p1.evaluate(() => document.visibilityState), 'popup', await p2.evaluate(() => document.visibilityState));
+await b.close();
