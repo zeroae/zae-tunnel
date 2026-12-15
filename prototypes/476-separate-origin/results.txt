@@ -1,0 +1,99 @@
+# Chromium Google Chrome for Testing 159.0.8154.6 , headless, Linux aarch64, 2026-12-15
+
+## e1 sub
+variant=sub D=dev.a.localhost flags=-
+X top-level tab: regs 1 id ia1vc0ak8b
+X then framed: controlled true regs seen 1 same worker as the tab: true
+Y frame first: regs 1 id mskixai3eu
+Y then a tab at D: regs seen 1 same worker as the frame: true
+## e1 site
+variant=site D=b.localhost flags=-
+X top-level tab: regs 1 id icugcb8phl
+X then framed: controlled true regs seen 1 same worker as the tab: false
+Y frame first: regs 1 id danmjii5c1
+Y then a tab at D: regs seen 1 same worker as the frame: false
+## e1 site, --test-third-party-cookie-phaseout
+variant=site D=b.localhost flags=--test-third-party-cookie-phaseout
+X top-level tab: regs 1 id hwuibn8vusq
+X then framed: controlled true regs seen 1 same worker as the tab: false
+Y frame first: regs 1 id glhygwb1mtd
+Y then a tab at D: regs seen 1 same worker as the frame: false
+## e1 site, ThirdPartyStoragePartitioning off (Playwright's default)
+variant=site D=b.localhost flags=--disable-features=ThirdPartyStoragePartitioning
+X top-level tab: regs 1 id ucf4m0uujeg
+X then framed: controlled true regs seen 1 same worker as the tab: true
+Y frame first: regs 1 id gkwi1ouclj7
+Y then a tab at D: regs seen 1 same worker as the frame: true
+
+## e2 sub, 10 runs, summary
+runs 10 | frame loaded page + css + js + img by URL: 10 | 10 chunks of a stream read to the end: 10 | after stopAllWorkers, 3 new parts answered 200: 10 | a <link> added after the stop loaded: 10 | the app was asked for a new port: 10 | stop mid-stream, reader got a network error: 10 | reader hung: 0 | new part after that 200: 10 | ms to answer after a stop: 13,12,13,13,14,13,12,13,12,12 | ports the SharedWorker holds: 2,2,2,2,2,2,2,2,2,2 | chunks the SharedWorker made: 22,22,22,21,22,22,21,22,22,22
+## e2 site, 10 runs, summary
+runs 10 | frame loaded page + css + js + img by URL: 10 | 10 chunks of a stream read to the end: 10 | after stopAllWorkers, 3 new parts answered 200: 10 | a <link> added after the stop loaded: 10 | the app was asked for a new port: 10 | stop mid-stream, reader got a network error: 10 | reader hung: 0 | new part after that 200: 10 | ms to answer after a stop: 14,15,12,14,14,12,13,13,13,14 | ports the SharedWorker holds: 2,2,2,2,2,2,2,2,2,2 | chunks the SharedWorker made: 21,21,22,22,21,22,21,21,22,22
+## e2 site, 3 runs, --test-third-party-cookie-phaseout
+3
+
+## e4 sub
+variant=sub flags=-
+1 cold frame, no relay frame, 7 s: {"title":"","app":false,"color":null,"body":"no port: the worker has no session","origin":"http://dev.a.localhost:39813"} server: 1 boot hits; 1 worker requests
+2 tab of its own at D, the app's page open in another tab: {"title":"app.js ran","app":true,"color":"rgb(1, 2, 3)","body":"hello","origin":"http://dev.a.localhost:33851"} | need-port answered by the app: 0
+3 tab of its own at D, the app's page closed: {"title":"","app":false,"color":null,"body":"session did not answer","origin":"http://dev.a.localhost:35293"}
+4 confined frame at D: {"title":"device index","app":false,"color":"rgb(0, 0, 0)","body":"hello","origin":"http://dev.a.localhost:43429"} | the server of D saw D-SERVER dev.a.localhost GET /_zaet/desk/http/style.css dest=style; D-SERVER dev.a.localhost GET /_zaet/desk/http/app.js dest=script; D-SERVER dev.a.localhost GET /_zaet/desk/http/pic.svg dest=image | worker requests: GET iframe /_zaet/desk/http/index.html
+
+## e4 site
+variant=site flags=-
+1 cold frame, no relay frame, 7 s: {"title":"","app":false,"color":null,"body":"no port: the worker has no session","origin":"http://b.localhost:45009"} server: 1 boot hits; 1 worker requests
+2 tab of its own at D, the app's page open in another tab: {"title":"","app":false,"color":null,"body":"no port: the worker has no session","origin":"http://b.localhost:40985"} | need-port answered by the app: 0
+3 tab of its own at D, the app's page closed: {"title":"","app":false,"color":null,"body":"no port: the worker has no session","origin":"http://b.localhost:39295"}
+4 confined frame at D: {"title":"device index","app":false,"color":"rgb(0, 0, 0)","body":"hello","origin":"http://b.localhost:46215"} | the server of D saw D-SERVER b.localhost GET /_zaet/desk/http/style.css dest=style; D-SERVER b.localhost GET /_zaet/desk/http/app.js dest=script; D-SERVER b.localhost GET /_zaet/desk/http/pic.svg dest=image | worker requests: GET iframe /_zaet/desk/http/index.html
+
+## e5 sub
+variant=sub D=dev.a.localhost flags=-
+parent.document.title        -> SecurityError
+new SharedWorker(app's file) -> SecurityError
+storage in the frame vs a tab:
+   a tab at D reads the frame's localStorage -> frame
+   GET fetch-get: Sec-Fetch-Site=same-site cookies=sid_strict=S; sid_lax=L; sid_domain=Dm
+   POST fetch-post: Sec-Fetch-Site=same-site cookies=sid_strict=S; sid_lax=L; sid_domain=Dm
+   GET img: Sec-Fetch-Site=same-site cookies=sid_strict=S; sid_lax=L; sid_domain=Dm
+cookie for the app's host, set by the frame -> frame sees: "sid_domain=Dm; toss=1" | app's page sees: "sid_domain=Dm; toss=1" (before: "sid_domain=Dm")
+frame navigates the top page, no gesture   -> assigned -> top is now http://c.localhost/hijacked
+frame navigates the top page, after a click -> assigned -> top is now http://c.localhost/hijacked
+targets attached under the app's page (an out-of-process frame has one): ["service_worker http://dev.a.localhost/sw.js"]
+
+## e5 site
+variant=site D=b.localhost flags=-
+parent.document.title        -> SecurityError
+new SharedWorker(app's file) -> SecurityError
+storage in the frame vs a tab:
+   a tab at D reads the frame's localStorage -> null
+   GET fetch-get: Sec-Fetch-Site=cross-site cookies=none
+   POST fetch-post: Sec-Fetch-Site=cross-site cookies=none
+   GET img: Sec-Fetch-Site=cross-site cookies=none
+cookie for the app's host, set by the frame -> frame sees: "" | app's page sees: "sid_domain=Dm" (before: "sid_domain=Dm")
+frame navigates the top page, no gesture   -> assigned -> top is now http://c.localhost/hijacked
+frame navigates the top page, after a click -> assigned -> top is now http://c.localhost/hijacked
+targets attached under the app's page (an out-of-process frame has one): ["iframe http://b.localhost/relay.html","service_worker http://b.localhost/sw.js","service_worker http://b.localhost/sw.js","iframe "]
+
+## e6 sub
+variant=sub
+sandbox="allow-scripts allow-same-origin": {"app":true,"color":"rgb(1, 2, 3)","origin":"http://dev.a.localhost:39563"} | top.location -> SecurityError (top now http://a.localhost/?d=http%3A%2F%2Fdev.a.localhost%3A39563) | window.open -> null | worker log lines for the parts: 2
+sandbox="allow-scripts allow-same-origin allow-top-navigation-by-user-activation": {"app":true,"color":"rgb(1, 2, 3)","origin":"http://dev.a.localhost:39563"} | top.location -> assigned (top now chrome-error://chromewebdata/) | window.open -> ERR | worker log lines for the parts: 2
+sandbox="allow-scripts": {"app":false,"color":null,"origin":"null"} | top.location -> SecurityError (top now http://a.localhost/?d=http%3A%2F%2Fdev.a.localhost%3A39563) | window.open -> null | worker log lines for the parts: 0
+
+## e6 site
+variant=site
+sandbox="allow-scripts allow-same-origin": {"app":true,"color":"rgb(1, 2, 3)","origin":"http://b.localhost:39275"} | top.location -> SecurityError (top now http://a.localhost/?d=http%3A%2F%2Fb.localhost%3A39275) | window.open -> null | worker log lines for the parts: 2
+sandbox="allow-scripts allow-same-origin allow-top-navigation-by-user-activation": {"app":true,"color":"rgb(1, 2, 3)","origin":"http://b.localhost:39275"} | top.location -> assigned (top now chrome-error://chromewebdata/) | window.open -> ERR | worker log lines for the parts: 2
+sandbox="allow-scripts": {"app":false,"color":null,"origin":"null"} | top.location -> SecurityError (top now http://a.localhost/?d=http%3A%2F%2Fb.localhost%3A39275) | window.open -> null | worker log lines for the parts: 0
+
+## e7
+worker declines URLs of other origins: false
+one origin for every tunnel: the page of tunnel 'desk' fetches tunnel 'other' -> basic 200 OTHER-TUNNELS-SECRET
+an origin for each tunnel: the page at desk.t fetches other.t/... (cors)    -> basic 200 OTHER-TUNNELS-SECRET
+an origin for each tunnel: the same with no-cors (as a tag does)            -> basic 200 OTHER-TUNNELS-SECRET
+   requests that desk.t's worker saw for other.t's URL: 3 (its fetch event gets any URL its page asks for)
+worker declines URLs of other origins: true
+one origin for every tunnel: the page of tunnel 'desk' fetches tunnel 'other' -> basic 200 OTHER-TUNNELS-SECRET
+an origin for each tunnel: the page at desk.t fetches other.t/... (cors)    -> ERR TypeError
+an origin for each tunnel: the same with no-cors (as a tag does)            -> opaque 0 (body not readable)
+   requests that desk.t's worker saw for other.t's URL: 1 (its fetch event gets any URL its page asks for)
