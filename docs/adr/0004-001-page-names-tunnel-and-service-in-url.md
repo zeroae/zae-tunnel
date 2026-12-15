@@ -8,7 +8,7 @@ A page reaches a service today through the stand-ins that `Client.service(tunnel
 
 Three facts from the map's research shaped the answer. Chromium stops a service worker that has had no event for 30 seconds, and it starts again with no memory (`docs/research/2026-12-14-what-a-service-worker-and-a-sharedworker-may-hold.md`). A worker has to say whether a request is its own before its handler returns, so it cannot wait on anything (`docs/research/2026-12-14-what-a-pages-service-worker-does-not-catch.md`). And a `Location` from the device that is not under the prefix leaves it (`docs/research/2026-12-14-what-a-service-workers-own-response-can-carry.md`).
 
-The owner decided points 1 to 7 on 14 December 2026, in [How does a page name a tunnel and a service in a URL that the service worker catches?](https://github.com/zeroae/zae-tunnel/issues/438), and points 8 and 9 the day after, in [What does a page do about the requests its service worker does not catch?](https://github.com/zeroae/zae-tunnel/issues/444).
+The owner decided points 1 to 7 on 14 December 2026, in [How does a page name a tunnel and a service in a URL that the service worker catches?](https://github.com/zeroae/zae-tunnel/issues/438), and the day after points 8 and 9, in [What does a page do about the requests its service worker does not catch?](https://github.com/zeroae/zae-tunnel/issues/444), and point 10, in [What does the service worker do with a service's cookies?](https://github.com/zeroae/zae-tunnel/issues/445).
 
 ## Decision
 
@@ -21,6 +21,7 @@ The owner decided points 1 to 7 on 14 December 2026, in [How does a page name a 
 7. **The shape is public.** A page may write such a URL by hand in its markup. The handbook states the shape, and a release does not change it without saying so.
 8. **The app's own server answers 404, with `cache-control: no-store`, to everything under the tunnel prefix.** The worker misses some requests, such as those of tags in the HTML on a first visit, and a request that arrives at the server is always such a miss. A server that answers every unknown path with the app's page would put the app inside its own frame.
 9. **The worker leaves a URL outside the prefix alone, whoever asks for it.** A document of a trusted service (ADR-0004-004) that asks for `/assets/app.js` asks the app's own server.
+10. **No cookie crosses, either way.** A service's `Set-Cookie` is neither kept nor sent back, as with the stand-ins today, and the app's own cookies never reach a device. The first time that a service sets one, each open page gets a warning in its console that names the tunnel and the service, and the stand-ins in a page give the same.
 
 ## Considered options
 
@@ -33,6 +34,8 @@ The owner decided points 1 to 7 on 14 December 2026, in [How does a page name a 
 - **Handing a redirect that leaves the service to the browser**, as a reverse proxy does. Rejected: the stand-in and the worker would differ, and a tag under the prefix could be answered by another site.
 - **Rewriting nothing.** Rejected: an ordinary `Location: /login` would reach the page's own server.
 - **Sending through the tunnel whatever a document loaded under the prefix asks for**, wherever its URL points, so that an app written with no prefix in mind works in a frame. Rejected: the worker would have to look up who asks for every request that the app itself makes, a page that builds its URLs in another way would still fail, and the map rules out an unmodified app from the device as a promise.
+- **A jar for each person and service in the SharedWorker's memory.** Left out, and it can be added later: it would help a trusted service that is a whole web app with a sign-in of its own, which the map does not promise, and the rules for a cookie's life, path and `SameSite` would be ours to keep right. The tunnel has already checked the person, and a confined document cannot post a login form (ADR-0004-004).
+- **A jar in IndexedDB, or the browser's own cookies on the app's origin.** Rejected: the page's scripts and a trusted service's document could read a device's sign-in, and the second would also be sent to the app's server.
 
 ## What was run
 
@@ -46,6 +49,8 @@ A second run, with a plain service worker and no tunnel (branch `prototype/444-m
 
 Nobody has run it against a real deployment, or in another browser.
 
+For decision 10, a third run with no tunnel (branch `prototype/445-cookies`) showed the worker no `Cookie` header from a tag, a frame or a `fetch`, the app's `HttpOnly` cookie included, and `Set-Cookie` gone from an answer that the worker built.
+
 ## Consequences
 
 - A page's markup holds a tunnel's name. Renaming a tunnel, or moving an app to another, changes the page.
@@ -54,3 +59,5 @@ Nobody has run it against a real deployment, or in another browser.
 - A page that uses tunnels of two brokers waits for a second prefix.
 - A `Client` is still of one broker, and the stand-ins of `Client.service` stay as they are. Whether the package also gives a page a function that builds such a URL is decided with how a page turns the worker on.
 - Nothing changes in the core, the tunnel layer or AWS.
+- A device's app that signs its own person in by a cookie forgets them at the next request. One written for this takes a short-lived ticket in the URL of a tag or a frame, and a header from `fetch`. The handbook shows both.
+- A trusted service's document can still set a cookie on the app's origin by script, and with `Path=/` the app's server would get it. That was read and not run.
