@@ -31,7 +31,7 @@ let workerUrl_;
 
 self.NO_LOCK_WAIT = config.noLockWait;
 if (!leading) {
-  const workerUrl = workerUrl_ = `/shared.js?${new URLSearchParams({ broker: config.broker, token: config.token, ...(config.noLockWait ? { nolockwait: 1 } : {}), ...(config.end ? { end: config.end.how, watch: config.end.watch ?? "message", grace: config.end.grace ?? 0 } : {}) })}`;
+  const workerUrl = workerUrl_ = `/shared.js?${new URLSearchParams({ broker: config.broker, token: config.token, ...(config.noLockWait ? { nolockwait: 1 } : {}), ...(config.end ? { end: config.end.how, watch: config.end.watch ?? "message", grace: config.end.grace ?? 0, ...(config.end.returning ? { returning: 1 } : {}) } : {}) })}`;
   shared = new SharedWorker(workerUrl, { type: "module", extendedLifetime: config.extended });
   shared.onerror = (e) => tell("shared-error", { message: e.message });
   shared.port.onmessage = ({ data }) => {
@@ -45,6 +45,10 @@ if (!leading) {
       shared.port.postMessage({ type, ask: id });
     });
   tabLock.then(() => shared.port.postMessage({ type: "tab-lock", name: `tab-${config.tab}` }));
+  if (config.end?.returning) navigation.addEventListener("navigate", (e) => {
+    if (e.destination.sameDocument || e.downloadRequest !== null) return;
+    if (new URL(e.destination.url).origin === location.origin) shared.port.postMessage({ type: "returning" });
+  });
   if (config.end && (config.end.watch ?? "message") === "message") {
     addEventListener("pagehide", () => shared.port.postMessage({ type: "going" }));
     addEventListener("pageshow", (e) => e.persisted && shared.port.postMessage({ type: "back" }));

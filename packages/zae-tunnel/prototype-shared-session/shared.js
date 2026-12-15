@@ -27,10 +27,12 @@ const holder = createHolder({ makeClient, broker: params.get("broker"), token: p
 // is how long to wait for another tab, such as the same one after a reload.
 const how = params.get("end");
 const tabs = new Set();
+const returning = new Set();
 let ending;
 function gone(tab) {
   if (!tabs.delete(tab) || tabs.size > 0 || !how) return;
-  const grace = Number(params.get("grace") ?? 0);
+  // `?returning`: wait only for a tab that said it would be back, by a `navigate` event.
+  const grace = params.has("returning") && !returning.delete(tab) ? 0 : Number(params.get("grace") ?? 0);
   if (grace === 0) holder.end(how);
   else ending = setTimeout(() => holder.end(how), grace);
 }
@@ -40,7 +42,8 @@ self.onconnect = ({ ports: [tab] }) => {
   clearTimeout(ending);
   tabs.add(tab);
   tab.onmessage = async ({ data, ports }) => {
-    if (data.type === "going") gone(tab);
+    if (data.type === "returning") returning.add(tab);
+    else if (data.type === "going") gone(tab);
     else if (data.type === "back") (clearTimeout(ending), tabs.add(tab));
     else if (data.type === "tab-lock" && params.get("watch") === "lock") navigator.locks.request(data.name, () => gone(tab));
     else if (data.type === "sw-port") holder.swPort(ports[0]);
