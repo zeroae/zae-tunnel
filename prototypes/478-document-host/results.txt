@@ -500,3 +500,55 @@ guard off: first load of the no-referrer document: shown at the host
           after a click on its link: {"path":"/sub/page.html","text":"a sub page | the page in the subfolder | back to the indexapp.js ran"}
 guard ON : first load of the no-referrer document: shown at the host
           after a click on its link: {"path":"/sub/page.html","text":"refused: this navigation was not started by this document or by the ap"}
+
+################ node p5c.mjs 10 site, then node p5c.mjs 3 sub
+p5c | site | 10 runs each
+none | a                 {"device: [\"GET desk/other/secret.txt\"]":10}
+none | b                 {"device: [\"GET desk/other/index.html\"]":10}
+none | c                 {"device: [\"POST desk/other/submit\"]":10}
+none | d                 {"read: DATA-OF-SERVICE-OTHER, our port asked: 1":10}
+none | e                 {"device: [\"POST desk/other/submit\"]":10}
+none | own               {"tour ok: true; link in a document with no referrer: /sub/page.html shown":10}
+check | a                {"device: [\"GET desk/other/secret.txt\"]":10}
+check | b                {"device: [\"GET desk/other/index.html\"]":10}
+check | c                {"device: []":10}
+check | d                {"read: nothing, our port asked: 0":10}
+check | e                {"device: []":10}
+check | own              {"tour ok: true; link in a document with no referrer: /sub/page.html shown":10}
+ancestors | a            {"device: [\"GET desk/other/secret.txt\"]":10}
+ancestors | b            {"device: [\"GET desk/other/index.html\"]":10}
+ancestors | c            {"device: [\"POST desk/other/submit\"]":10}
+ancestors | d            {"read: nothing, our port asked: 0":10}
+ancestors | e            {"device: [\"POST desk/other/submit\"]":10}
+ancestors | own          {"tour ok: true; link in a document with no referrer: /sub/page.html shown":10}
+check+ancestors | a      {"device: [\"GET desk/other/secret.txt\"]":10}
+check+ancestors | b      {"device: [\"GET desk/other/index.html\"]":10}
+check+ancestors | c      {"device: []":10}
+check+ancestors | d      {"read: nothing, our port asked: 0":10}
+check+ancestors | e      {"device: []":10}
+check+ancestors | own    {"tour ok: true; link in a document with no referrer: /sub/page.html shown":10}
+p5c | sub | 3 runs each
+none | a                 {"device: [\"GET desk/other/secret.txt\"]":3}
+none | b                 {"device: [\"GET desk/other/index.html\"]":3}
+none | c                 {"device: [\"POST desk/other/submit\"]":3}
+none | d                 {"read: DATA-OF-SERVICE-OTHER, our port asked: 1":3}
+none | e                 {"device: [\"POST desk/other/submit\"]":3}
+none | own               {"tour ok: true; link in a document with no referrer: /sub/page.html shown":3}
+check | a                {"device: [\"GET desk/other/secret.txt\"]":3}
+check | b                {"device: [\"GET desk/other/index.html\"]":3}
+check | c                {"device: []":3}
+check | d                {"read: nothing, our port asked: 0":3}
+check | e                {"device: []":3}
+check | own              {"tour ok: true; link in a document with no referrer: /sub/page.html shown":3}
+ancestors | a            {"device: [\"GET desk/other/secret.txt\"]":3}
+ancestors | b            {"device: [\"GET desk/other/index.html\"]":3}
+ancestors | c            {"device: [\"POST desk/other/submit\"]":3}
+ancestors | d            {"read: nothing, our port asked: 0":3}
+ancestors | e            {"device: [\"POST desk/other/submit\"]":3}
+ancestors | own          {"tour ok: true; link in a document with no referrer: /sub/page.html shown":3}
+check+ancestors | a      {"device: [\"GET desk/other/secret.txt\"]":3}
+check+ancestors | b      {"device: [\"GET desk/other/index.html\"]":3}
+check+ancestors | c      {"device: []":3}
+check+ancestors | d      {"read: nothing, our port asked: 0":3}
+check+ancestors | e      {"device: []":3}
+check+ancestors | own    {"tour ok: true; link in a document with no referrer: /sub/page.html shown":3}

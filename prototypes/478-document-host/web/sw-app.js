@@ -44,7 +44,7 @@ async function handle(req, u, clientId) {
   if (nav && cfg.guard && docsRe && docsRe.test(req.referrer || "")) { ev({ ev: "appsw-refused-navigation-from-doc-host", url: u.pathname, referrer: req.referrer }); return text(403, "refused: a document from a device may not navigate to the app's own URLs"); }
   if (nav && req.method !== "GET") { // ADR-0004-004 decision 3: what does the worker see of who sent a form?
     const o = req.headers.get("origin"); ev({ ev: "appsw-form-navigation", method: req.method, originHeader: o, referrer: req.referrer, url: u.pathname });
-    if ((cfg.guard || cfg.d3) && (o !== null ? o !== location.origin : new URL(req.referrer || "http://x").origin !== location.origin)) return text(403, "refused: a form from another origin");
+    if ((cfg.guard || cfg.d3 || cfg.check) && (o !== null ? o !== location.origin : new URL(req.referrer || "http://x").origin !== location.origin)) return text(403, "refused: a form from another origin");
   }
   await getPort();
   const body = req.method === "GET" || req.method === "HEAD" ? undefined : await req.arrayBuffer();
@@ -81,7 +81,7 @@ function answer(m, confine, tunnel, service) {
 
 // ---- the small page of ours that frames the document (ADR-0004-007 decision 3)
 function wrapper(kept, status, person) {
-  const c = { broker: cfg.broker, docs: cfg.docs, pathMode: cfg.pathMode || "y", guard: cfg.guard ? 1 : 0, kept, status, timeout: cfg.timeout ?? 3000, grace: cfg.grace ?? 400, remember: !!cfg.remember, rememberMs: cfg.rememberMs ?? 60000, useParent: !!cfg.useParent, sandbox: cfg.sandbox ?? "allow-scripts allow-same-origin allow-forms" };
+  const c = { broker: cfg.broker, docs: cfg.docs, pathMode: cfg.pathMode || "y", guard: cfg.guard ? 1 : 0, check: !!cfg.check, kept, status, timeout: cfg.timeout ?? 3000, grace: cfg.grace ?? 400, remember: !!cfg.remember, rememberMs: cfg.rememberMs ?? 60000, useParent: !!cfg.useParent, sandbox: cfg.sandbox ?? "allow-scripts allow-same-origin allow-forms" };
   return new Response(`<!doctype html><meta charset=utf-8><title>document</title>
 <style>html,body{margin:0;height:100%;background:#fff}iframe{border:0;width:100%;height:100%;display:block}#relay{position:absolute;width:0;height:0}</style>
 <iframe id=report sandbox="${c.sandbox}" title=document></iframe><iframe id=relay></iframe>
@@ -109,7 +109,8 @@ async function wrapperMain(c) {
   who ||= await call({ type: "whoami" });
   if (!who.person) { state.phase = "sign-in needed"; log({ ev: "no-person", people: who.people }); document.body.append("sign-in needed (" + who.people + " people are signed in)"); return; }
   state.person = who.person;
-  const name = b32(new Uint8Array(await crypto.subtle.digest("SHA-256", new TextEncoder().encode([c.broker, who.person, tunnel, service].join("\n")))));
+  const h32 = async (...p) => b32(new Uint8Array(await crypto.subtle.digest("SHA-256", new TextEncoder().encode(p.join("\n")))));
+  const inner = await h32(c.broker, who.person, tunnel, service); const name = c.check ? await h32(location.origin, inner) : inner;
   const host = c.docs.replace("*", name); const hostOrigin = new URL(host).origin;
   state.name = name; state.host = host;
   const docPath = (c.pathMode === "x" ? location.pathname : rest) + location.search;
@@ -121,7 +122,7 @@ async function wrapperMain(c) {
     if (e.source === relay.contentWindow && e.origin === hostOrigin) { if (e.data?.type === "need-port") { log({ ev: "gave-the-relay-a-new-port" }); give(); } return; }
     state.ignored.push({ origin: e.origin, fromReport: e.source === report.contentWindow, type: e.data?.type });
   });
-  const give = async () => { const mc = new MessageChannel(); await call({ type: "serve-doc", tunnel, service, mode: c.pathMode }, [mc.port1]); relay.contentWindow.postMessage({ type: "port" }, hostOrigin, [mc.port2]); };
+  const give = async () => { const mc = new MessageChannel(); await call({ type: "serve-doc", tunnel, service, mode: c.pathMode }, [mc.port1]); relay.contentWindow.postMessage({ type: "port", inner }, hostOrigin, [mc.port2]); };
 
   const tStart = performance.now(); state.phase = "relay";
   const outcome = await new Promise((res) => {
@@ -139,7 +140,7 @@ async function wrapperMain(c) {
   }
   // 3. the port, tied to this service by this page, then the one-time id
   const gave = waitFor("relay-gave"); await give(); await gave;
-  const exp = waitFor("relay-expected"); relay.contentWindow.postMessage({ type: "expect", path: docPath, kept: c.kept }, hostOrigin); await exp;
+  const exp = waitFor("relay-expected"); relay.contentWindow.postMessage({ type: "expect", inner, path: docPath, kept: c.kept }, hostOrigin); await exp;
   state.phase = "report"; state.url = host + docPath + location.hash;
   report.src = state.url; report.addEventListener("load", () => { state.phase = "done"; state.ms = Math.round(performance.now() - t0); log({ ev: "report-loaded", ms: state.ms }); }, { once: true });
 }

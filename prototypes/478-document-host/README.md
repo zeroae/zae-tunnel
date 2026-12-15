@@ -65,6 +65,22 @@ All fallbacks: shown confined 10/10, **1 request for `index.html` at the device*
 7. **A stalled worker waits on a port that outlived its SharedWorker** (8 s here), and with no page of the app open a navigation to the prefix cannot be answered at all. ADR-0004-003 decision 6 ("the next request starts another") has nobody to ask.
 8. **A subdomain hands over more than the handbook line says:** the app's `Strict`, `Lax` and `Domain` cookies go to the app on the report's requests, the report can set a cookie for the app's host, and a nested frame at the app's URL reaches the app's worker (another site does not).
 
+## A second look at finding 2, and the verdict
+
+`p5c.mjs` tries the same attacks, and one more, against two defences that refuse no link of a document's own. 10 runs each at another site, 3 each at a subdomain, all alike. In every case the tour worked, and so did a link in a document that sends no referrer.
+
+| Attack on another service | No defence | Name check, and no form from another origin | `frame-ancestors <app>` on `relay.html` |
+| --- | --- | --- | --- |
+| (a) open its page at its host name | `GET` reached it | `GET` reached it | `GET` reached it |
+| (b) open its page at the app's URL | `GET` reached it | `GET` reached it | `GET` reached it |
+| (c) post a form to the app's URL | `POST` reached it | stopped | `POST` reached it |
+| (d) give its relay a port, read its `localStorage` | read | stopped | stopped |
+| (e) post a form to its host name (new) | `POST` reached it | stopped | `POST` reached it |
+
+The name check: a name is `H(origin of the app, H(broker, person, tunnel, service))`. The wrapper sends the relay the inner hash, and the relay compares its own name with the hash of that and `event.origin`. The files then need no setting.
+
+**The owner's verdict (2026-12-15): yes.** With the name check and the rule on forms, and not the guard of finding 2; (a) and (b) are accepted, as for a confined document. Paths: way Y, the service at the root. A wrapper's tab does not count as a tab with a sign-in. Not run: the two files at the root of the host, without `Service-Worker-Allowed`.
+
 ## Not run
 
 Other browsers; HTTPS and a real wildcard certificate; a real tunnel (the device's delay was 0, and 40 ms in point 2 only); Chrome's own cookie settings (only the Preferences); the PDF viewer past the header; the worker stopped between the `expect` message and the navigation (the kept answer is then asked again and the old one expires); a first answer that is a redirect or a non-`GET` navigation to an HTML result; `Content-Disposition: attachment` and `HEAD`/`Range`; the device's own `Content-Security-Policy` or `X-Frame-Options`; several wrappers for one service at once; `WebSocket` from the report (no worker catches it); a document's own `Referrer-Policy` other than the one tried; the browser's own update check (the update was asked for through the relay); wrapper timeout values other than 3 s and 400 ms; the real shared session, ADR-0004-005's token asks, and sign-in.

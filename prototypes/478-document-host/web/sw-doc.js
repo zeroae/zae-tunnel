@@ -38,6 +38,7 @@ async function handle(req, u) {
     if (GUARD && !(refOrigin === location.origin || refOrigin === APP)) { ev({ ev: "docsw-refused-navigation", url: u.pathname, referrer: req.referrer }); return text(403, "refused: this navigation was not started by this document or by the app's wrapper"); }
     if (firstFromWrapper) { kept = expect.kept; expect = null; }
   }
+  if ("__CHECK__" === "1" && nav && req.method !== "GET" && req.headers.get("origin") !== location.origin) return text(403, "refused: a form from another origin"); // ADR-0004-004 decision 3, here too
   await getPort();
   const body = req.method === "GET" || req.method === "HEAD" ? undefined : await req.arrayBuffer();
   const m = await ask({ url: u.pathname + u.search, method: req.method, headers: { "content-type": req.headers.get("content-type") || "" }, body, kept });

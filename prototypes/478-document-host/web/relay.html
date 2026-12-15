@@ -11,7 +11,11 @@ const ready = (async () => {
 })();
 ready.then(() => up({ type: "relay-ready" }), (e) => up({ type: "relay-failed", reason: e.name + ": " + e.message }));
 async function give(port) { await ready; sw.controller.postMessage({ type: "port" }, [port]); up({ type: "relay-gave" }); }
+// the name check: this host's name is H(origin of the app, inner). The one who talks to us gives `inner`; his origin is the browser's word.
+const CHECK = "__CHECK__" === "1"; let named = false;
+async function h32(...p) { const b = new Uint8Array(await crypto.subtle.digest("SHA-256", new TextEncoder().encode(p.join("\n")))); const A = "abcdefghijklmnopqrstuvwxyz234567"; let bits = 0, v = 0, o = ""; for (const x of b) { v = (v << 8) | x; bits += 8; while (bits >= 5) { o += A[(v >>> (bits - 5)) & 31]; bits -= 5; } } if (bits) o += A[(v << (5 - bits)) & 31]; return o; }
 addEventListener("message", async (e) => {
+  if (CHECK && e.source === parent && !(named ||= (await h32(e.origin, e.data?.inner || "")) === location.hostname.split(".")[0])) return;
   if (e.source !== parent || (GUARD && e.origin !== app)) return; // the guard: only the app's own page may talk to the relay
   if (e.data?.type === "port" && e.ports[0]) give(e.ports[0]);
   if (e.data?.type === "expect") { await ready; const mc = new MessageChannel(); mc.port1.onmessage = () => up({ type: "relay-expected" }); sw.controller.postMessage({ type: "expect", path: e.data.path, kept: e.data.kept }, [mc.port2]); }

@@ -17,7 +17,8 @@ export const wait = (ms) => new Promise((r) => setTimeout(r, ms));
 // ------------------------------------------------------------------ names at the document host
 const B32 = "abcdefghijklmnopqrstuvwxyz234567";
 export function base32(buf) { let bits = 0, v = 0, out = ""; for (const b of buf) { v = (v << 8) | b; bits += 8; while (bits >= 5) { out += B32[(v >>> (bits - 5)) & 31]; bits -= 5; } } if (bits) out += B32[(v << (5 - bits)) & 31]; return out; }
-export const docName = (broker, person, tunnel, service) => base32(crypto.createHash("sha256").update([broker, person, tunnel, service].join("\n")).digest());
+const h32 = (...p) => base32(crypto.createHash("sha256").update(p.join("\n")).digest());
+export const docName = (broker, person, tunnel, service, app) => (app ? h32(app, h32(broker, person, tunnel, service)) : h32(broker, person, tunnel, service));
 
 // ------------------------------------------------------------------ browser
 const PW_DISABLED = "--disable-features=" + ["AvoidUnnecessaryBeforeUnloadCheckSync","DestroyProfileOnBrowserClose","HttpsUpgrades","HttpsFirstBalancedModeAutoEnable","LensOverlay","MediaRouter","PaintHolding","ThirdPartyStoragePartitioning","AvoidCorsURLLoaderRestartOnRedirect","TcpPortRandomizationWin","OptimizationHints","NetworkTimeServiceQuerying","AimEnabled","PreconnectToSearch","msForceBrowserSignIn","msEdgeUpdateLaunchServicesPreferredVersion"].join(",");
@@ -101,7 +102,7 @@ const WEB = path.join(HERE, "web");
 const MIME = { ".html": "text/html; charset=utf-8", ".js": "text/javascript", ".css": "text/css" };
 
 export async function startLab(o = {}) {
-  const S = { docCfg: { mode: "y", guard: false, app: "" }, device: [], events: [], appHits: [], docHits: [], cookies: [], docMode: "up", swVersion: "v1", deviceDelay: o.deviceDelay ?? 0, t0: Date.now() };
+  const S = { docCfg: { mode: "y", guard: false, app: "", check: false, ancestors: "" }, device: [], events: [], appHits: [], docHits: [], cookies: [], docMode: "up", swVersion: "v1", deviceDelay: o.deviceDelay ?? 0, t0: Date.now() };
   let devN = 0;
   const ev = (e) => S.events.push({ t: Date.now() - S.t0, ...e });
   const send = (r, code, type, body, h = {}) => { r.writeHead(code, { "content-type": type, "cache-control": "no-store", ...h }); r.end(body); };
@@ -150,8 +151,8 @@ export async function startLab(o = {}) {
     if (S.docMode === "404") return send(r, 404, "text/plain", "document host: 404");
     if (u.pathname === "/_zaet-host/event") { try { ev(JSON.parse(body.toString())); } catch {} return send(r, 200, "text/plain", ""); }
     // The two files are static. What the app's author would write into them (its origin, the way of the paths) is put in here.
-    const bake = (t) => t.replaceAll("__MODE__", S.docCfg.mode).replaceAll("__GUARD__", S.docCfg.guard ? "1" : "0").replaceAll("__APP__", S.docCfg.app).replaceAll("__VERSION__", S.swVersion);
-    if (u.pathname === "/_zaet-host/relay.html") return send(r, 200, "text/html", bake(fs.readFileSync(path.join(WEB, "relay.html"), "utf8")));
+    const bake = (t) => t.replaceAll("__MODE__", S.docCfg.mode).replaceAll("__GUARD__", S.docCfg.guard ? "1" : "0").replaceAll("__APP__", S.docCfg.app).replaceAll("__VERSION__", S.swVersion).replaceAll("__CHECK__", S.docCfg.check ? "1" : "0");
+    if (u.pathname === "/_zaet-host/relay.html") return send(r, 200, "text/html", bake(fs.readFileSync(path.join(WEB, "relay.html"), "utf8")), S.docCfg.ancestors ? { "content-security-policy": "frame-ancestors " + S.docCfg.ancestors } : {});
     if (u.pathname === "/_zaet-host/sw.js") return send(r, 200, "text/javascript", bake(fs.readFileSync(path.join(WEB, "sw-doc.js"), "utf8")), { "service-worker-allowed": "/" });
     if (u.pathname === "/_zaet-host/probe.html") return send(r, 200, "text/html", fs.readFileSync(path.join(WEB, "probe.html")));
     if (u.pathname === "/_zaet-host/cookies") { S.cookies.push({ host, path: q.url, cookie: q.headers.cookie ?? null }); return send(r, 200, "text/plain", "ok"); }
@@ -181,7 +182,7 @@ export const appUrl = (lab, { person = "alice", cfg = {} } = {}) => `${lab.A}/?p
 
 // ------------------------------------------------------------------ helpers for the scripts
 export async function openApp(lab, ctx, { person = "alice", cfg = {} } = {}) {
-  lab.S.docCfg.mode = cfg.pathMode || "y"; lab.S.docCfg.guard = !!cfg.guard;
+  lab.S.docCfg.mode = cfg.pathMode || "y"; lab.S.docCfg.guard = !!cfg.guard; lab.S.docCfg.check = !!cfg.check; lab.S.docCfg.ancestors = cfg.ancestors ? lab.A : "";
   const page = await ctx.newPage(); page.on("pageerror", (e) => (page.errors ??= []).push(e.message));
   await page.goto(appUrl(lab, { person, cfg })); await page.evaluate(() => window.ready); return page;
 }
