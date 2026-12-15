@@ -1,0 +1,107 @@
+{
+  "kind": "A",
+  "mode": "rewrite",
+  "sockets": [
+    {
+      "url": "wss://desk.tunnels.test:8443/ws",
+      "open": true,
+      "framesIn": 0,
+      "framesOut": 0,
+      "bytesIn": 0,
+      "bytesOut": 0
+    },
+    {
+      "url": "wss://desk.tunnels.test:8443/ws",
+      "open": true,
+      "framesIn": 22,
+      "framesOut": 15,
+      "bytesIn": 28586,
+      "bytesOut": 3635
+    },
+    {
+      "url": "wss://desk.tunnels.test:8443/ws",
+      "open": true,
+      "framesIn": 37,
+      "framesOut": 19,
+      "bytesIn": 46702,
+      "bytesOut": 3797
+    },
+    {
+      "url": "wss://desk.tunnels.test:8443/ws",
+      "open": false,
+      "framesIn": 0,
+      "framesOut": 0,
+      "bytesIn": 0,
+      "bytesOut": 0
+    },
+    {
+      "url": "wss://desk.tunnels.test:8443/ws",
+      "open": false,
+      "framesIn": 0,
+      "framesOut": 0,
+      "bytesIn": 0,
+      "bytesOut": 0
+    },
+    {
+      "url": "wss://desk.tunnels.test:8443/ws",
+      "open": false,
+      "framesIn": 0,
+      "framesOut": 0,
+      "bytesIn": 0,
+      "bytesOut": 0
+    },
+    {
+      "url": "wss://desk.tunnels.test:8443/ws",
+      "open": false,
+      "framesIn": 0,
+      "framesOut": 0,
+      "bytesIn": 0,
+      "bytesOut": 0
+    },
+    {
+      "url": "wss://desk.tunnels.test:8443/ws",
+      "open": false,
+      "framesIn": 0,
+      "framesOut": 0,
+      "bytesIn": 0,
+      "bytesOut": 0
+    }
+  ],
+  "problems": [],
+  "afterPair": {
+    "url": "https://desk.tunnels.test:8443/welcome",
+    "title": "T3 Code (Beta)",
+    "welcome": true
+  },
+  "cookies": [
+    {
+      "name": "t3_session_3995_<id>",
+      "httpOnly": true,
+      "secure": true,
+      "sameSite": "Lax",
+      "days": 30
+    }
+  ],
+  "afterReload": {
+    "url": "https://desk.tunnels.test:8443/welcome",
+    "signedIn": true
+  },
+  "freshSockets": [
+    "open",
+    "open",
+    "open",
+    "open",
+    "open"
+  ],
+  "originProbe": {
+    "public": "open",
+    "foreign": "open",
+    "none": "open",
+    "foreignNoCookie": "HTTP 401"
+  },
+  "secondTab": {
+    "url": "https://desk.tunnels.test:8443/welcome",
+    "signedIn": true
+  },
+  "openSockets": 3
+}

@@ -1,0 +1,182 @@
+{
+  "kind": "A",
+  "mode": "pass",
+  "sockets": [
+    {
+      "url": "wss://desk.tunnels.test:8443/ws",
+      "open": true,
+      "framesIn": 0,
+      "framesOut": 0,
+      "bytesIn": 0,
+      "bytesOut": 0
+    },
+    {
+      "url": "wss://desk.tunnels.test:8443/ws",
+      "open": true,
+      "framesIn": 22,
+      "framesOut": 15,
+      "bytesIn": 28586,
+      "bytesOut": 3635
+    },
+    {
+      "url": "wss://desk.tunnels.test:8443/ws",
+      "open": true,
+      "framesIn": 34,
+      "framesOut": 19,
+      "bytesIn": 44499,
+      "bytesOut": 3797
+    },
+    {
+      "url": "wss://desk.tunnels.test:8443/ws",
+      "open": false,
+      "framesIn": 0,
+      "framesOut": 0,
+      "bytesIn": 0,
+      "bytesOut": 0
+    },
+    {
+      "url": "wss://desk.tunnels.test:8443/ws",
+      "open": false,
+      "framesIn": 0,
+      "framesOut": 0,
+      "bytesIn": 0,
+      "bytesOut": 0
+    },
+    {
+      "url": "wss://desk.tunnels.test:8443/ws",
+      "open": false,
+      "framesIn": 0,
+      "framesOut": 0,
+      "bytesIn": 0,
+      "bytesOut": 0
+    },
+    {
+      "url": "wss://desk.tunnels.test:8443/ws",
+      "open": false,
+      "framesIn": 0,
+      "framesOut": 0,
+      "bytesIn": 0,
+      "bytesOut": 0
+    },
+    {
+      "url": "wss://desk.tunnels.test:8443/ws",
+      "open": false,
+      "framesIn": 0,
+      "framesOut": 0,
+      "bytesIn": 0,
+      "bytesOut": 0
+    }
+  ],
+  "problems": [
+    "failed https://desk.tunnels.test:8443/assets/_chat-CIkzdj1N.js net::ERR_ABORTED",
+    "failed https://desk.tunnels.test:8443/assets/ChatView-CJEK4jYa.js net::ERR_ABORTED",
+    "failed https://desk.tunnels.test:8443/assets/<redacted>.js net::ERR_ABORTED",
+    "failed https://desk.tunnels.test:8443/assets/arrow-up-right-tr2335X4.js net::ERR_ABORTED",
+    "failed https://desk.tunnels.test:8443/assets/zap-DJERuTul.js net::ERR_ABORTED",
+    "failed https://desk.tunnels.test:8443/assets/calendar-clock-Y2UG55O-.js net::ERR_ABORTED",
+    "failed https://desk.tunnels.test:8443/assets/circle-DJVN8z3u.js net::ERR_ABORTED",
+    "failed https://desk.tunnels.test:8443/assets/text-wrap-DOu6DPFR.js net::ERR_ABORTED",
+    "failed https://desk.tunnels.test:8443/assets/eye-off-X2YIXMPB.js net::ERR_ABORTED",
+    "failed https://desk.tunnels.test:8443/assets/table-2-BdEEakLt.js net::ERR_ABORTED",
+    "failed https://desk.tunnels.test:8443/assets/globe-CK9zehVc.js net::ERR_ABORTED",
+    "failed https://desk.tunnels.test:8443/assets/hammer-B9rzxdUJ.js net::ERR_ABORTED",
+    "failed https://desk.tunnels.test:8443/assets/key-round-CdAH4zzZ.js net::ERR_ABORTED",
+    "failed https://desk.tunnels.test:8443/assets/lock-BwFneJZ4.js net::ERR_ABORTED",
+    "failed https://desk.tunnels.test:8443/assets/minus-LcF0Xm7T.js net::ERR_ABORTED",
+    "failed https://desk.tunnels.test:8443/assets/paintbrush-DeCZc0Aj.js net::ERR_ABORTED",
+    "failed https://desk.tunnels.test:8443/assets/shield-off-Bs4lX0AJ.js net::ERR_ABORTED",
+    "failed https://desk.tunnels.test:8443/assets/volume-2-DS96bXXf.js net::ERR_ABORTED",
+    "failed https://desk.tunnels.test:8443/assets/wrench-BfQBmFoY.js net::ERR_ABORTED",
+    "failed https://desk.tunnels.test:8443/assets/ChatMarkdown-C4EdYYTc.js net::ERR_ABORTED",
+    "failed https://desk.tunnels.test:8443/assets/lib-CxEMpv58.js net::ERR_ABORTED",
+    "failed https://desk.tunnels.test:8443/assets/<redacted>.js net::ERR_ABORTED",
+    "failed https://desk.tunnels.test:8443/assets/chevron-left-DP7Tc1fO.js net::ERR_ABORTED",
+    "failed https://desk.tunnels.test:8443/assets/mail-G0XxzTnm.js net::ERR_ABORTED",
+    "failed https://desk.tunnels.test:8443/assets/pause-CJ1UccXt.js net::ERR_ABORTED",
+    "failed https://desk.tunnels.test:8443/assets/play-Ct_got9w.js net::ERR_ABORTED",
+    "failed https://desk.tunnels.test:8443/assets/type-KSr0OGEX.js net::ERR_ABORTED",
+    "failed https://desk.tunnels.test:8443/assets/<redacted>.js net::ERR_ABORTED",
+    "failed https://desk.tunnels.test:8443/assets/<redacted>.js net::ERR_ABORTED",
+    "failed https://desk.tunnels.test:8443/assets/sideChatPane-DBeug5ZR.js net::ERR_ABORTED",
+    "failed https://desk.tunnels.test:8443/assets/<redacted>.js net::ERR_ABORTED",
+    "failed https://desk.tunnels.test:8443/assets/mic-DhRJQP_m.js net::ERR_ABORTED",
+    "failed https://desk.tunnels.test:8443/assets/<redacted>.js net::ERR_ABORTED",
+    "failed https://desk.tunnels.test:8443/assets/<redacted>.js net::ERR_ABORTED",
+    "failed https://desk.tunnels.test:8443/assets/issueTrackers-DP07ajdN.js net::ERR_ABORTED",
+    "failed https://desk.tunnels.test:8443/assets/lib-B8BKUkq6.js net::ERR_ABORTED",
+    "failed https://desk.tunnels.test:8443/assets/purify.es-BiETyXrX.js net::ERR_ABORTED",
+    "failed https://desk.tunnels.test:8443/assets/<redacted>.js net::ERR_ABORTED",
+    "failed https://desk.tunnels.test:8443/assets/<redacted>.js net::ERR_ABORTED",
+    "failed https://desk.tunnels.test:8443/assets/cloud-off-eUNqOXHw.js net::ERR_ABORTED",
+    "failed https://desk.tunnels.test:8443/assets/<redacted>.js net::ERR_ABORTED",
+    "failed https://desk.tunnels.test:8443/assets/<redacted>.js net::ERR_ABORTED",
+    "failed https://desk.tunnels.test:8443/assets/threadSearch-2qo151m5.js net::ERR_ABORTED",
+    "failed https://desk.tunnels.test:8443/assets/<redacted>.js net::ERR_ABORTED",
+    "failed https://desk.tunnels.test:8443/assets/readAloud-CKQhffdX.js net::ERR_ABORTED",
+    "failed https://desk.tunnels.test:8443/assets/<redacted>.js net::ERR_ABORTED",
+    "failed https://desk.tunnels.test:8443/assets/filePreview-S6zdjtmf.js net::ERR_ABORTED",
+    "failed https://desk.tunnels.test:8443/assets/folder-open-BJr6po9n.js net::ERR_ABORTED",
+    "failed https://desk.tunnels.test:8443/assets/<redacted>.js net::ERR_ABORTED",
+    "failed https://desk.tunnels.test:8443/assets/<redacted>.js net::ERR_ABORTED",
+    "failed https://desk.tunnels.test:8443/assets/McpServerIcon-BOOsuKTD.js net::ERR_ABORTED",
+    "failed https://desk.tunnels.test:8443/assets/<redacted>.js net::ERR_ABORTED",
+    "failed https://desk.tunnels.test:8443/assets/<redacted>.js net::ERR_ABORTED",
+    "failed https://desk.tunnels.test:8443/assets/<redacted>.js net::ERR_ABORTED",
+    "failed https://desk.tunnels.test:8443/assets/providerSkills-fo7QrxhG.js net::ERR_ABORTED",
+    "failed https://desk.tunnels.test:8443/assets/<redacted>.js net::ERR_ABORTED",
+    "failed https://desk.tunnels.test:8443/assets/DeviceSetup-2uqdg0kj.js net::ERR_ABORTED",
+    "failed https://desk.tunnels.test:8443/assets/<redacted>.js net::ERR_ABORTED",
+    "failed https://desk.tunnels.test:8443/assets/wifi-off-DJVD4-q7.js net::ERR_ABORTED",
+    "failed https://desk.tunnels.test:8443/assets/<redacted>.js net::ERR_ABORTED",
+    "failed https://desk.tunnels.test:8443/assets/ExpandableText-cfCb6LbM.js net::ERR_ABORTED",
+    "failed https://desk.tunnels.test:8443/assets/<redacted>.js net::ERR_ABORTED",
+    "failed https://desk.tunnels.test:8443/assets/flask-conical-CPIOsjcG.js net::ERR_ABORTED",
+    "failed https://desk.tunnels.test:8443/assets/textarea-c2wi9aEb.js net::ERR_ABORTED",
+    "failed https://desk.tunnels.test:8443/assets/<redacted>.js net::ERR_ABORTED",
+    "failed https://desk.tunnels.test:8443/assets/file-diff-JePrbT4G.js net::ERR_ABORTED",
+    "failed https://desk.tunnels.test:8443/assets/users-Cqo9E33M.js net::ERR_ABORTED",
+    "failed https://desk.tunnels.test:8443/assets/<redacted>.js net::ERR_ABORTED",
+    "failed https://desk.tunnels.test:8443/assets/useLiveRefresh-CEbdRiE0.js net::ERR_ABORTED",
+    "failed https://desk.tunnels.test:8443/assets/<redacted>.js net::ERR_ABORTED",
+    "failed https://desk.tunnels.test:8443/assets/trending-up-ceJzTIlo.js net::ERR_ABORTED",
+    "failed https://desk.tunnels.test:8443/assets/<redacted>.js net::ERR_ABORTED",
+    "failed https://desk.tunnels.test:8443/assets/usageProviders-Dw9RW2ij.js net::ERR_ABORTED",
+    "failed https://desk.tunnels.test:8443/assets/usageAccess-DblvRNhh.js net::ERR_ABORTED"
+  ],
+  "afterPair": {
+    "url": "https://desk.tunnels.test:8443/welcome",
+    "title": "T3 Code (Beta)",
+    "welcome": true
+  },
+  "cookies": [
+    {
+      "name": "t3_session_3995_<id>",
+      "httpOnly": true,
+      "secure": true,
+      "sameSite": "Lax",
+      "days": 30
+    }
+  ],
+  "afterReload": {
+    "url": "https://desk.tunnels.test:8443/welcome",
+    "signedIn": true
+  },
+  "freshSockets": [
+    "open",
+    "open",
+    "open",
+    "open",
+    "open"
+  ],
+  "originProbe": {
+    "public": "open",
+    "foreign": "HTTP 401",
+    "none": "open",
+    "foreignNoCookie": "HTTP 401"
+  },
+  "secondTab": {
+    "url": "https://desk.tunnels.test:8443/welcome",
+    "signedIn": true
+  },
+  "openSockets": 3
+}

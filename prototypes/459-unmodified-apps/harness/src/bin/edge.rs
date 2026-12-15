@@ -35,6 +35,8 @@ struct Edge {
     hosts: Vec<(String, String, String)>,
     /// What the Host (and Origin) the app sees are, if the proxy rewrites them.
     rewrite: bool,
+    /// With `--rewrite-host`, only the Host is rewritten, and the Origin goes as the browser sent it.
+    host_only: bool,
 }
 
 #[tokio::main]
@@ -49,10 +51,14 @@ async fn main() {
     let certs: Vec<CertificateDer> = CertificateDer::pem_file_iter(&args[3]).unwrap().map(|c| c.unwrap()).collect();
     let key = PrivateKeyDer::from_pem_file(&args[4]).unwrap();
     let mut rewrite = false;
+    let mut host_only = false;
     let mut hosts = Vec::new();
     let mut rest = args[5..].iter();
     while let Some(arg) = rest.next() {
-        if arg == "--rewrite" {
+        if arg == "--rewrite-host" {
+            rewrite = true;
+            host_only = true;
+        } else if arg == "--rewrite" {
             rewrite = true;
         } else if let Some((host, service)) = arg.split_once('=') {
             let (service, own) = service.split_once('@').unwrap();
@@ -66,7 +72,7 @@ async fn main() {
         .unwrap();
     config.alpn_protocols = vec![b"http/1.1".to_vec()];
     let acceptor = TlsAcceptor::from(Arc::new(config));
-    let edge = Arc::new(Edge { client, hosts, rewrite });
+    let edge = Arc::new(Edge { client, hosts, rewrite, host_only });
     let listener = TcpListener::bind(("127.0.0.1", port)).await.unwrap();
     println!("edge listening {}", listener.local_addr().unwrap());
     loop {
@@ -113,7 +119,7 @@ fn forwarded(edge: &Edge, own: &str, peer: SocketAddr, host: &str, from: &Header
     out.insert("x-forwarded-for", peer.ip().to_string().parse().unwrap());
     out.insert("x-forwarded-proto", HeaderValue::from_static("https"));
     out.insert("x-forwarded-host", host.parse().unwrap());
-    if edge.rewrite {
+    if edge.rewrite && !edge.host_only {
         if out.contains_key(header::ORIGIN) {
             out.insert(header::ORIGIN, format!("http://{own}").parse().unwrap());
         }

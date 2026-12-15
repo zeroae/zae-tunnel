@@ -52,10 +52,11 @@ export async function pairingUrl() { // a fresh one-time link, read from this in
 }
 
 // --- the two ways of building the proxy
-export function caddyfile({ rewrite, mode503, own }) {
+export function caddyfile({ rewrite, hostonly, mode503, own }) {
   const site = (h, port) => {
     const up = `127.0.0.1:${port}`; const mine = own?.[h];
-    if (!rewrite) return `  @${h} host ${HOSTS[h]}\n  handle @${h} {\n    reverse_proxy ${up}\n  }\n`;
+    if (!rewrite && !hostonly) return `  @${h} host ${HOSTS[h]}\n  handle @${h} {\n    reverse_proxy ${up}\n  }\n`;
+    if (hostonly) return `  @${h} host ${HOSTS[h]}\n  handle @${h} {\n    reverse_proxy ${up} {\n      header_up Host ${mine}\n    }\n  }\n`;
     return `  @${h} host ${HOSTS[h]}\n  handle @${h} {\n    @o header Origin *\n    reverse_proxy @o ${up} {\n      header_up Host ${mine}\n      header_up Origin http://${mine}\n    }\n    reverse_proxy ${up} {\n      header_up Host ${mine}\n    }\n  }\n`;
   };
   const body = mode503 ? `  header Retry-After 5\n  respond "the edge is asleep" 503\n`
@@ -73,6 +74,7 @@ export function startA(opts, ends) {
 export function startB(opts, ends) {
   const args = [ends.broker, ends.token, String(PUBLIC_PORT), path.join(work, 'cert.pem'), path.join(work, 'key.pem')];
   if (opts.rewrite) args.push('--rewrite');
+  if (opts.hostonly) args.push('--rewrite-host');
   for (const [k, h] of Object.entries(HOSTS)) args.push(`${h}=${{ app: 'http', probe: 'probe', desk: 't3' }[k]}@${{ app: ends.app.split(':')[1], probe: PROBE_PORT, desk: T3_PORT }[k]}`);
   const edge = start(bin('edge'), args, { name: 'edge' });
   return { kind: 'B', procs: { edge }, stop: async () => { await stop(edge); } };
@@ -112,3 +114,9 @@ export async function setup({ t3 = true } = {}) {
   const ends = await startEnds();
   return { probe, t3: t3p, ends, stopAll: async () => { await stop(ends.proc); await stop(probe); if (t3p) await stop(t3p); } };
 }
+
+export function pairLink() { // a one-time link at the public name; held in memory only
+  const out = execFileSync(T3, ['auth', 'pairing', 'create', '--base-dir', path.join(scratch, 't3home'), '--base-url', `https://${HOSTS.desk}:${PUBLIC_PORT}`, '--label', 'proto459', '--ttl', '30m', '--json'], { env: t3Env(), encoding: 'utf8' });
+  const j = JSON.parse(out); return j.pairUrl ?? j.url ?? j.link ?? j.pairingUrl ?? Object.values(j).find(v => typeof v === 'string' && v.includes('/pair'));
+}
+export const redact = (s) => String(s).replace(/(token=)[^&\s"']+/g, '$1<redacted>').replace(/[A-Za-z0-9_-]{24,}/g, '<redacted>');
