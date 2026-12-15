@@ -1,0 +1,4 @@
+tools/
+harness/target/
+driver/node_modules/
+work/

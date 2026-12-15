@@ -1,0 +1,11 @@
+import { setup, startA, startB, sleep, HOSTS, PUBLIC_PORT, work } from './lib.mjs';
+import { execFileSync } from 'node:child_process';
+const kind = process.argv[2];
+const env = await setup({ t3: false });
+const edge = (kind === 'A' ? startA : startB)({}, env.ends);
+await sleep(2500);
+const curl = (h, path, extra = []) => { try { return execFileSync('curl', ['-sk', '--max-time', '10', '--resolve', `${HOSTS[h]}:${PUBLIC_PORT}:127.0.0.1`, ...extra, `https://${HOSTS[h]}:${PUBLIC_PORT}${path}`], { encoding: 'utf8' }); } catch (e) { return 'ERR ' + e.message; } };
+console.log(curl('probe', '/whoami'));
+console.log(curl('app', '/source/100') .length);
+console.log(curl('probe', '/stream'));
+await edge.stop(); await env.stopAll();

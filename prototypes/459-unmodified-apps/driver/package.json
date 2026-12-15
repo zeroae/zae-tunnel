@@ -1,0 +1,1 @@
+{"name":"proto459-driver","private":true,"type":"module","dependencies":{"playwright-core":"1.65.1","ws":"8.18.0"}}
