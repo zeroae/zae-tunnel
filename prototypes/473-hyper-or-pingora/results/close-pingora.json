@@ -1,0 +1,21 @@
+{
+ "kind": "pingora",
+ "endAnswer": "true",
+ "controlCallMs": 0,
+ "sessionA": {
+  "connections": 25,
+  "closedWithin1s": 25,
+  "slowestMs": 8,
+  "medianMs": 8
+ },
+ "sessionB": {
+  "connections": 25,
+  "stillOpen": 25,
+  "echoAfterEnd": true
+ },
+ "appSide": {
+  "openBefore": 50,
+  "openAfter": 25
+ },
+ "visitorSawCloseFrameOrEof": "tcp close"
+}

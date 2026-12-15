@@ -1,0 +1,22 @@
+# PROTOTYPE for issue 473, throwaway. Its own workspace, so the repository's is untouched.
+[workspace]
+
+[package]
+name = "edge-pingora"
+version = "0.0.0"
+edition = "2024"
+publish = false
+
+[profile.release]
+strip = true
+
+[dependencies]
+async-trait = "0.1"
+bytes = "1"
+edge-shared = { path = "../shared" }
+http = "1"
+pingora-core = "=0.9.1"
+pingora-error = "=0.9.1"
+pingora-http = "=0.9.1"
+pingora-proxy = "=0.9.1"
+tokio = { version = "1", features = ["io-util", "time"] }

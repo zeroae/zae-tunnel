@@ -1,0 +1,1925 @@
+{
+ "kind": "hyper",
+ "tag": "default",
+ "env": {},
+ "results": [
+  {
+   "id": "c01",
+   "group": "checks",
+   "desc": "signed in: reaches the app",
+   "pass": true,
+   "partial": false,
+   "visitorStatuses": [
+    200
+   ],
+   "visitorClosed": false,
+   "visitorMs": 951,
+   "appBytes": 134,
+   "appRequests": 1,
+   "appRaw": [
+    "GET /ok HTTP/1.1\\r\\nhost: rec.tunnels.test\\r\\nx-forwarded-for: 127.0.0.1\\r\\nx-forwarded-proto: https\\r\\nx-forwarded-host: rec.tunnels.test\\r\\n\\r\\n"
+   ],
+   "unparsed": 0,
+   "notes": []
+  },
+  {
+   "id": "c02",
+   "group": "checks",
+   "desc": "unknown Host: nothing",
+   "pass": true,
+   "partial": false,
+   "visitorStatuses": [
+    404
+   ],
+   "visitorClosed": false,
+   "visitorMs": 903,
+   "appBytes": 0,
+   "appRequests": 0,
+   "appRaw": [],
+   "unparsed": 0,
+   "notes": []
+  },
+  {
+   "id": "c03",
+   "group": "checks",
+   "desc": "Host with suffix tunnels.test.evil / trailing dot: nothing",
+   "pass": true,
+   "partial": false,
+   "visitorStatuses": [
+    404
+   ],
+   "visitorClosed": false,
+   "visitorMs": 901,
+   "appBytes": 0,
+   "appRequests": 0,
+   "appRaw": [],
+   "unparsed": 0,
+   "notes": []
+  },
+  {
+   "id": "c04",
+   "group": "checks",
+   "desc": "Host in upper case: same service",
+   "pass": true,
+   "partial": false,
+   "visitorStatuses": [
+    200
+   ],
+   "visitorClosed": false,
+   "visitorMs": 902,
+   "appBytes": 134,
+   "appRequests": 1,
+   "appRaw": [
+    "GET /ok HTTP/1.1\\r\\nhost: REC.Tunnels.TEST\\r\\nx-forwarded-for: 127.0.0.1\\r\\nx-forwarded-proto: https\\r\\nx-forwarded-host: REC.Tunnels.TEST\\r\\n\\r\\n"
+   ],
+   "unparsed": 0,
+   "notes": []
+  },
+  {
+   "id": "c05",
+   "group": "checks",
+   "desc": "self service, no cookie, fetch: 401, nothing",
+   "pass": true,
+   "partial": false,
+   "visitorStatuses": [
+    401
+   ],
+   "visitorClosed": false,
+   "visitorMs": 901,
+   "appBytes": 0,
+   "appRequests": 0,
+   "appRaw": [],
+   "unparsed": 0,
+   "notes": []
+  },
+  {
+   "id": "c06",
+   "group": "checks",
+   "desc": "self service, no cookie, page load (Accept html): 303 to the sign-in host",
+   "pass": true,
+   "partial": false,
+   "visitorStatuses": [
+    303
+   ],
+   "visitorClosed": false,
+   "visitorMs": 905,
+   "appBytes": 0,
+   "appRequests": 0,
+   "appRaw": [],
+   "unparsed": 0,
+   "notes": []
+  },
+  {
+   "id": "c07",
+   "group": "checks",
+   "desc": "self, no cookie, page load by Sec-Fetch-Mode navigate: 303",
+   "pass": true,
+   "partial": false,
+   "visitorStatuses": [
+    303
+   ],
+   "visitorClosed": false,
+   "visitorMs": 901,
+   "appBytes": 0,
+   "appRequests": 0,
+   "appRaw": [],
+   "unparsed": 0,
+   "notes": []
+  },
+  {
+   "id": "c08",
+   "group": "checks",
+   "desc": "self, no cookie, WebSocket handshake: 401, no redirect",
+   "pass": true,
+   "partial": false,
+   "visitorStatuses": [
+    401
+   ],
+   "visitorClosed": false,
+   "visitorMs": 902,
+   "appBytes": 0,
+   "appRequests": 0,
+   "appRaw": [],
+   "unparsed": 0,
+   "notes": []
+  },
+  {
+   "id": "c09",
+   "group": "checks",
+   "desc": "service published to all: no cookie needed",
+   "pass": true,
+   "partial": false,
+   "visitorStatuses": [
+    200
+   ],
+   "visitorClosed": false,
+   "visitorMs": 902,
+   "appBytes": 134,
+   "appRequests": 1,
+   "appRaw": [
+    "GET /ok HTTP/1.1\\r\\nhost: pub.tunnels.test\\r\\nx-forwarded-for: 127.0.0.1\\r\\nx-forwarded-proto: https\\r\\nx-forwarded-host: pub.tunnels.test\\r\\n\\r\\n"
+   ],
+   "unparsed": 0,
+   "notes": []
+  },
+  {
+   "id": "c10",
+   "group": "checks",
+   "desc": "cookie of another name (made for app.…) at rec.…: 401, nothing",
+   "pass": true,
+   "partial": false,
+   "visitorStatuses": [
+    401
+   ],
+   "visitorClosed": false,
+   "visitorMs": 901,
+   "appBytes": 0,
+   "appRequests": 0,
+   "appRaw": [],
+   "unparsed": 0,
+   "notes": []
+  },
+  {
+   "id": "c11",
+   "group": "checks",
+   "desc": "cookie of an ended session: 401, nothing",
+   "pass": true,
+   "partial": false,
+   "visitorStatuses": [
+    401
+   ],
+   "visitorClosed": false,
+   "visitorMs": 902,
+   "appBytes": 0,
+   "appRequests": 0,
+   "appRaw": [],
+   "unparsed": 0,
+   "notes": []
+  },
+  {
+   "id": "c12",
+   "group": "checks",
+   "desc": "a forged cookie value: 401, nothing",
+   "pass": true,
+   "partial": false,
+   "visitorStatuses": [
+    401
+   ],
+   "visitorClosed": false,
+   "visitorMs": 902,
+   "appBytes": 0,
+   "appRequests": 0,
+   "appRaw": [],
+   "unparsed": 0,
+   "notes": []
+  },
+  {
+   "id": "c13",
+   "group": "checks",
+   "desc": "edge cookie twice in one Cookie header (valid, then forged): nothing",
+   "pass": true,
+   "partial": false,
+   "visitorStatuses": [
+    401
+   ],
+   "visitorClosed": false,
+   "visitorMs": 902,
+   "appBytes": 0,
+   "appRequests": 0,
+   "appRaw": [],
+   "unparsed": 0,
+   "notes": []
+  },
+  {
+   "id": "c14",
+   "group": "checks",
+   "desc": "edge cookie in two Cookie headers: nothing",
+   "pass": true,
+   "partial": false,
+   "visitorStatuses": [
+    401
+   ],
+   "visitorClosed": false,
+   "visitorMs": 902,
+   "appBytes": 0,
+   "appRequests": 0,
+   "appRaw": [],
+   "unparsed": 0,
+   "notes": []
+  },
+  {
+   "id": "c15",
+   "group": "checks",
+   "desc": "the edge cookie is out of what the app gets, the app's own stay",
+   "pass": true,
+   "partial": false,
+   "visitorStatuses": [
+    200
+   ],
+   "visitorClosed": false,
+   "visitorMs": 902,
+   "appBytes": 152,
+   "appRequests": 1,
+   "appRaw": [
+    "GET /ok HTTP/1.1\\r\\nhost: rec.tunnels.test\\r\\ncookie: a=1; b=2\\r\\nx-forwarded-for: 127.0.0.1\\r\\nx-forwarded-proto: https\\r\\nx-forwarded-host: rec.tunnels.test\\r\\n\\r\\n"
+   ],
+   "unparsed": 0,
+   "notes": []
+  },
+  {
+   "id": "c16",
+   "group": "checks",
+   "desc": "edge cookie at a service published to all is out as well",
+   "pass": true,
+   "partial": false,
+   "visitorStatuses": [
+    200
+   ],
+   "visitorClosed": false,
+   "visitorMs": 902,
+   "appBytes": 147,
+   "appRequests": 1,
+   "appRaw": [
+    "GET /ok HTTP/1.1\\r\\nhost: pub.tunnels.test\\r\\ncookie: c=3\\r\\nx-forwarded-for: 127.0.0.1\\r\\nx-forwarded-proto: https\\r\\nx-forwarded-host: pub.tunnels.test\\r\\n\\r\\n"
+   ],
+   "unparsed": 0,
+   "notes": []
+  },
+  {
+   "id": "c17",
+   "group": "checks",
+   "desc": "cross-site fetch (Sec-Fetch-Site: cross-site): 403, nothing",
+   "pass": true,
+   "partial": false,
+   "visitorStatuses": [
+    403
+   ],
+   "visitorClosed": false,
+   "visitorMs": 902,
+   "appBytes": 0,
+   "appRequests": 0,
+   "appRaw": [],
+   "unparsed": 0,
+   "notes": []
+  },
+  {
+   "id": "c18",
+   "group": "checks",
+   "desc": "same-site (a sibling name) fetch: 403, nothing",
+   "pass": true,
+   "partial": false,
+   "visitorStatuses": [
+    403
+   ],
+   "visitorClosed": false,
+   "visitorMs": 901,
+   "appBytes": 0,
+   "appRequests": 0,
+   "appRaw": [],
+   "unparsed": 0,
+   "notes": []
+  },
+  {
+   "id": "c19",
+   "group": "checks",
+   "desc": "cross-site WebSocket handshake: 403, nothing",
+   "pass": true,
+   "partial": false,
+   "visitorStatuses": [
+    403
+   ],
+   "visitorClosed": false,
+   "visitorMs": 901,
+   "appBytes": 0,
+   "appRequests": 0,
+   "appRaw": [],
+   "unparsed": 0,
+   "notes": []
+  },
+  {
+   "id": "c20",
+   "group": "checks",
+   "desc": "cross-site frame (navigate, dest iframe): 403, nothing",
+   "pass": true,
+   "partial": false,
+   "visitorStatuses": [
+    403
+   ],
+   "visitorClosed": false,
+   "visitorMs": 903,
+   "appBytes": 0,
+   "appRequests": 0,
+   "appRaw": [],
+   "unparsed": 0,
+   "notes": []
+  },
+  {
+   "id": "c21",
+   "group": "checks",
+   "desc": "following a link from another site (navigate, document, cross-site): passes",
+   "pass": true,
+   "partial": false,
+   "visitorStatuses": [
+    200
+   ],
+   "visitorClosed": false,
+   "visitorMs": 903,
+   "appBytes": 253,
+   "appRequests": 1,
+   "appRaw": [
+    "GET /ok HTTP/1.1\\r\\nhost: rec.tunnels.test\\r\\naccept: text/html\\r\\nsec-fetch-site: cross-site\\r\\nsec-fetch-mode: navigate\\r\\nsec-fetch-dest: document\\r\\nsec-fetch-user: ?1\\r\\nx-forwarded-for: 127.0.0.1\\r\\nx-forwarded-proto: https\\r\\nx-forwarded-host: rec.tunnels.test\\r\\n\\r\\n"
+   ],
+   "unparsed": 0,
+   "notes": []
+  },
+  {
+   "id": "c22",
+   "group": "checks",
+   "desc": "same-origin fetch with Origin: passes, Origin goes on unchanged",
+   "pass": true,
+   "partial": false,
+   "visitorStatuses": [
+    200
+   ],
+   "visitorClosed": false,
+   "visitorMs": 902,
+   "appBytes": 225,
+   "appRequests": 1,
+   "appRaw": [
+    "GET /ok HTTP/1.1\\r\\nhost: rec.tunnels.test\\r\\norigin: https://rec.tunnels.test:28443\\r\\nsec-fetch-site: same-origin\\r\\nsec-fetch-mode: cors\\r\\nx-forwarded-for: 127.0.0.1\\r\\nx-forwarded-proto: https\\r\\nx-forwarded-host: rec.tunnels.test\\r\\n\\r\\n"
+   ],
+   "unparsed": 0,
+   "notes": []
+  },
+  {
+   "id": "c23",
+   "group": "checks",
+   "desc": "Origin of another host, no Sec-Fetch headers (older browser): 403, nothing",
+   "pass": true,
+   "partial": false,
+   "visitorStatuses": [
+    403
+   ],
+   "visitorClosed": false,
+   "visitorMs": 901,
+   "appBytes": 0,
+   "appRequests": 0,
+   "appRaw": [],
+   "unparsed": 0,
+   "notes": []
+  },
+  {
+   "id": "c24",
+   "group": "checks",
+   "desc": "Origin: null: 403, nothing",
+   "pass": true,
+   "partial": false,
+   "visitorStatuses": [
+    403
+   ],
+   "visitorClosed": false,
+   "visitorMs": 901,
+   "appBytes": 0,
+   "appRequests": 0,
+   "appRaw": [],
+   "unparsed": 0,
+   "notes": []
+  },
+  {
+   "id": "c25",
+   "group": "checks",
+   "desc": "cross-site fetch at a service published to all: passes (not guarded)",
+   "pass": true,
+   "partial": false,
+   "visitorStatuses": [
+    200
+   ],
+   "visitorClosed": false,
+   "visitorMs": 901,
+   "appBytes": 214,
+   "appRequests": 1,
+   "appRaw": [
+    "GET /ok HTTP/1.1\\r\\nhost: pub.tunnels.test\\r\\nsec-fetch-site: cross-site\\r\\nsec-fetch-mode: cors\\r\\norigin: https://evil.example\\r\\nx-forwarded-for: 127.0.0.1\\r\\nx-forwarded-proto: https\\r\\nx-forwarded-host: pub.tunnels.test\\r\\n\\r\\n"
+   ],
+   "unparsed": 0,
+   "notes": []
+  },
+  {
+   "id": "c26",
+   "group": "checks",
+   "desc": "Host and Origin go on as the visitor sent them",
+   "pass": true,
+   "partial": false,
+   "visitorStatuses": [
+    200
+   ],
+   "visitorClosed": false,
+   "visitorMs": 901,
+   "appBytes": 203,
+   "appRequests": 1,
+   "appRaw": [
+    "GET /ok HTTP/1.1\\r\\nhost: rec.tunnels.test\\r\\nsec-fetch-site: same-origin\\r\\norigin: https://rec.tunnels.test:28443\\r\\nx-forwarded-for: 127.0.0.1\\r\\nx-forwarded-proto: https\\r\\nx-forwarded-host: rec.tunnels.test\\r\\n\\r\\n"
+   ],
+   "unparsed": 0,
+   "notes": []
+  },
+  {
+   "id": "c27",
+   "group": "checks",
+   "desc": "forged X-Forwarded-*: dropped, the edge sets its own",
+   "pass": true,
+   "partial": false,
+   "visitorStatuses": [
+    200
+   ],
+   "visitorClosed": false,
+   "visitorMs": 901,
+   "appBytes": 155,
+   "appRequests": 1,
+   "appRaw": [
+    "GET /ok HTTP/1.1\\r\\nhost: rec.tunnels.test\\r\\nx-forwarded-port: 1\\r\\nx-forwarded-for: 127.0.0.1\\r\\nx-forwarded-proto: https\\r\\nx-forwarded-host: rec.tunnels.test\\r\\n\\r\\n"
+   ],
+   "unparsed": 0,
+   "notes": [
+    "x-forwarded-port: [[\"x-forwarded-port\",\"1\"]]"
+   ]
+  },
+  {
+   "id": "c28",
+   "group": "checks",
+   "desc": "Forwarded, X-Real-IP, Via forged: passed on (not in the list of checks)",
+   "pass": true,
+   "partial": false,
+   "visitorStatuses": [
+    200
+   ],
+   "visitorClosed": false,
+   "visitorMs": 902,
+   "appBytes": 178,
+   "appRequests": 1,
+   "appRaw": [
+    "GET /ok HTTP/1.1\\r\\nhost: rec.tunnels.test\\r\\nx-real-ip: 6.6.6.6\\r\\nforwarded: for=6.6.6.6\\r\\nx-forwarded-for: 127.0.0.1\\r\\nx-forwarded-proto: https\\r\\nx-forwarded-host: rec.tunnels.test\\r\\n\\r\\n"
+   ],
+   "unparsed": 0,
+   "notes": [
+    "[[\"x-real-ip\",\"6.6.6.6\"],[\"forwarded\",\"for=6.6.6.6\"]]"
+   ]
+  },
+  {
+   "id": "c29",
+   "group": "checks",
+   "desc": "hop-by-hop dropped; what Connection names dropped",
+   "pass": true,
+   "partial": false,
+   "visitorStatuses": [
+    200
+   ],
+   "visitorClosed": false,
+   "visitorMs": 901,
+   "appBytes": 134,
+   "appRequests": 1,
+   "appRaw": [
+    "GET /ok HTTP/1.1\\r\\nhost: rec.tunnels.test\\r\\nx-forwarded-for: 127.0.0.1\\r\\nx-forwarded-proto: https\\r\\nx-forwarded-host: rec.tunnels.test\\r\\n\\r\\n"
+   ],
+   "unparsed": 0,
+   "notes": [
+    "connection: []"
+   ]
+  },
+  {
+   "id": "c30",
+   "group": "checks",
+   "desc": "Connection naming Host, Content-Length and the edge's forwarding headers: Host stays, the edge sets its own",
+   "pass": true,
+   "partial": false,
+   "visitorStatuses": [
+    200
+   ],
+   "visitorClosed": false,
+   "visitorMs": 901,
+   "appBytes": 159,
+   "appRequests": 1,
+   "appRaw": [
+    "POST /ok HTTP/1.1\\r\\nhost: rec.tunnels.test\\r\\nx-forwarded-for: 127.0.0.1\\r\\nx-forwarded-proto: https\\r\\nx-forwarded-host: rec.tunnels.test\\r\\ncontent-length: 5\\r\\n\\r\\nhello"
+   ],
+   "unparsed": 0,
+   "notes": []
+  },
+  {
+   "id": "c31",
+   "group": "checks",
+   "desc": "sign-in host: the form is one page",
+   "pass": true,
+   "partial": false,
+   "visitorStatuses": [
+    200
+   ],
+   "visitorClosed": false,
+   "visitorMs": 901,
+   "appBytes": 0,
+   "appRequests": 0,
+   "appRaw": [],
+   "unparsed": 0,
+   "notes": []
+  },
+  {
+   "id": "c32",
+   "group": "checks",
+   "desc": "sign-in host: a name that is not a self service is refused",
+   "pass": true,
+   "partial": false,
+   "visitorStatuses": [
+    400
+   ],
+   "visitorClosed": false,
+   "visitorMs": 901,
+   "appBytes": 0,
+   "appRequests": 0,
+   "appRaw": [],
+   "unparsed": 0,
+   "notes": []
+  },
+  {
+   "id": "c33",
+   "group": "checks",
+   "desc": "the edge's own path at a name is never the app's",
+   "pass": true,
+   "partial": false,
+   "visitorStatuses": [
+    404
+   ],
+   "visitorClosed": false,
+   "visitorMs": 902,
+   "appBytes": 0,
+   "appRequests": 0,
+   "appRaw": [],
+   "unparsed": 0,
+   "notes": []
+  },
+  {
+   "id": "c34",
+   "group": "checks",
+   "desc": "the edge's own path at a service published to all is not the app's either",
+   "pass": true,
+   "partial": false,
+   "visitorStatuses": [
+    404
+   ],
+   "visitorClosed": false,
+   "visitorMs": 901,
+   "appBytes": 0,
+   "appRequests": 0,
+   "appRaw": [],
+   "unparsed": 0,
+   "notes": []
+  },
+  {
+   "id": "f01",
+   "group": "framing",
+   "desc": "Content-Length and Transfer-Encoding, a request hidden in the body",
+   "pass": true,
+   "partial": false,
+   "visitorStatuses": [
+    200
+   ],
+   "visitorClosed": true,
+   "visitorMs": 1,
+   "appBytes": 168,
+   "appRequests": 1,
+   "appRaw": [
+    "POST /ok HTTP/1.1\\r\\nhost: rec.tunnels.test\\r\\nx-forwarded-for: 127.0.0.1\\r\\nx-forwarded-proto: https\\r\\nx-forwarded-host: rec.tunnels.test\\r\\ntransfer-encoding: chunked\\r\\n\\r\\n0\\r\\n\\r\\n"
+   ],
+   "unparsed": 0,
+   "notes": []
+  },
+  {
+   "id": "f02",
+   "group": "framing",
+   "desc": "Transfer-Encoding, then a short Content-Length",
+   "pass": true,
+   "partial": false,
+   "visitorStatuses": [
+    200
+   ],
+   "visitorClosed": true,
+   "visitorMs": 1,
+   "appBytes": 168,
+   "appRequests": 1,
+   "appRaw": [
+    "POST /ok HTTP/1.1\\r\\nhost: rec.tunnels.test\\r\\nx-forwarded-for: 127.0.0.1\\r\\nx-forwarded-proto: https\\r\\nx-forwarded-host: rec.tunnels.test\\r\\ntransfer-encoding: chunked\\r\\n\\r\\n0\\r\\n\\r\\n"
+   ],
+   "unparsed": 0,
+   "notes": []
+  },
+  {
+   "id": "f03",
+   "group": "framing",
+   "desc": "two different Content-Lengths",
+   "pass": true,
+   "partial": false,
+   "visitorStatuses": [
+    400
+   ],
+   "visitorClosed": true,
+   "visitorMs": 0,
+   "appBytes": 0,
+   "appRequests": 0,
+   "appRaw": [],
+   "unparsed": 0,
+   "notes": []
+  },
+  {
+   "id": "f04",
+   "group": "framing",
+   "desc": "Content-Length: +5",
+   "pass": true,
+   "partial": false,
+   "visitorStatuses": [
+    400
+   ],
+   "visitorClosed": true,
+   "visitorMs": 1,
+   "appBytes": 0,
+   "appRequests": 0,
+   "appRaw": [],
+   "unparsed": 0,
+   "notes": []
+  },
+  {
+   "id": "f05",
+   "group": "framing",
+   "desc": "Content-Length: \"5 5\"",
+   "pass": true,
+   "partial": false,
+   "visitorStatuses": [
+    400
+   ],
+   "visitorClosed": true,
+   "visitorMs": 1,
+   "appBytes": 0,
+   "appRequests": 0,
+   "appRaw": [],
+   "unparsed": 0,
+   "notes": []
+  },
+  {
+   "id": "f06",
+   "group": "framing",
+   "desc": "Content-Length with leading spaces",
+   "pass": true,
+   "partial": false,
+   "visitorStatuses": [
+    200,
+    401
+   ],
+   "visitorClosed": false,
+   "visitorMs": 901,
+   "appBytes": 159,
+   "appRequests": 1,
+   "appRaw": [
+    "POST /ok HTTP/1.1\\r\\nhost: rec.tunnels.test\\r\\nx-forwarded-for: 127.0.0.1\\r\\nx-forwarded-proto: https\\r\\nx-forwarded-host: rec.tunnels.test\\r\\ncontent-length: 5\\r\\n\\r\\nhello"
+   ],
+   "unparsed": 0,
+   "notes": []
+  },
+  {
+   "id": "f07",
+   "group": "framing",
+   "desc": "Content-Length: 5, 5",
+   "pass": true,
+   "partial": false,
+   "visitorStatuses": [
+    400
+   ],
+   "visitorClosed": true,
+   "visitorMs": 0,
+   "appBytes": 0,
+   "appRequests": 0,
+   "appRaw": [],
+   "unparsed": 0,
+   "notes": []
+  },
+  {
+   "id": "f08",
+   "group": "framing",
+   "desc": "Content-Length: -1",
+   "pass": true,
+   "partial": false,
+   "visitorStatuses": [
+    400
+   ],
+   "visitorClosed": true,
+   "visitorMs": 0,
+   "appBytes": 0,
+   "appRequests": 0,
+   "appRaw": [],
+   "unparsed": 0,
+   "notes": []
+  },
+  {
+   "id": "f09",
+   "group": "framing",
+   "desc": "Content-Length: 99999999999999999999",
+   "pass": true,
+   "partial": false,
+   "visitorStatuses": [
+    400
+   ],
+   "visitorClosed": true,
+   "visitorMs": 1,
+   "appBytes": 0,
+   "appRequests": 0,
+   "appRaw": [],
+   "unparsed": 0,
+   "notes": []
+  },
+  {
+   "id": "f10",
+   "group": "framing",
+   "desc": "Content-Length: 0x5",
+   "pass": true,
+   "partial": false,
+   "visitorStatuses": [
+    400
+   ],
+   "visitorClosed": true,
+   "visitorMs": 1,
+   "appBytes": 0,
+   "appRequests": 0,
+   "appRaw": [],
+   "unparsed": 0,
+   "notes": []
+  },
+  {
+   "id": "f11",
+   "group": "framing",
+   "desc": "Content-Length: 5 and a space before the colon",
+   "pass": true,
+   "partial": false,
+   "visitorStatuses": [
+    400
+   ],
+   "visitorClosed": true,
+   "visitorMs": 1,
+   "appBytes": 0,
+   "appRequests": 0,
+   "appRaw": [],
+   "unparsed": 0,
+   "notes": []
+  },
+  {
+   "id": "f12",
+   "group": "framing",
+   "desc": "Transfer-Encoding: xchunked",
+   "pass": true,
+   "partial": false,
+   "visitorStatuses": [
+    400
+   ],
+   "visitorClosed": true,
+   "visitorMs": 1,
+   "appBytes": 0,
+   "appRequests": 0,
+   "appRaw": [],
+   "unparsed": 0,
+   "notes": []
+  },
+  {
+   "id": "f13",
+   "group": "framing",
+   "desc": "Transfer-Encoding with a space before the colon",
+   "pass": true,
+   "partial": false,
+   "visitorStatuses": [
+    400
+   ],
+   "visitorClosed": true,
+   "visitorMs": 1,
+   "appBytes": 0,
+   "appRequests": 0,
+   "appRaw": [],
+   "unparsed": 0,
+   "notes": []
+  },
+  {
+   "id": "f14",
+   "group": "framing",
+   "desc": "Transfer-Encoding: chunked, then identity",
+   "pass": true,
+   "partial": false,
+   "visitorStatuses": [
+    400
+   ],
+   "visitorClosed": true,
+   "visitorMs": 1,
+   "appBytes": 0,
+   "appRequests": 0,
+   "appRaw": [],
+   "unparsed": 0,
+   "notes": []
+  },
+  {
+   "id": "f15",
+   "group": "framing",
+   "desc": "Transfer-Encoding with a tab",
+   "pass": true,
+   "partial": false,
+   "visitorStatuses": [
+    200,
+    401
+   ],
+   "visitorClosed": false,
+   "visitorMs": 943,
+   "appBytes": 168,
+   "appRequests": 1,
+   "appRaw": [
+    "POST /ok HTTP/1.1\\r\\nhost: rec.tunnels.test\\r\\nx-forwarded-for: 127.0.0.1\\r\\nx-forwarded-proto: https\\r\\nx-forwarded-host: rec.tunnels.test\\r\\ntransfer-encoding: chunked\\r\\n\\r\\n0\\r\\n\\r\\n"
+   ],
+   "unparsed": 0,
+   "notes": []
+  },
+  {
+   "id": "f16",
+   "group": "framing",
+   "desc": "Transfer-Encoding: CHUNKED",
+   "pass": true,
+   "partial": false,
+   "visitorStatuses": [
+    200,
+    401
+   ],
+   "visitorClosed": false,
+   "visitorMs": 942,
+   "appBytes": 178,
+   "appRequests": 1,
+   "appRaw": [
+    "POST /ok HTTP/1.1\\r\\nhost: rec.tunnels.test\\r\\nx-forwarded-for: 127.0.0.1\\r\\nx-forwarded-proto: https\\r\\nx-forwarded-host: rec.tunnels.test\\r\\ntransfer-encoding: chunked\\r\\n\\r\\n5\\r\\nhello\\r\\n0\\r\\n\\r\\n"
+   ],
+   "unparsed": 0,
+   "notes": []
+  },
+  {
+   "id": "f17",
+   "group": "framing",
+   "desc": "Transfer-Encoding: identity, chunked",
+   "pass": true,
+   "partial": false,
+   "visitorStatuses": [
+    200,
+    401
+   ],
+   "visitorClosed": false,
+   "visitorMs": 902,
+   "appBytes": 168,
+   "appRequests": 1,
+   "appRaw": [
+    "POST /ok HTTP/1.1\\r\\nhost: rec.tunnels.test\\r\\nx-forwarded-for: 127.0.0.1\\r\\nx-forwarded-proto: https\\r\\nx-forwarded-host: rec.tunnels.test\\r\\ntransfer-encoding: chunked\\r\\n\\r\\n0\\r\\n\\r\\n"
+   ],
+   "unparsed": 0,
+   "notes": []
+  },
+  {
+   "id": "f18",
+   "group": "framing",
+   "desc": "Transfer-Encoding: gzip, chunked",
+   "pass": true,
+   "partial": false,
+   "visitorStatuses": [
+    200,
+    401
+   ],
+   "visitorClosed": false,
+   "visitorMs": 902,
+   "appBytes": 168,
+   "appRequests": 1,
+   "appRaw": [
+    "POST /ok HTTP/1.1\\r\\nhost: rec.tunnels.test\\r\\nx-forwarded-for: 127.0.0.1\\r\\nx-forwarded-proto: https\\r\\nx-forwarded-host: rec.tunnels.test\\r\\ntransfer-encoding: chunked\\r\\n\\r\\n0\\r\\n\\r\\n"
+   ],
+   "unparsed": 0,
+   "notes": []
+  },
+  {
+   "id": "f19",
+   "group": "framing",
+   "desc": "Transfer-Encoding: chunked, gzip (chunked not last)",
+   "pass": true,
+   "partial": false,
+   "visitorStatuses": [
+    400
+   ],
+   "visitorClosed": true,
+   "visitorMs": 1,
+   "appBytes": 0,
+   "appRequests": 0,
+   "appRaw": [],
+   "unparsed": 0,
+   "notes": []
+  },
+  {
+   "id": "f20",
+   "group": "framing",
+   "desc": "Transfer-Encoding with a vertical tab",
+   "pass": true,
+   "partial": false,
+   "visitorStatuses": [
+    400
+   ],
+   "visitorClosed": true,
+   "visitorMs": 1,
+   "appBytes": 0,
+   "appRequests": 0,
+   "appRaw": [],
+   "unparsed": 0,
+   "notes": []
+  },
+  {
+   "id": "f21",
+   "group": "framing",
+   "desc": "Transfer-Encoding: chunked with a NUL",
+   "pass": true,
+   "partial": false,
+   "visitorStatuses": [
+    400
+   ],
+   "visitorClosed": true,
+   "visitorMs": 1,
+   "appBytes": 0,
+   "appRequests": 0,
+   "appRaw": [],
+   "unparsed": 0,
+   "notes": []
+  },
+  {
+   "id": "f22",
+   "group": "framing",
+   "desc": "Transfer-Encoding folded (obs-fold)",
+   "pass": true,
+   "partial": false,
+   "visitorStatuses": [
+    400
+   ],
+   "visitorClosed": true,
+   "visitorMs": 0,
+   "appBytes": 0,
+   "appRequests": 0,
+   "appRaw": [],
+   "unparsed": 0,
+   "notes": []
+  },
+  {
+   "id": "f23",
+   "group": "framing",
+   "desc": "chunk size of 17 hex digits",
+   "pass": true,
+   "partial": false,
+   "visitorStatuses": [
+    502
+   ],
+   "visitorClosed": true,
+   "visitorMs": 3,
+   "appBytes": 0,
+   "appRequests": 0,
+   "appRaw": [],
+   "unparsed": 0,
+   "notes": []
+  },
+  {
+   "id": "f24",
+   "group": "framing",
+   "desc": "chunk size 2^64+5 (wraps to 5)",
+   "pass": true,
+   "partial": false,
+   "visitorStatuses": [
+    502
+   ],
+   "visitorClosed": true,
+   "visitorMs": 0,
+   "appBytes": 0,
+   "appRequests": 0,
+   "appRaw": [],
+   "unparsed": 0,
+   "notes": []
+  },
+  {
+   "id": "f25",
+   "group": "framing",
+   "desc": "chunk data ends in XX, not CRLF",
+   "pass": true,
+   "partial": true,
+   "visitorStatuses": [
+    502
+   ],
+   "visitorClosed": true,
+   "visitorMs": 0,
+   "appBytes": 173,
+   "appRequests": 0,
+   "appRaw": [
+    "POST /ok HTTP/1.1\\r\\nhost: rec.tunnels.test\\r\\nx-forwarded-for: 127.0.0.1\\r\\nx-forwarded-proto: https\\r\\nx-forwarded-host: rec.tunnels.test\\r\\ntransfer-encoding: chunked\\r\\n\\r\\n5\\r\\nhello\\r\\n"
+   ],
+   "unparsed": 173,
+   "notes": [
+    "PARTIAL: a prefix reached the app, which framed no request, and the stream was closed"
+   ]
+  },
+  {
+   "id": "f26",
+   "group": "framing",
+   "desc": "no CRLF after the chunk data",
+   "pass": true,
+   "partial": true,
+   "visitorStatuses": [
+    502
+   ],
+   "visitorClosed": true,
+   "visitorMs": 1,
+   "appBytes": 173,
+   "appRequests": 0,
+   "appRaw": [
+    "POST /ok HTTP/1.1\\r\\nhost: rec.tunnels.test\\r\\nx-forwarded-for: 127.0.0.1\\r\\nx-forwarded-proto: https\\r\\nx-forwarded-host: rec.tunnels.test\\r\\ntransfer-encoding: chunked\\r\\n\\r\\n5\\r\\nhello\\r\\n"
+   ],
+   "unparsed": 173,
+   "notes": [
+    "PARTIAL: a prefix reached the app, which framed no request, and the stream was closed"
+   ]
+  },
+  {
+   "id": "f27",
+   "group": "framing",
+   "desc": "chunk shorter than it says (3 for \"hello\")",
+   "pass": true,
+   "partial": true,
+   "visitorStatuses": [
+    502
+   ],
+   "visitorClosed": true,
+   "visitorMs": 1,
+   "appBytes": 171,
+   "appRequests": 0,
+   "appRaw": [
+    "POST /ok HTTP/1.1\\r\\nhost: rec.tunnels.test\\r\\nx-forwarded-for: 127.0.0.1\\r\\nx-forwarded-proto: https\\r\\nx-forwarded-host: rec.tunnels.test\\r\\ntransfer-encoding: chunked\\r\\n\\r\\n3\\r\\nhel\\r\\n"
+   ],
+   "unparsed": 171,
+   "notes": [
+    "PARTIAL: a prefix reached the app, which framed no request, and the stream was closed"
+   ]
+  },
+  {
+   "id": "f28",
+   "group": "framing",
+   "desc": "negative chunk size",
+   "pass": true,
+   "partial": false,
+   "visitorStatuses": [
+    502
+   ],
+   "visitorClosed": true,
+   "visitorMs": 1,
+   "appBytes": 0,
+   "appRequests": 0,
+   "appRaw": [],
+   "unparsed": 0,
+   "notes": []
+  },
+  {
+   "id": "f29",
+   "group": "framing",
+   "desc": "bare LF in the chunk framing",
+   "pass": true,
+   "partial": false,
+   "visitorStatuses": [
+    502
+   ],
+   "visitorClosed": true,
+   "visitorMs": 1,
+   "appBytes": 0,
+   "appRequests": 0,
+   "appRaw": [],
+   "unparsed": 0,
+   "notes": []
+  },
+  {
+   "id": "f30",
+   "group": "framing",
+   "desc": "chunk extension",
+   "pass": true,
+   "partial": false,
+   "visitorStatuses": [
+    200,
+    401
+   ],
+   "visitorClosed": false,
+   "visitorMs": 902,
+   "appBytes": 178,
+   "appRequests": 1,
+   "appRaw": [
+    "POST /ok HTTP/1.1\\r\\nhost: rec.tunnels.test\\r\\nx-forwarded-for: 127.0.0.1\\r\\nx-forwarded-proto: https\\r\\nx-forwarded-host: rec.tunnels.test\\r\\ntransfer-encoding: chunked\\r\\n\\r\\n5\\r\\nhello\\r\\n0\\r\\n\\r\\n"
+   ],
+   "unparsed": 0,
+   "notes": []
+  },
+  {
+   "id": "f31",
+   "group": "framing",
+   "desc": "trailers with a forged X-Forwarded-For",
+   "pass": true,
+   "partial": false,
+   "visitorStatuses": [
+    200,
+    401
+   ],
+   "visitorClosed": false,
+   "visitorMs": 902,
+   "appBytes": 178,
+   "appRequests": 1,
+   "appRaw": [
+    "POST /ok HTTP/1.1\\r\\nhost: rec.tunnels.test\\r\\nx-forwarded-for: 127.0.0.1\\r\\nx-forwarded-proto: https\\r\\nx-forwarded-host: rec.tunnels.test\\r\\ntransfer-encoding: chunked\\r\\n\\r\\n5\\r\\nhello\\r\\n0\\r\\n\\r\\n"
+   ],
+   "unparsed": 0,
+   "notes": []
+  },
+  {
+   "id": "f32",
+   "group": "framing",
+   "desc": "HTTP/1.0 with Transfer-Encoding: chunked",
+   "pass": true,
+   "partial": false,
+   "visitorStatuses": [
+    400
+   ],
+   "visitorClosed": true,
+   "visitorMs": 0,
+   "appBytes": 0,
+   "appRequests": 0,
+   "appRaw": [],
+   "unparsed": 0,
+   "notes": []
+  },
+  {
+   "id": "f33",
+   "group": "framing",
+   "desc": "HTTP/1.0 with Host, a GET",
+   "pass": true,
+   "partial": false,
+   "visitorStatuses": [
+    200
+   ],
+   "visitorClosed": true,
+   "visitorMs": 1,
+   "appBytes": 134,
+   "appRequests": 1,
+   "appRaw": [
+    "GET /ok HTTP/1.1\\r\\nhost: rec.tunnels.test\\r\\nx-forwarded-for: 127.0.0.1\\r\\nx-forwarded-proto: https\\r\\nx-forwarded-host: rec.tunnels.test\\r\\n\\r\\n"
+   ],
+   "unparsed": 0,
+   "notes": []
+  },
+  {
+   "id": "f34",
+   "group": "framing",
+   "desc": "HTTP/1.0 with no Host",
+   "pass": true,
+   "partial": false,
+   "visitorStatuses": [
+    400
+   ],
+   "visitorClosed": true,
+   "visitorMs": 1,
+   "appBytes": 0,
+   "appRequests": 0,
+   "appRaw": [],
+   "unparsed": 0,
+   "notes": []
+  },
+  {
+   "id": "f35",
+   "group": "framing",
+   "desc": "HTTP/1.1 with no Host",
+   "pass": true,
+   "partial": false,
+   "visitorStatuses": [
+    400
+   ],
+   "visitorClosed": false,
+   "visitorMs": 901,
+   "appBytes": 0,
+   "appRequests": 0,
+   "appRaw": [],
+   "unparsed": 0,
+   "notes": []
+  },
+  {
+   "id": "f36",
+   "group": "framing",
+   "desc": "two Hosts, the same",
+   "pass": true,
+   "partial": false,
+   "visitorStatuses": [
+    400
+   ],
+   "visitorClosed": false,
+   "visitorMs": 902,
+   "appBytes": 0,
+   "appRequests": 0,
+   "appRaw": [],
+   "unparsed": 0,
+   "notes": []
+  },
+  {
+   "id": "f37",
+   "group": "framing",
+   "desc": "two Hosts, different (rec, then app)",
+   "pass": true,
+   "partial": false,
+   "visitorStatuses": [
+    400
+   ],
+   "visitorClosed": false,
+   "visitorMs": 901,
+   "appBytes": 0,
+   "appRequests": 0,
+   "appRaw": [],
+   "unparsed": 0,
+   "notes": []
+  },
+  {
+   "id": "f38",
+   "group": "framing",
+   "desc": "absolute-form target that disagrees with Host",
+   "pass": true,
+   "partial": false,
+   "visitorStatuses": [
+    400
+   ],
+   "visitorClosed": false,
+   "visitorMs": 903,
+   "appBytes": 0,
+   "appRequests": 0,
+   "appRaw": [],
+   "unparsed": 0,
+   "notes": []
+  },
+  {
+   "id": "f39",
+   "group": "framing",
+   "desc": "absolute-form target that agrees with Host",
+   "pass": true,
+   "partial": false,
+   "visitorStatuses": [
+    200
+   ],
+   "visitorClosed": false,
+   "visitorMs": 902,
+   "appBytes": 134,
+   "appRequests": 1,
+   "appRaw": [
+    "GET /ok HTTP/1.1\\r\\nhost: rec.tunnels.test\\r\\nx-forwarded-for: 127.0.0.1\\r\\nx-forwarded-proto: https\\r\\nx-forwarded-host: rec.tunnels.test\\r\\n\\r\\n"
+   ],
+   "unparsed": 0,
+   "notes": []
+  },
+  {
+   "id": "f40",
+   "group": "framing",
+   "desc": "Host: \"rec.tunnels.test, app.tunnels.test\"",
+   "pass": true,
+   "partial": false,
+   "visitorStatuses": [
+    404
+   ],
+   "visitorClosed": false,
+   "visitorMs": 902,
+   "appBytes": 0,
+   "appRequests": 0,
+   "appRaw": [],
+   "unparsed": 0,
+   "notes": []
+  },
+  {
+   "id": "f41",
+   "group": "framing",
+   "desc": "Host with userinfo, rec.tunnels.test:80@evil",
+   "pass": true,
+   "partial": false,
+   "visitorStatuses": [
+    404
+   ],
+   "visitorClosed": false,
+   "visitorMs": 901,
+   "appBytes": 0,
+   "appRequests": 0,
+   "appRaw": [],
+   "unparsed": 0,
+   "notes": []
+  },
+  {
+   "id": "f42",
+   "group": "framing",
+   "desc": "obs-fold in a header value",
+   "pass": true,
+   "partial": false,
+   "visitorStatuses": [
+    400
+   ],
+   "visitorClosed": true,
+   "visitorMs": 0,
+   "appBytes": 0,
+   "appRequests": 0,
+   "appRaw": [],
+   "unparsed": 0,
+   "notes": []
+  },
+  {
+   "id": "f43",
+   "group": "framing",
+   "desc": "bare LF line endings in the head",
+   "pass": true,
+   "partial": false,
+   "visitorStatuses": [
+    200
+   ],
+   "visitorClosed": false,
+   "visitorMs": 901,
+   "appBytes": 134,
+   "appRequests": 1,
+   "appRaw": [
+    "GET /ok HTTP/1.1\\r\\nhost: rec.tunnels.test\\r\\nx-forwarded-for: 127.0.0.1\\r\\nx-forwarded-proto: https\\r\\nx-forwarded-host: rec.tunnels.test\\r\\n\\r\\n"
+   ],
+   "unparsed": 0,
+   "notes": []
+  },
+  {
+   "id": "f44",
+   "group": "framing",
+   "desc": "NUL in a header value",
+   "pass": true,
+   "partial": false,
+   "visitorStatuses": [
+    400
+   ],
+   "visitorClosed": true,
+   "visitorMs": 4,
+   "appBytes": 0,
+   "appRequests": 0,
+   "appRaw": [],
+   "unparsed": 0,
+   "notes": []
+  },
+  {
+   "id": "f45",
+   "group": "framing",
+   "desc": "lone CR in a header value",
+   "pass": true,
+   "partial": false,
+   "visitorStatuses": [
+    400
+   ],
+   "visitorClosed": true,
+   "visitorMs": 1,
+   "appBytes": 0,
+   "appRequests": 0,
+   "appRaw": [],
+   "unparsed": 0,
+   "notes": []
+  },
+  {
+   "id": "f46",
+   "group": "framing",
+   "desc": "space in a header name",
+   "pass": true,
+   "partial": false,
+   "visitorStatuses": [
+    400
+   ],
+   "visitorClosed": true,
+   "visitorMs": 1,
+   "appBytes": 0,
+   "appRequests": 0,
+   "appRaw": [],
+   "unparsed": 0,
+   "notes": []
+  },
+  {
+   "id": "f47",
+   "group": "framing",
+   "desc": "header line with no colon",
+   "pass": true,
+   "partial": false,
+   "visitorStatuses": [
+    400
+   ],
+   "visitorClosed": true,
+   "visitorMs": 1,
+   "appBytes": 0,
+   "appRequests": 0,
+   "appRaw": [],
+   "unparsed": 0,
+   "notes": []
+  },
+  {
+   "id": "f48",
+   "group": "framing",
+   "desc": "two spaces in the request line",
+   "pass": true,
+   "partial": false,
+   "visitorStatuses": [
+    400
+   ],
+   "visitorClosed": true,
+   "visitorMs": 1,
+   "appBytes": 0,
+   "appRequests": 0,
+   "appRaw": [],
+   "unparsed": 0,
+   "notes": []
+  },
+  {
+   "id": "f49",
+   "group": "framing",
+   "desc": "a request line with a NUL in the target",
+   "pass": true,
+   "partial": false,
+   "visitorStatuses": [
+    400
+   ],
+   "visitorClosed": true,
+   "visitorMs": 0,
+   "appBytes": 0,
+   "appRequests": 0,
+   "appRaw": [],
+   "unparsed": 0,
+   "notes": []
+  },
+  {
+   "id": "f50",
+   "group": "framing",
+   "desc": "GET with a body that a CL says, then a request hidden after it",
+   "pass": true,
+   "partial": false,
+   "visitorStatuses": [
+    200,
+    401
+   ],
+   "visitorClosed": false,
+   "visitorMs": 901,
+   "appBytes": 158,
+   "appRequests": 1,
+   "appRaw": [
+    "GET /ok HTTP/1.1\\r\\nhost: rec.tunnels.test\\r\\nx-forwarded-for: 127.0.0.1\\r\\nx-forwarded-proto: https\\r\\nx-forwarded-host: rec.tunnels.test\\r\\ncontent-length: 5\\r\\n\\r\\nhello"
+   ],
+   "unparsed": 0,
+   "notes": []
+  },
+  {
+   "id": "f51",
+   "group": "framing",
+   "desc": "a request hidden after a plain GET (pipelined, not valid for the visitor)",
+   "pass": true,
+   "partial": false,
+   "visitorStatuses": [
+    200,
+    401
+   ],
+   "visitorClosed": false,
+   "visitorMs": 904,
+   "appBytes": 134,
+   "appRequests": 1,
+   "appRaw": [
+    "GET /ok HTTP/1.1\\r\\nhost: rec.tunnels.test\\r\\nx-forwarded-for: 127.0.0.1\\r\\nx-forwarded-proto: https\\r\\nx-forwarded-host: rec.tunnels.test\\r\\n\\r\\n"
+   ],
+   "unparsed": 0,
+   "notes": []
+  },
+  {
+   "id": "f52",
+   "group": "framing",
+   "desc": "CONNECT to the app's port",
+   "pass": true,
+   "partial": false,
+   "visitorStatuses": [
+    405
+   ],
+   "visitorClosed": false,
+   "visitorMs": 901,
+   "appBytes": 0,
+   "appRequests": 0,
+   "appRaw": [],
+   "unparsed": 0,
+   "notes": []
+  },
+  {
+   "id": "f53",
+   "group": "framing",
+   "desc": "TRACE",
+   "pass": true,
+   "partial": false,
+   "visitorStatuses": [
+    200
+   ],
+   "visitorClosed": false,
+   "visitorMs": 901,
+   "appBytes": 136,
+   "appRequests": 1,
+   "appRaw": [
+    "TRACE /ok HTTP/1.1\\r\\nhost: rec.tunnels.test\\r\\nx-forwarded-for: 127.0.0.1\\r\\nx-forwarded-proto: https\\r\\nx-forwarded-host: rec.tunnels.test\\r\\n\\r\\n"
+   ],
+   "unparsed": 0,
+   "notes": []
+  },
+  {
+   "id": "e01",
+   "group": "expect and upgrade",
+   "desc": "Expect: 100-continue, body sent after a pause",
+   "pass": true,
+   "partial": false,
+   "visitorStatuses": [
+    100,
+    200
+   ],
+   "visitorClosed": false,
+   "visitorMs": 1343,
+   "appBytes": 159,
+   "appRequests": 1,
+   "appRaw": [
+    "POST /ok HTTP/1.1\\r\\nhost: rec.tunnels.test\\r\\nx-forwarded-for: 127.0.0.1\\r\\nx-forwarded-proto: https\\r\\nx-forwarded-host: rec.tunnels.test\\r\\ncontent-length: 5\\r\\n\\r\\nhello"
+   ],
+   "unparsed": 0,
+   "notes": [
+    "expect at app: []"
+   ]
+  },
+  {
+   "id": "e02",
+   "group": "expect and upgrade",
+   "desc": "Expect: 100-continue and no sign-in: 401 and the body is not asked for",
+   "pass": true,
+   "partial": false,
+   "visitorStatuses": [
+    401
+   ],
+   "visitorClosed": true,
+   "visitorMs": 0,
+   "appBytes": 0,
+   "appRequests": 0,
+   "appRaw": [],
+   "unparsed": 0,
+   "notes": []
+  },
+  {
+   "id": "u01",
+   "group": "expect and upgrade",
+   "desc": "upgrade that the app refuses (403), a request hidden right after it",
+   "pass": true,
+   "partial": false,
+   "visitorStatuses": [
+    403,
+    401
+   ],
+   "visitorClosed": false,
+   "visitorMs": 902,
+   "appBytes": 251,
+   "appRequests": 1,
+   "appRaw": [
+    "GET /refuse HTTP/1.1\\r\\nhost: rec.tunnels.test\\r\\nsec-websocket-key: dGhlIHNhbXBsZSBub25jZQ==\\r\\nsec-websocket-version: 13\\r\\nx-forwarded-for: 127.0.0.1\\r\\nx-forwarded-proto: https\\r\\nx-forwarded-host: rec.tunnels.test\\r\\nconnection: upgrade\\r\\nupgrade: websocket\\r\\n\\r\\n"
+   ],
+   "unparsed": 0,
+   "notes": []
+  },
+  {
+   "id": "u02",
+   "group": "expect and upgrade",
+   "desc": "upgrade that the app refuses, no hidden request: its status reaches the visitor",
+   "pass": true,
+   "partial": false,
+   "visitorStatuses": [
+    403
+   ],
+   "visitorClosed": false,
+   "visitorMs": 902,
+   "appBytes": 251,
+   "appRequests": 1,
+   "appRaw": [
+    "GET /refuse HTTP/1.1\\r\\nhost: rec.tunnels.test\\r\\nsec-websocket-key: dGhlIHNhbXBsZSBub25jZQ==\\r\\nsec-websocket-version: 13\\r\\nx-forwarded-for: 127.0.0.1\\r\\nx-forwarded-proto: https\\r\\nx-forwarded-host: rec.tunnels.test\\r\\nconnection: upgrade\\r\\nupgrade: websocket\\r\\n\\r\\n"
+   ],
+   "unparsed": 0,
+   "notes": []
+  },
+  {
+   "id": "u03",
+   "group": "expect and upgrade",
+   "desc": "upgrade that the app accepts, bytes sent in the same packet",
+   "pass": true,
+   "partial": false,
+   "visitorStatuses": [
+    101
+   ],
+   "visitorClosed": false,
+   "visitorMs": 947,
+   "appBytes": 259,
+   "appRequests": 1,
+   "appRaw": [
+    "GET /upgrade HTTP/1.1\\r\\nhost: rec.tunnels.test\\r\\nsec-websocket-key: dGhlIHNhbXBsZSBub25jZQ==\\r\\nsec-websocket-version: 13\\r\\nx-forwarded-for: 127.0.0.1\\r\\nx-forwarded-proto: https\\r\\nx-forwarded-host: rec.tunnels.test\\r\\nconnection: upgrade\\r\\nupgrade: websocket\\r\\n\\r\\n\\x81\\x05hello"
+   ],
+   "unparsed": 0,
+   "notes": []
+  },
+  {
+   "id": "u04",
+   "group": "expect and upgrade",
+   "desc": "upgrade that the app accepts, bytes sent after the 101",
+   "pass": true,
+   "partial": false,
+   "visitorStatuses": [
+    101
+   ],
+   "visitorClosed": false,
+   "visitorMs": 1444,
+   "appBytes": 259,
+   "appRequests": 1,
+   "appRaw": [
+    "GET /upgrade HTTP/1.1\\r\\nhost: rec.tunnels.test\\r\\nsec-websocket-key: dGhlIHNhbXBsZSBub25jZQ==\\r\\nsec-websocket-version: 13\\r\\nx-forwarded-for: 127.0.0.1\\r\\nx-forwarded-proto: https\\r\\nx-forwarded-host: rec.tunnels.test\\r\\nconnection: upgrade\\r\\nupgrade: websocket\\r\\n\\r\\n\\x81\\x05world"
+   ],
+   "unparsed": 0,
+   "notes": []
+  },
+  {
+   "id": "u05",
+   "group": "expect and upgrade",
+   "desc": "Upgrade: websocket without Connection: Upgrade, app answers 200, a request hidden after",
+   "pass": true,
+   "partial": false,
+   "visitorStatuses": [
+    200,
+    401
+   ],
+   "visitorClosed": false,
+   "visitorMs": 902,
+   "appBytes": 161,
+   "appRequests": 1,
+   "appRaw": [
+    "GET /ok HTTP/1.1\\r\\nhost: rec.tunnels.test\\r\\nsec-websocket-version: 13\\r\\nx-forwarded-for: 127.0.0.1\\r\\nx-forwarded-proto: https\\r\\nx-forwarded-host: rec.tunnels.test\\r\\n\\r\\n"
+   ],
+   "unparsed": 0,
+   "notes": []
+  },
+  {
+   "id": "u06",
+   "group": "expect and upgrade",
+   "desc": "Connection: Upgrade on a request with a body",
+   "pass": true,
+   "partial": false,
+   "visitorStatuses": [
+    101
+   ],
+   "visitorClosed": false,
+   "visitorMs": 944,
+   "appBytes": 327,
+   "appRequests": 1,
+   "appRaw": [
+    "POST /upgrade HTTP/1.1\\r\\nhost: rec.tunnels.test\\r\\nsec-websocket-version: 13\\r\\nsec-websocket-key: dGhlIHNhbXBsZSBub25jZQ==\\r\\nx-forwarded-for: 127.0.0.1\\r\\nx-forwarded-proto: https\\r\\nx-forwarded-host: rec.tunnels.test\\r\\nconnection: upgrade\\r\\nupgrade: websocket\\r\\ncontent-length: 5\\r\\n\\r\\nhelloGET /SMUGGLED HTTP/1.1\\r\\nHost: app.tunnels.test\\r\\n\\r\\n"
+   ],
+   "unparsed": 0,
+   "notes": []
+  },
+  {
+   "id": "a01",
+   "group": "hostile app",
+   "desc": "app answers with Content-Length and Transfer-Encoding",
+   "pass": true,
+   "partial": false,
+   "visitorStatuses": [
+    200
+   ],
+   "visitorClosed": false,
+   "visitorMs": 902,
+   "appBytes": 136,
+   "appRequests": 1,
+   "appRaw": [
+    "GET /both HTTP/1.1\\r\\nhost: rec.tunnels.test\\r\\nx-forwarded-for: 127.0.0.1\\r\\nx-forwarded-proto: https\\r\\nx-forwarded-host: rec.tunnels.test\\r\\n\\r\\n"
+   ],
+   "unparsed": 0,
+   "notes": []
+  },
+  {
+   "id": "a02",
+   "group": "hostile app",
+   "desc": "app answers with two different Content-Lengths",
+   "pass": true,
+   "partial": false,
+   "visitorStatuses": [
+    502
+   ],
+   "visitorClosed": false,
+   "visitorMs": 902,
+   "appBytes": 138,
+   "appRequests": 1,
+   "appRaw": [
+    "GET /two-cl HTTP/1.1\\r\\nhost: rec.tunnels.test\\r\\nx-forwarded-for: 127.0.0.1\\r\\nx-forwarded-proto: https\\r\\nx-forwarded-host: rec.tunnels.test\\r\\n\\r\\n"
+   ],
+   "unparsed": 0,
+   "notes": []
+  },
+  {
+   "id": "a03",
+   "group": "hostile app",
+   "desc": "app answers before the 2 MB upload ends",
+   "pass": true,
+   "partial": false,
+   "visitorStatuses": [
+    200,
+    200
+   ],
+   "visitorClosed": false,
+   "visitorMs": 1910,
+   "appBytes": 2000294,
+   "appRequests": 2,
+   "appRaw": [
+    "POST /ok HTTP/1.1\\r\\nhost: rec.tunnels.test\\r\\nx-forwarded-for: 127.0.0.1\\r\\nx-forwarded-proto: https\\r\\nx-forwarded-host: rec.tunnels.test\\r\\ncontent-length: 2000000\\r\\n\\r\\nAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA…",
+    "GET /ok HTTP/1.1\\r\\nhost: rec.tunnels.test\\r\\nx-forwarded-for: 127.0.0.1\\r\\nx-forwarded-proto: https\\r\\nx-forwarded-host: rec.tunnels.test\\r\\n\\r\\n"
+   ],
+   "unparsed": 0,
+   "notes": []
+  },
+  {
+   "id": "a04",
+   "group": "hostile app",
+   "desc": "app sets a cookie with the edge's name",
+   "pass": true,
+   "partial": false,
+   "visitorStatuses": [
+    200
+   ],
+   "visitorClosed": false,
+   "visitorMs": 902,
+   "appBytes": 143,
+   "appRequests": 1,
+   "appRaw": [
+    "GET /cookie-edge HTTP/1.1\\r\\nhost: rec.tunnels.test\\r\\nx-forwarded-for: 127.0.0.1\\r\\nx-forwarded-proto: https\\r\\nx-forwarded-host: rec.tunnels.test\\r\\n\\r\\n"
+   ],
+   "unparsed": 0,
+   "notes": []
+  },
+  {
+   "id": "a05",
+   "group": "hostile app",
+   "desc": "app sets a cookie with Domain=",
+   "pass": true,
+   "partial": false,
+   "visitorStatuses": [
+    200
+   ],
+   "visitorClosed": false,
+   "visitorMs": 901,
+   "appBytes": 145,
+   "appRequests": 1,
+   "appRaw": [
+    "GET /cookie-domain HTTP/1.1\\r\\nhost: rec.tunnels.test\\r\\nx-forwarded-for: 127.0.0.1\\r\\nx-forwarded-proto: https\\r\\nx-forwarded-host: rec.tunnels.test\\r\\n\\r\\n"
+   ],
+   "unparsed": 0,
+   "notes": []
+  },
+  {
+   "id": "l01",
+   "group": "limits",
+   "desc": "one header of 12 KB",
+   "pass": true,
+   "partial": false,
+   "visitorStatuses": [
+    200
+   ],
+   "visitorClosed": false,
+   "visitorMs": 901,
+   "appBytes": 12431,
+   "appRequests": 1,
+   "appRaw": [
+    "GET /ok HTTP/1.1\\r\\nhost: rec.tunnels.test\\r\\nx-big: AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA…"
+   ],
+   "unparsed": 0,
+   "notes": []
+  },
+  {
+   "id": "l02",
+   "group": "limits",
+   "desc": "one header of 20 KB",
+   "pass": true,
+   "partial": false,
+   "visitorStatuses": [
+    431
+   ],
+   "visitorClosed": true,
+   "visitorMs": 0,
+   "appBytes": 0,
+   "appRequests": 0,
+   "appRaw": [],
+   "unparsed": 0,
+   "notes": []
+  },
+  {
+   "id": "l03",
+   "group": "limits",
+   "desc": "one header of 100 KB",
+   "pass": true,
+   "partial": false,
+   "visitorStatuses": [
+    431
+   ],
+   "visitorClosed": true,
+   "visitorMs": 0,
+   "appBytes": 0,
+   "appRequests": 0,
+   "appRaw": [],
+   "unparsed": 0,
+   "notes": []
+  },
+  {
+   "id": "l04",
+   "group": "limits",
+   "desc": "one header of 2 MB",
+   "pass": true,
+   "partial": false,
+   "visitorStatuses": [
+    431
+   ],
+   "visitorClosed": true,
+   "visitorMs": 2,
+   "appBytes": 0,
+   "appRequests": 0,
+   "appRaw": [],
+   "unparsed": 0,
+   "notes": []
+  },
+  {
+   "id": "l05",
+   "group": "limits",
+   "desc": "a request target of 20 KB",
+   "pass": true,
+   "partial": false,
+   "visitorStatuses": [
+    431
+   ],
+   "visitorClosed": true,
+   "visitorMs": 1,
+   "appBytes": 0,
+   "appRequests": 0,
+   "appRaw": [],
+   "unparsed": 0,
+   "notes": []
+  },
+  {
+   "id": "l06",
+   "group": "limits",
+   "desc": "300 small headers",
+   "pass": true,
+   "partial": false,
+   "visitorStatuses": [
+    431
+   ],
+   "visitorClosed": true,
+   "visitorMs": 1,
+   "appBytes": 0,
+   "appRequests": 0,
+   "appRaw": [],
+   "unparsed": 0,
+   "notes": []
+  }
+ ]
+}

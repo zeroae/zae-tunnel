@@ -1,0 +1,74 @@
+{
+ "kind": "pingora",
+ "env": {},
+ "cases": {
+  "leave-during-response": {
+   "appConnClosed_500ms": [
+    true
+   ],
+   "appConnClosed_2s": [
+    true
+   ]
+  },
+  "leave-during-upload": {
+   "appConnClosed_500ms": [
+    true
+   ],
+   "appConnClosed_2s": [
+    true
+   ]
+  },
+  "leave-during-upgraded": {
+   "appConnClosed_500ms": [
+    true
+   ],
+   "appConnClosed_2s": [
+    true
+   ]
+  },
+  "app-silent (response timeout set to 3 s)": {
+   "statuses": [
+    502
+   ],
+   "answeredAtMs": 3009,
+   "closedAtMs": 3010,
+   "closed": true
+  },
+  "upload-stalls (9 s watched)": {
+   "statuses": [
+    502
+   ],
+   "answeredAtMs": 3218,
+   "closedAtMs": 3219,
+   "closed": true
+  },
+  "head-stalls (12 s watched; header timeout set to 3 s where settable)": {
+   "statuses": [],
+   "answeredAtMs": null,
+   "closedAtMs": 12007,
+   "closed": false,
+   "got": ""
+  },
+  "head-dripped, one byte a second (16 s watched)": {
+   "statuses": [],
+   "answeredAtMs": null,
+   "closedAtMs": 16002,
+   "closed": false,
+   "got": ""
+  },
+  "body-dripped, one byte a second (9 s watched)": {
+   "statuses": [],
+   "answeredAtMs": null,
+   "closedAtMs": 9001,
+   "closed": false
+  },
+  "slow-connect (8 s delay, 2 s allowed)": {
+   "statuses": [
+    200
+   ],
+   "answeredAtMs": 8048,
+   "closedAtMs": 12005,
+   "text": "HTTP/1.1 200 OK Content-Length: 2 Date: Tue, 15 Dec 2026 1"
+  }
+ }
+}

@@ -1,0 +1,76 @@
+{
+ "kind": "hyper",
+ "env": {},
+ "cases": {
+  "leave-during-response": {
+   "appConnClosed_500ms": [
+    true
+   ],
+   "appConnClosed_2s": [
+    true
+   ]
+  },
+  "leave-during-upload": {
+   "appConnClosed_500ms": [
+    true
+   ],
+   "appConnClosed_2s": [
+    true
+   ]
+  },
+  "leave-during-upgraded": {
+   "appConnClosed_500ms": [
+    true
+   ],
+   "appConnClosed_2s": [
+    true
+   ]
+  },
+  "app-silent (response timeout set to 3 s)": {
+   "statuses": [
+    504
+   ],
+   "answeredAtMs": 3002,
+   "closedAtMs": 6004,
+   "closed": true
+  },
+  "upload-stalls (9 s watched)": {
+   "statuses": [
+    504
+   ],
+   "answeredAtMs": 3002,
+   "closedAtMs": 3002,
+   "closed": true
+  },
+  "head-stalls (12 s watched; header timeout set to 3 s where settable)": {
+   "statuses": [],
+   "answeredAtMs": null,
+   "closedAtMs": 3002,
+   "closed": true,
+   "got": ""
+  },
+  "head-dripped, one byte a second (16 s watched)": {
+   "statuses": [],
+   "answeredAtMs": null,
+   "closedAtMs": 3002,
+   "closed": true,
+   "got": ""
+  },
+  "body-dripped, one byte a second (9 s watched)": {
+   "statuses": [
+    504
+   ],
+   "answeredAtMs": 3001,
+   "closedAtMs": 3002,
+   "closed": true
+  },
+  "slow-connect (8 s delay, 2 s allowed)": {
+   "statuses": [
+    504
+   ],
+   "answeredAtMs": 2002,
+   "closedAtMs": 5003,
+   "text": "HTTP/1.1 504 Gateway Timeout content-length: 19 date: Tue,"
+  }
+ }
+}

@@ -1,0 +1,20 @@
+# PROTOTYPE for issue 473, throwaway. Its own workspace, so the repository's is untouched.
+[workspace]
+
+[package]
+name = "edge-hyper"
+version = "0.0.0"
+edition = "2024"
+publish = false
+
+[profile.release]
+strip = true
+
+[dependencies]
+bytes = "1"
+edge-shared = { path = "../shared" }
+http = "1"
+http-body-util = "0.1"
+hyper = { version = "1", features = ["server", "client", "http1"] }
+hyper-util = { version = "0.1", features = ["tokio"] }
+tokio = { version = "1", features = ["rt-multi-thread", "net", "time", "io-util", "macros"] }
