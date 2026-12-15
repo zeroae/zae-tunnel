@@ -74,6 +74,20 @@ _Avoid_: token, activation, authtoken, device code
 The broker's signed permission for one client to reach one service of a tunnel, within one session.
 _Avoid_: token, ticket, lease
 
+### Public names
+
+**Edge**:
+The part of a **deployment** that takes a **visitor**'s HTTPS and reaches the device as a **client**.
+_Avoid_: gateway, proxy, relay, ingress, front door
+
+**Public name**:
+The host at which **visitors** reach one **service**, as in `desk.tunnels.example.com`. An **address** is a broker's, and a **full name** is what a client calls a tunnel.
+_Avoid_: public address, hostname, public URL, domain
+
+**Visitor**:
+Who reaches a **service** at its **public name**, with a plain browser or another program that holds none of zae-tunnel's code. A visitor is not a **client**: the edge is.
+_Avoid_: guest, end user, client, consumer
+
 ### On a machine
 
 **Machine**:
