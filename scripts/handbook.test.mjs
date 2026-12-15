@@ -2100,6 +2100,32 @@ test("the construct reference's grantLife gives a removed person's two deadlines
   );
 });
 
+test("the sign-in page gives the Cognito figures as measured on 2026-12-15 for the access token's life and the refused renewal, and the sum as computed, and the run sheet records both, with no token (#427)", () => {
+  const removed = section(
+    "docs/sign-in.md",
+    "How long a removed person keeps access",
+  ).replace(/\s+/g, " ");
+  assert.doesNotMatch(removed, /We haven.t measured either/);
+  assert.match(
+    removed,
+    /measured\]\([^)]*cognito-renewal-run-sheet\.md#live-results\) the first two figures on 2026-12-15/,
+  );
+  assert.match(
+    removed,
+    /after the user was disabled and, apart from it, after the user was deleted/,
+  );
+  assert.match(removed, /until its own expiry/);
+  assert.match(removed, /The two hours are computed/);
+  assert.match(settingOf("Settings", "grantLife"), /measured on 2026-12-15/);
+  const sheet = read("docs/research/2026-12-14-cognito-renewal-run-sheet.md");
+  const results = sheet.slice(sheet.indexOf("## Live results"));
+  assert.doesNotMatch(sheet, /\*\*Not run\.\*\*/);
+  for (const heading of ["### Measured", "### Computed"])
+    assert.ok(results.includes(heading), heading);
+  // A token is three base64url parts, the first of which starts "eyJ".
+  assert.doesNotMatch(results, /eyJ[\w-]+\.[\w-]+\.[\w-]*/);
+});
+
 test("the construct reference's teams says that a deleted team ends admission through that team alone: a member of another team the policy lists is still admitted, as the issuer goes on to the next team, and another team that takes the deleted team's name brings no admission back (#383)", () => {
   const admission = read("crates/zae-tunnel-issuer/src/admission.rs").replace(
     /\s+/g,
