@@ -1,6 +1,7 @@
 // PROTOTYPE (#472). Question 2: the fetch stand-in: 100 MB each way, abort, errors; beside today's.
 import { setup, report, sleep, median } from "./lib.mjs";
 
+const KEEP = process.env.ONLY;
 const N = Number(process.env.BYTES ?? 100_000_000);
 const s = await setup();
 const out = {};
@@ -8,6 +9,8 @@ try {
   for (const mode of ["plain", "shared"]) {
     const tab = await s.tab(mode, { person: "alice", shared: mode === "shared" });
     const r = {};
+    await tab.evaluate(() => T.download(20_000_000));
+    await tab.evaluate(() => T.upload(20_000_000));
     r.download = [];
     r.upload = [];
     for (let i = 0; i < Number(process.env.RUNS ?? 3); i += 1) {
@@ -61,10 +64,10 @@ try {
     r.sunkAborted = s.app.sunk.slice(-1)[0];
     r.requestsAfterAll = s.app.requests.size;
     // A TunnelError, with its name and fields.
-    s.deployment.refuse("/grants", 429, { error: "cap_reached", message: "too many", retry_after: 17 });
+    s.deployment.refuse("/sessions", 429, { error: "cap_reached", message: "too many", retry_after: 17 });
     r.tunnelError = await tab.evaluate(async () => {
       try {
-        await T.svc.fetch("/small");
+        await T.serviceFor("capped").fetch("/small");
         return "no error";
       } catch (e) {
         return { isTunnelError: e instanceof T.TunnelError, name: e.name, retryAfter: e.retryAfter, message: e.message };
@@ -73,9 +76,8 @@ try {
     s.deployment.refuse("/sessions", 404, { error: "no_such_service", message: "no service" });
     r.noSuchService = await tab.evaluate(async () => {
       // A new tunnel, so that a session is asked for again.
-      const svc = (T.shared ? T.link : T.client).service?.("other", "http") ?? T.link.service("other", "http");
       try {
-        await svc.fetch("/small");
+        await T.serviceFor("other").fetch("/small");
         return "no error";
       } catch (e) {
         return { isTunnelError: e instanceof T.TunnelError, name: e.name };

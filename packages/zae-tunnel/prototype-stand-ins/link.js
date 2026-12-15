@@ -141,7 +141,7 @@ export class SharedLink {
   /** Every message from the worker, as text with no bytes: the drivers search it. */
   received = [];
 
-  constructor({ broker, accessToken, onSignedOut = () => {}, idleLimit, window = 1 << 20, worker, name = RELEASE, workerUrl, id = Math.random().toString(36).slice(2, 8) }) {
+  constructor({ broker, accessToken, onSignedOut = () => {}, idleLimit, window = 256 << 10, worker, name = RELEASE, workerUrl, id = Math.random().toString(36).slice(2, 8) }) {
     this.broker = broker;
     this.window = window;
     this.id = id;
@@ -158,10 +158,13 @@ export class SharedLink {
     this.port.start();
     // The worker is told that this tab is gone by this lock, which the browser frees.
     this.lock = `zae-tab-${id}`;
-    navigator.locks.request(this.lock, () => new Promise(() => {}));
-    // The lock is requested before `hello`, so it is held by the time the worker asks.
-    this.port.postMessage({ t: "hello", id, broker, idleLimit, window, lock: this.lock });
     this.ready = new Promise((resolve) => (this.#ready = resolve));
+    // The worker is told only once the lock is granted: a request that arrived before it
+    // would be granted at once, and take this tab for gone.
+    navigator.locks.request(this.lock, () => {
+      this.port.postMessage({ t: "hello", id, broker, idleLimit, window, lock: this.lock });
+      return new Promise(() => {});
+    });
     addEventListener("pagehide", (event) => {
       if (!event.persisted) this.port.postMessage({ t: "going" });
     });
@@ -210,6 +213,7 @@ export class SharedLink {
 
   /** The stream opener that both stand-ins take. */
   open = async (tunnel, service) => {
+    await this.ready;
     if (this.signedOutHere) throw new TunnelError("sign-in needed", "the person signed out in another tab");
     if (this.workerError) throw new TunnelError("session lost", `the SharedWorker failed: ${this.workerError}`);
     const r = ++this.#next;

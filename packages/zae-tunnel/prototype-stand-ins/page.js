@@ -87,6 +87,10 @@ const T = {
     return T.link?.ready ?? true;
   },
 
+  serviceFor(tunnel, service = T.service) {
+    return T.shared ? T.link.service(tunnel, service) : T.client.service(tunnel, service);
+  },
+
   signOut() {
     T.signIn.out(T.broker);
     if (T.shared) T.link.signedOut();
@@ -116,11 +120,12 @@ const T = {
       out.set(value, at);
       at += value.length;
     }
-    return { bytes: at, sha: await sha256(out), ms: performance.now() - t0 };
+    const ms = performance.now() - t0;
+    return { bytes: at, sha: await sha256(out), ms };
   },
   async upload(n, { signal } = {}) {
-    const t0 = performance.now();
     const all = content(n);
+    const t0 = performance.now();
     let at = 0;
     const body = new ReadableStream({
       pull(controller) {
@@ -129,7 +134,9 @@ const T = {
       },
     });
     const response = await T.svc.fetch("/sink", { method: "POST", body, duplex: "half", signal });
-    return { reply: (await response.text()).trim(), expected: `${n} ${await sha256(all)}`, ms: performance.now() - t0 };
+    const reply = (await response.text()).trim();
+    const ms = performance.now() - t0;
+    return { reply, expected: `${n} ${await sha256(all)}`, ms };
   },
   async firstByte(path = "/small") {
     const t0 = performance.now();

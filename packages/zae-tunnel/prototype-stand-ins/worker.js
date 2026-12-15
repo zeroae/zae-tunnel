@@ -60,7 +60,7 @@ class Tab {
     this.port = port;
     this.id = hello.id;
     this.broker = hello.broker;
-    this.window = hello.window ?? 1 << 20; // bytes either way that may be on the way, per stream
+    this.window = hello.window ?? 256 << 10; // bytes either way that may be on the way, per stream
     this.alive = true;
     this.person = undefined;
     /** The last access token this tab gave, in memory only. */
