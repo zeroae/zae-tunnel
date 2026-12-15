@@ -8,7 +8,7 @@ A page that calls a stand-in learns of a failure from a rejected promise: a `Tun
 
 What each asker can read is not the same. A tag gets an `error` event whatever the worker answers. The page's own `fetch` reads a status, the headers and a body, and nothing at all from a request that failed with no response. A frame shows the body as a document. An `EventSource` closes for good on a status that is not 200, and should ask again after a request that failed with no response; the map's prototype saw one stay closed when a response failed part-way (`prototype/439-shared-session`).
 
-The owner decided points 1 to 10 on 14 December 2026, in [What does a tag or a frame get when the tunnel refuses or fails?](https://github.com/zeroae/zae-tunnel/issues/443), and points 11 to 13 the day after, in [How long does the service worker let a request wait, and what is the error called when it waited too long?](https://github.com/zeroae/zae-tunnel/issues/450).
+The owner decided points 1 to 10 on 14 December 2026, in [What does a tag or a frame get when the tunnel refuses or fails?](https://github.com/zeroae/zae-tunnel/issues/443), and the day after points 11 to 13, in [How long does the service worker let a request wait, and what is the error called when it waited too long?](https://github.com/zeroae/zae-tunnel/issues/450), and point 14, in [How does a page learn how a tag's request was encrypted?](https://github.com/zeroae/zae-tunnel/issues/474).
 
 ## Decision
 
@@ -40,6 +40,7 @@ The owner decided points 1 to 10 on 14 December 2026, in [What does a tag or a f
 11. **A request has 4 minutes 30 seconds in all**, from when it is asked for to when its answer begins, with every wait inside it. Then it is answered 504. An answer that has begun has no limit. The page has the first 30 seconds of it to say who is signed in, after which the request is answered 401, `sign-in needed`. While the session starts, the client's own limits and errors hold. The stand-ins have no such limit.
 12. **The 504 is called `no answer`**, a new name, of the npm package alone, since only a page's service worker meets it. The test that holds the names to the Rust client's says so.
 13. **The worker's other two answers take names that there are.** A form that another site posted (ADR-0004-004) is `refused`, with no agent's `refusal`, and a tab more than one message format away (ADR-0004-006) is `session lost`. The reason says which case it is.
+14. **Every answer that came through the tunnel says how its session is encrypted**, in the header `zae-tunnel-encryption`: the encryption protocol's name, and `;hybrid` where it has a hybrid key exchange, as in `zae-tunnel-encryption: Noise_IKhfs_25519+MLKEM768_ChaChaPoly_SHA256;hybrid`. A header of that name is dropped from the service's answers, as in decision 3. An answer of the worker's own, where there was no session, has none. The stand-ins stay as they are.
 
 ## Considered options
 
@@ -55,6 +56,9 @@ The owner decided points 1 to 10 on 14 December 2026, in [What does a tag or a f
 - **60 seconds for an answer**, as many web proxies have. Rejected: a long poll or a slow report that works through a stand-in would fail in a tag.
 - **A limit that the app sets.** Left out: one more setting, whose longest value is the one chosen.
 - **A name for each of the worker's three answers.** Rejected: two of them have a name with the same status, and the reason tells a person the rest.
+- **The client saying how a tunnel's session is encrypted, before the page adds its tags.** Rejected: that session may have ended when the tag asks, so it would look like a promise and be none.
+- **A page that refuses a session with no hybrid key exchange.** Rejected: ADR 0011, decision 9, keeps that choice at the device, where it holds for every client.
+- **Saying nothing of a tag's encryption.** Rejected: a client says which encryption protocol a session uses (the same decision), and a page with tags alone could not.
 
 ## What was run of the waits
 
@@ -72,3 +76,4 @@ Points 1 to 10 had not been run in a browser when this record was written. In pa
 - A page tells the tunnel's 404 from the app's by the header, never by the status.
 - What a page does after `sign-in needed` waits on how a person's sign-in reaches the shared session.
 - Nothing changes in the core, the tunnel layer, the broker or AWS.
+- The header of decision 14 comes after the request has gone, so it shows and does not guard. A page that needs the hybrid key exchange has its tunnel's device require it. The handbook says so. Nobody has run it.
