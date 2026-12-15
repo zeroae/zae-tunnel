@@ -1205,7 +1205,7 @@
 <li>An existing access token can still start sessions until it expires.</li>
 <li>A session can still carry traffic until its last grant expires. The broker could issue that grant just before the access token expires.</li>
 </ol>
-<p>Once the issuer stops issuing tokens, the upper bound is <strong>access token lifetime + <a href="../reference/construct/#grantlife">grant lifetime</a></strong>. The default grant lasts one hour.</p>
+<p>Once the issuer stops issuing tokens, the upper bound is <strong>access token lifetime + <a href="../reference/construct/#grantlife">grant lifetime</a></strong>. The default grant lasts one hour. A token the person already holds keeps working at the broker until it expires: the broker, we infer, checks signature and expiry and does not ask the issuer. The <code>200</code>s until expiry fit that, but we did not measure it.</p>
 <table>
 <thead>
 <tr>
@@ -1235,7 +1235,7 @@
 <p>For example, a GitHub user who receives their last token at 10:00 can start a session until 10:05 with the default settings. Traffic could continue until 11:05. The eight-hour GitHub sign-in window doesn’t extend either deadline.</p>
 <p>In a <a href="https://github.com/zeroae/zae-tunnel/blob/main/docs/research/2026-12-13-live-sign-in-acceptance.md#how-long-a-removed-member-could-still-use-the-tunnel">live GitHub test</a> with shortened lifetimes, the issuer refused the next renewal and the open session stopped carrying traffic within the configured bound.</p>
 <p>The GitHub issuer checks membership again when the client exchanges its authorization code. If GitHub reports that the user has lost access, even a code issued before removal yields no tokens.</p>
-<p>For Cognito, these figures assume its default access token lifetime and refusal of renewal after removal. We haven’t measured either. For other issuers, verify that removing a user blocks renewal. The broker can’t look up membership itself.</p>
+<p>For Cognito, we <a href="https://github.com/zeroae/zae-tunnel/blob/main/docs/research/2026-12-14-cognito-renewal-run-sheet.md#live-results">measured</a> the first two figures on 2026-12-15, on the construct's own pool with its defaults, in <code>us-east-1</code>; the sampling to expiry was done in the second of two attempts. The access token lived an hour. The next renewal was refused after the user was disabled and, apart from it, after the user was deleted. A token held from before either change answered <code>200</code> at the broker until its own expiry, to within 30 seconds, and <code>401</code> after it. The two hours are computed: the measured hour plus the grant's configured hour. We did not measure a session started or traffic carried with a held token. That a held token can start a session until its expiry is computed: the same authorizer checks it. For other issuers, verify that removing a user blocks renewal. The broker can’t look up membership itself.</p>
 <p><a href="../command-line/#remove-a-tunnel">Deleting a tunnel</a> ends its sessions immediately. Removing a user doesn’t delete their tunnels.</p>
 <h2 id="what-signing-out-ends">What signing out ends<a class="headerlink" href="#what-signing-out-ends" title="Permanent link">&para;</a></h2>
 <p><code>zae-tunnel auth logout</code> clears the local sign-in. In a browser, <code>PageSignIn.signOut()</code> clears the current tab. Both attempt to revoke the refresh token when the issuer advertises a revocation endpoint. Local sign-out still happens if revocation fails.</p>

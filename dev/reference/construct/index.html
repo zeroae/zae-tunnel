@@ -1978,7 +1978,7 @@
 </ul>
 <p>Past any of the three caps on sessions the broker refuses with <code>cap_reached</code> before AWS is asked, and says when to ask again.</p>
 <h3 id="grantlife"><code>grantLife</code><a class="headerlink" href="#grantlife" title="Permanent link">&para;</a></h3>
-<p>How long a grant lives. A client gets a fresh one in time while it has a stream open. A person who loses access has two deadlines, and this setting is the second alone: they may start sessions until the access token they hold runs out, a life set at the issuer, and what is open moves nothing later than one grant's life after that (<a href="../../sign-in/#how-long-a-removed-person-keeps-access">How long a removed person keeps access</a>).</p>
+<p>How long a grant lives. A client gets a fresh one in time while it has a stream open. A person who loses access has two deadlines, and this setting is the second alone: they may, by our computation, start sessions until the access token they hold runs out, a life set at the issuer (an hour on the own pool, measured on 2026-12-15, <a href="https://github.com/zeroae/zae-tunnel/blob/main/docs/research/2026-12-14-cognito-renewal-run-sheet.md#live-results">the run</a>), and what is open moves nothing later than one grant's life after that (<a href="../../sign-in/#how-long-a-removed-person-keeps-access">How long a removed person keeps access</a>).</p>
 <ul>
 <li><strong>Default:</strong> an hour.</li>
 <li><strong>Limits:</strong> whole minutes, from 1 to 60.</li>
