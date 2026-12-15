@@ -14,7 +14,7 @@ The owner decided on 15 December 2026 that a SharedWorker holds it, in [Where do
 2. **The `fetch` and `WebSocket` stand-ins use it too**, in a page that turns it on. To the page they are as before: the same `TunnelError`s, and how a stream is encrypted can be read before anything is written.
 3. **The shared session and the service worker are turned on apart.** A page may have the shared session alone, for its stand-ins. The service worker needs the shared session. A page that turns neither on keeps a session for each tab.
 4. **Where the browser has no SharedWorker, turning it on fails and says why.** The package does not fall back by itself. The page can go on with the stand-ins and a session for each tab.
-5. **The service worker asks a page for a port to the SharedWorker when it has none**, since neither worker can reach the other. Where the page it asks does not answer, it asks another.
+5. **The service worker asks a page for a port to the SharedWorker when it has none**, since neither worker can reach the other. Where the page it asks does not answer, it asks another. ADR-0004-005 says which page it asks, since two tabs may be signed in as two people.
 6. **Where the SharedWorker dies while tabs are open, its streams fail**, and the next request starts another.
 
 ## Considered options
