@@ -10,7 +10,6 @@ import { TunnelError } from "./dist/browser.js";
 import { tunnelFetch } from "./dist/fetch.js";
 import { webSocketClass } from "./dist/websocket.js";
 
-const WINDOW = 1 << 20;
 const PIECE = 64 * 1024;
 export const RELEASE = "zae-tunnel-prototype-0";
 
@@ -28,7 +27,7 @@ class PortStream {
   #ended = false;
   #readAll = false;
   #over;
-  #credit = WINDOW;
+  #credit = 0;
   #held = true;
   onChange = () => {};
   encryption;
@@ -36,7 +35,11 @@ class PortStream {
   peakUnread = 0;
   unread = 0;
 
+  #window;
+
   constructor(link, id, encryption) {
+    this.#window = link.window;
+    this.#credit = link.window;
     this.#link = link;
     this.#id = id;
     this.encryption = encryption ?? undefined;
@@ -84,7 +87,7 @@ class PortStream {
       this.unread -= piece.length;
       this.#consumed += piece.length;
       // Credit back once a quarter of the window has been taken.
-      if (this.#consumed >= WINDOW / 4) {
+      if (this.#consumed >= this.#window / 4) {
         this.#link.post({ t: "credit", s: this.#id, n: this.#consumed });
         this.#consumed = 0;
       }
@@ -138,8 +141,9 @@ export class SharedLink {
   /** Every message from the worker, as text with no bytes: the drivers search it. */
   received = [];
 
-  constructor({ broker, accessToken, onSignedOut = () => {}, idleLimit, worker, name = RELEASE, workerUrl, id = Math.random().toString(36).slice(2, 8) }) {
+  constructor({ broker, accessToken, onSignedOut = () => {}, idleLimit, window = 1 << 20, worker, name = RELEASE, workerUrl, id = Math.random().toString(36).slice(2, 8) }) {
     this.broker = broker;
+    this.window = window;
     this.id = id;
     this.accessToken = accessToken;
     this.onSignedOut = onSignedOut;
@@ -156,7 +160,7 @@ export class SharedLink {
     this.lock = `zae-tab-${id}`;
     navigator.locks.request(this.lock, () => new Promise(() => {}));
     // The lock is requested before `hello`, so it is held by the time the worker asks.
-    this.port.postMessage({ t: "hello", id, broker, idleLimit, lock: this.lock });
+    this.port.postMessage({ t: "hello", id, broker, idleLimit, window, lock: this.lock });
     this.ready = new Promise((resolve) => (this.#ready = resolve));
     addEventListener("pagehide", (event) => {
       if (!event.persisted) this.port.postMessage({ t: "going" });

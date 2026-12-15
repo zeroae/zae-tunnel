@@ -61,7 +61,7 @@ const T = {
   },
 
   /** Starts a client: shared (`shared: true`) or today's, in the page. */
-  start({ broker, person, shared = true, tunnel = "home", service = "http", ttl = 3600_000, idleLimit, signIn = true, workerUrl }) {
+  start({ broker, person, shared = true, tunnel = "home", service = "http", ttl = 3600_000, idleLimit, signIn = true, workerUrl, window }) {
     T.broker = broker;
     T.tunnel = tunnel;
     T.service = service;
@@ -77,7 +77,7 @@ const T = {
     };
     T.shared = shared;
     if (shared) {
-      T.link = new SharedLink({ broker, accessToken, idleLimit, workerUrl, onSignedOut: () => (T.signedOutCalls += 1) });
+      T.link = new SharedLink({ broker, accessToken, idleLimit, workerUrl, window, onSignedOut: () => (T.signedOutCalls += 1) });
       T.client = { close: () => T.link.close() };
       T.svc = T.link.service(tunnel, service);
     } else {

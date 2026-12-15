@@ -11,7 +11,7 @@ export const sha256 = (b) => createHash("sha256").update(b).digest("hex");
 const CHUNK = 64 * 1024;
 
 export async function startApp() {
-  const app = { port: 0, requests: new Set(), sockets: new Set(), flood: { sent: 0, paused: 0 }, upgrades: [], sunk: [], received: [] };
+  const app = { port: 0, requests: new Set(), sockets: new Set(), flood: { sent: 0, paused: 0 }, source: { sent: 0 }, upgrades: [], sunk: [], received: [] };
   const sockets = new WebSocketServer({ noServer: true, handleProtocols: (set) => (set.has("proto-b") ? "proto-b" : set.values().next().value ?? false) });
   const server = createServer(async (request, response) => {
     app.requests.add(response);
@@ -23,6 +23,7 @@ export async function startApp() {
       response.writeHead(200, { "content-type": "application/octet-stream" });
       for (let at = 0; at < bytes.length; at += CHUNK) {
         if (response.destroyed) return;
+        app.source.sent += Math.min(CHUNK, bytes.length - at);
         if (!response.write(bytes.subarray(at, at + CHUNK))) await new Promise((r) => (response.once("drain", r), response.once("close", r)));
       }
       return response.end();

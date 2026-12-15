@@ -10,7 +10,6 @@ import { TunnelError } from "../dist/errors.js";
 const ASK_MS = 1500; // how long a tab has to answer for a token
 const MARGIN = 5_000; // a last token with less than this left is not used
 const WAIT_MS = 30_000; // ADR-0004-003 decision 8
-const WINDOW = 1 << 20; // bytes either way that may be on the way, per stream
 const PIECE = 64 * 1024;
 
 /** @type {Map<MessagePort, Tab>} */
@@ -61,6 +60,7 @@ class Tab {
     this.port = port;
     this.id = hello.id;
     this.broker = hello.broker;
+    this.window = hello.window ?? 1 << 20; // bytes either way that may be on the way, per stream
     this.alive = true;
     this.person = undefined;
     /** The last access token this tab gave, in memory only. */
@@ -137,7 +137,8 @@ class Bridge {
     this.tab = tab;
     this.id = id;
     this.real = real;
-    this.out = WINDOW; // how many bytes the page will take from the device
+    this.window = tab.window;
+    this.out = tab.window; // how many bytes the page will take from the device
     this.queue = []; // what the page sent, that the stream has not taken
     this.queued = 0;
     this.finishing = false;
