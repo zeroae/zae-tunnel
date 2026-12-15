@@ -23,7 +23,7 @@ The worker can take that reach away with a header on its answer, `Content-Securi
 - **Trust by the service's name alone.** Rejected: an app for one known tunnel could not say so, and any tunnel would be trusted without its being written. **By tunnel and service alone.** Rejected: people name their own tunnels, so an app for many could not use it.
 - **A confined document with no scripts, or with popups and downloads.** Rejected: the first leaves a report that draws itself blank, and the second lets a hostile one open windows and offer files.
 - **Sending the posts of decision 3.** Rejected: any site could act on the device as the person while a tab of the app is open.
-- **A separate origin for a device's pages.** Open. It is the one way found to show an ordinary web page from a device and keep it from the app. It needs a second host with a worker of its own, and a SharedWorker is of one origin. The owner left it out of the map at first and brought it in on 15 December 2026, since T3 Code shows HTML files that load their own parts ([#475](https://github.com/zeroae/zae-tunnel/issues/475)). [Can an app show a device's pages at an origin of their own?](https://github.com/zeroae/zae-tunnel/issues/477) decides it, and may change decisions 1 and 2.
+- **A separate origin for a device's pages.** Taken up beside this one, for an app that sets up a second host: ADR-0004-007. Without one, the decisions here stand as they are.
 
 ## Consequences
 

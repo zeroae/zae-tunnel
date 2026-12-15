@@ -160,6 +160,10 @@ _Avoid_: sandboxed page, isolated frame, untrusted document
 A service whose documents an app lets run as its own page.
 _Avoid_: allowed service, safe service, same-origin service
 
+**Document host**:
+A second host that an app sets up, where documents from its devices are shown apart from the app.
+_Avoid_: sandbox domain, content domain, second origin
+
 ### What a reader is given
 
 **Handbook**:
