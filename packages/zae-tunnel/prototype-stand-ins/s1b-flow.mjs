@@ -10,33 +10,35 @@ try {
     const tab = await s.tab(mode, { person: "alice", shared: mode === "shared" });
     await tab.evaluate(() => T.name(() => T.svc.fetch("/small")));
     const r = {};
-    // --- a WebSocket whose page is busy
-    await tab.evaluate(async () => {
-      const { ws, log } = T.ws();
-      window.__flood = { ws, log, bytes: 0 };
-      await log.opened;
-      ws.addEventListener("message", (e) => (window.__flood.bytes += e.data.byteLength));
-      ws.send("flood");
-    });
-    await sleep(1500);
-    const sent0 = s.app.flood.sent;
-    const rate = (await (async () => { const a = s.app.flood.sent; await sleep(1000); return s.app.flood.sent - a; })());
-    const heap0 = mode === "shared" ? (await workerHeap(s.debugPort)).usedSize : null;
-    r.rateWhileReadingMBps = Math.round(rate / 1e6);
-    const busy = tab.evaluate((ms) => { const t = performance.now(); while (performance.now() - t < ms); return window.__flood.bytes; }, BUSY);
-    await sleep(300);
-    const samples = [];
-    for (let i = 0; i < 4; i += 1) {
-      await sleep(BUSY / 5);
-      samples.push({ sentMB: +mb(s.app.flood.sent - sent0), heapMB: mode === "shared" ? +mb((await workerHeap(s.debugPort)).usedSize - heap0) : null });
+    // --- a WebSocket whose page is busy, REPEAT times
+    r.busy = [];
+    for (let i = 0; i < Number(process.env.REPEAT ?? 10); i += 1) {
+      await tab.evaluate(async () => {
+        const { ws, log } = T.ws();
+        window.__flood = { ws, log, bytes: 0 };
+        await log.opened;
+        ws.addEventListener("message", (e) => (window.__flood.bytes += e.data.byteLength));
+        ws.send("flood");
+      });
+      await sleep(800);
+      const heap0 = mode === "shared" ? (await workerHeap(s.debugPort)).usedSize : 0;
+      const sentAtBusy = s.app.flood.sent;
+      const busy = tab.evaluate((ms) => { const t = performance.now(); while (performance.now() - t < ms); return 1; }, BUSY);
+      await sleep(300);
+      let heapMax = 0;
+      for (let k = 0; k < 3; k += 1) {
+        await sleep(BUSY / 5);
+        if (mode === "shared") heapMax = Math.max(heapMax, (await workerHeap(s.debugPort)).usedSize - heap0);
+      }
+      const during = s.app.flood.sent - sentAtBusy;
+      await busy;
+      await sleep(300);
+      const unread = mode === "shared" ? await tab.evaluate(() => Math.max(0, ...[...T.link.streams.values()].map((x) => x.peakUnread))) : 0;
+      r.busy.push({ appSentDuringBusyMB: +mb(during), workerHeapGrowthMB: +mb(heapMax), peakUnreadInPageMB: +mb(unread) });
+      await tab.evaluate(() => (window.__flood.ws.close(), window.__flood.log.closed));
     }
-    await busy;
-    r.duringBusy = samples;
-    r.sentByAppDuringBusyMB = +mb(s.app.flood.sent - sent0 - rate * 0);
-    r.pageReceivedAfterBusyMB = +mb(await tab.evaluate(() => window.__flood.bytes));
-    await sleep(1000);
-    r.peakUnreadInPageMB = mode === "shared" ? +mb(await tab.evaluate(() => Math.max(0, ...[...T.link.streams.values()].map((x) => x.peakUnread)))) : null;
-    await tab.evaluate(() => (window.__flood.ws.close(), window.__flood.log.closed));
+    r.busySummary = { runs: r.busy.length, appSentLessThan1MB: r.busy.filter((x) => x.appSentDuringBusyMB < 1).length, maxAppSentMB: Math.max(...r.busy.map((x) => x.appSentDuringBusyMB)), maxWorkerHeapGrowthMB: Math.max(...r.busy.map((x) => x.workerHeapGrowthMB)), maxPeakUnreadMB: Math.max(...r.busy.map((x) => x.peakUnreadInPageMB)) };
+    delete r.busy;
     // --- a fetch response that is not read
     const before = s.app.source.sent;
     const heapB = mode === "shared" ? (await workerHeap(s.debugPort)).usedSize : null;

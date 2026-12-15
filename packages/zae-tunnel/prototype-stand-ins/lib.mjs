@@ -48,7 +48,7 @@ export async function workerHeap(port) {
   if (!target) return undefined;
   const socket = new WebSocket(target.webSocketDebuggerUrl);
   await new Promise((r) => (socket.onopen = r));
-  const answer = new Promise((r) => (socket.onmessage = ({ data }) => r(JSON.parse(data).result)));
+  const answer = new Promise((r) => (socket.onmessage = ({ data }) => { const m = JSON.parse(data); if (m.id === 1) r(m.result ?? m); }));
   socket.send(JSON.stringify({ id: 1, method: "Runtime.getHeapUsage" }));
   const result = await answer;
   socket.close();
