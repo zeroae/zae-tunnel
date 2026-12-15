@@ -26,14 +26,14 @@ Work here follows the zae skill stack. The `zae` plugin comes from the `zeroae/s
 
 ### Issue tracker
 
-GitHub Issues and milestones on `zeroae/zae-tunnel`, through `gh`, as zae's own reference describes them: a session's start names that file. This repository keeps no `docs/agents/issue-tracker.md`, because one would replace zae's reference whole. Two things here are this repository's own:
+GitHub Issues and milestones on `zeroae/zae-tunnel`, through `gh`, as zae's own reference describes them: a session's start names that file. Two things here are this repository's own:
 
-- **Labels.** Put `origin:site` on every issue you open about something found where zae-tunnel is deployed (someone's AWS account or device), `origin:alarm` on one opened from an alarm, and the bare `security` on one about a security control. They are this repository's, in no declaration of zae's, so its `labels` script does not make them: creating or changing one is the owner's step, by hand.
-- **Older names.** Notes and ADRs from before 2026-12-14 call the first four milestones E1 to E4. Those are milestones 1 to 4; a milestone's title carries no such prefix.
+- **Labels.** Put `origin:site` on every issue you open about something found where zae-tunnel is deployed (someone's AWS account or device), `origin:alarm` on one opened from an alarm, and the bare `security` on one about a security control. Creating or changing one of these three is the owner's step, by hand.
+- **Older names.** Notes and ADRs from before 2026-12-14 call the first four milestones E1 to E4. Those are milestones 1 to 4.
 
 ### Triage labels
 
-zae's `triage:` labels, as its own reference lists them; this repository keeps no `docs/agents/triage-labels.md`. The category is the issue type, never a label.
+zae's `triage:` labels, as its own reference lists them. The category is the issue type.
 
 ### Domain docs
 
