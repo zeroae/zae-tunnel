@@ -6,11 +6,11 @@ A tunnel's name is unique among its owner's alone, and a **public name** is one 
 
 ## Decision
 
-1. **The form is `<id>-<service>.<domain>`,** as in `x7k2m9qp-web.tunnels.example.com`: one host for each public **service**. The id is random lower case letters and digits with no hyphen, so the first hyphen ends it. The service is its name in its tunnel.
-2. **The id is the tunnel's.** The broker makes it and keeps it on the tunnel's record. It stays while the tunnel does, so a service that is made private and public again has the name it had. It ends with the tunnel, another tunnel of the same name gets another, and none is given out again.
-3. **Nobody sets a public name.** To make a service public at its device is all there is to do, and the device and the owner are then told the name.
+1. **The form is `<id>-<service>.<domain>`,** as in `x7k2m9qp-web.tunnels.example.com`: one host for each published **service**. The id is random lower case letters and digits with no hyphen, so the first hyphen ends it. The service is its name in its tunnel.
+2. **The id is the tunnel's.** The broker makes it and keeps it on the tunnel's record. It stays while the tunnel does, so a service that is turned off and published again has the name it had. It ends with the tunnel, another tunnel of the same name gets another, and none is given out again.
+3. **Nobody sets a public name.** To publish a service at its device is all there is to do ([ADR-0005-003](0005-003-publish-at-the-device-narrow-anywhere.md)), and the device and the owner are then told the name.
 4. **The operator sets a domain aside for public names.** They bring it with a wildcard certificate and make one DNS record, at any DNS provider, as they do for a broker's address. The construct refuses a domain that is the broker's host or the issuer's, or above or below either. The handbook advises one that holds nothing else.
-5. **A service whose name does not fit** in the 63 characters of a host's label, after the id, cannot be made public, and whoever tries is told so.
+5. **A service whose name does not fit** in the 63 characters of a host's label, after the id, cannot be published, and whoever tries is told so.
 
 ## Considered options
 
@@ -28,6 +28,6 @@ A tunnel's name is unique among its owner's alone, and a **public name** is one 
 - Nobody remembers a public name. A person keeps the link, or asks the command line for it.
 - An app that moves to another tunnel gets another address, until a domain of one's own can lead to it.
 - The address says nothing of its owner. It does say what the service is called.
-- The certificate and the DNS record are wildcards, so public logs list no name. A random id keeps scanners from guessing one, and it is no protection: links are passed on, and whoever has one knows the id and can guess the tunnel's other services. A service open to anyone is open.
+- The certificate and the DNS record are wildcards, so public logs list no name. A random id keeps scanners from guessing one, and it is no protection: links are passed on, and whoever has one knows the id and can guess the tunnel's other services. A service published to all is open to whoever guesses it.
 - Apps of different people are still one site to a browser. A page at one name can set a cookie for the whole domain, and the edge's own cookie has to be safe from that.
 - The certificate has to be one that CloudFront takes, in `us-east-1`.

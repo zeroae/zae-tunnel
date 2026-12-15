@@ -84,12 +84,16 @@ _Avoid_: gateway, proxy, relay, ingress, front door
 The host at which **visitors** reach one **service**, as in `x7k2m9qp-web.tunnels.example.com`. zae-tunnel makes it, and nobody picks it. An **address** is a broker's, and a **full name** is what a client calls a tunnel.
 _Avoid_: public address, hostname, public URL, domain
 
+**Publish**:
+To give a **service** a **public name**, so that **visitors** reach it: to self, where its tunnel's **owner** alone gets in, once signed in, or to all, where anyone does. A service that is not published is private.
+_Avoid_: expose, share, open, make public, funnel
+
 **Visitor**:
 Who reaches a **service** at its **public name**, with a plain browser or another program that holds none of zae-tunnel's code. A visitor is not a **client**: the edge is.
 _Avoid_: guest, end user, client, consumer
 
 **Visitor token**:
-What an **issuer** gives the **edge** when a **visitor** signs in. It stands for the visitor as an owner, for reaching their public services through the edge and for nothing else.
+What an **issuer** gives the **edge** when a **visitor** signs in. It stands for the visitor as an owner, for reaching their published services through the edge and for nothing else.
 _Avoid_: access token (alone), edge token, session token, cookie
 
 ### On a machine
