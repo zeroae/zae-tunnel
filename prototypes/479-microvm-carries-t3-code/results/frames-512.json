@@ -1,0 +1,57 @@
+[
+ {
+  "sockets": 20,
+  "messagesASecond": 10,
+  "h1": {
+   "200": 6
+  },
+  "h2": {
+   "200": 6
+  },
+  "echoed": 20
+ },
+ {
+  "sockets": 20,
+  "messagesASecond": 20,
+  "h1": {
+   "200": 6
+  },
+  "h2": {
+   "200": 6
+  },
+  "echoed": 20
+ },
+ {
+  "sockets": 20,
+  "messagesASecond": 40,
+  "h1": {
+   "200": 6
+  },
+  "h2": {
+   "200": 6
+  },
+  "echoed": 20
+ },
+ {
+  "sockets": 20,
+  "messagesASecond": 80,
+  "h1": {
+   "200": 6
+  },
+  "h2": {
+   "200": 6
+  },
+  "echoed": 20
+ },
+ {
+  "sockets": 20,
+  "messagesASecond": 200,
+  "h1": {
+   "200": 6
+  },
+  "h2": {
+   "200": 6
+  },
+  "echoed": 20
+ }
+]

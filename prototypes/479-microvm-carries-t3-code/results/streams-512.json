@@ -1,0 +1,36 @@
+{
+ "ws180_h2streams40": {
+  "200": 20,
+  "429": 20,
+  "order": "....................xxxxxxxxxxxxxxxxxxxx"
+ },
+ "peakAtServer1": 20,
+ "ws180_h1conns40": {
+  "200": 20,
+  "429": 20,
+  "order": "....................xxxxxxxxxxxxxxxxxxxx"
+ },
+ "ws180_after50idleConns": {
+  "first": {
+   "200": 50
+  },
+  "idle": 6,
+  "then": {
+   "200": 3
+  }
+ },
+ "noWs_h2streams240": {
+  "200": 120,
+  "429": 120,
+  "firstBad": {
+   "status": 429,
+   "headers": {
+    ":status": 429,
+    "retry-after": "1"
+   },
+   "body": "Rate limit exceeded"
+  },
+  "firstBadAt": 65
+ },
+ "peakAtServer4": 120
+}

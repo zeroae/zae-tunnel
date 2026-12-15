@@ -1,0 +1,302 @@
+{
+ "rows": [
+  {
+   "open": 195,
+   "request": 200
+  },
+  {
+   "open": 196,
+   "request": 200
+  },
+  {
+   "open": 197,
+   "request": 200
+  },
+  {
+   "open": 198,
+   "request": 200
+  },
+  {
+   "open": 199,
+   "request": 200
+  },
+  {
+   "open": 200,
+   "request": 200
+  },
+  {
+   "open": 201,
+   "request": 200
+  },
+  {
+   "open": 202,
+   "request": 200
+  },
+  {
+   "open": 203,
+   "request": 200
+  },
+  {
+   "open": 204,
+   "request": 200
+  },
+  {
+   "open": 205,
+   "request": 200
+  },
+  {
+   "open": 206,
+   "request": 200
+  },
+  {
+   "open": 207,
+   "request": 200
+  },
+  {
+   "open": 208,
+   "request": 200
+  },
+  {
+   "open": 209,
+   "request": 200
+  },
+  {
+   "open": 210,
+   "request": 200
+  },
+  {
+   "open": 211,
+   "request": 200
+  },
+  {
+   "open": 212,
+   "request": 200
+  },
+  {
+   "open": 213,
+   "request": 200
+  },
+  {
+   "open": 214,
+   "request": 200
+  },
+  {
+   "open": 215,
+   "request": 200
+  },
+  {
+   "open": 216,
+   "request": 200
+  },
+  {
+   "open": 217,
+   "request": 200
+  },
+  {
+   "open": 218,
+   "request": 200
+  },
+  {
+   "open": 219,
+   "request": 200
+  },
+  {
+   "open": 220,
+   "request": 200
+  },
+  {
+   "open": 221,
+   "request": 200
+  },
+  {
+   "open": 222,
+   "request": 200
+  },
+  {
+   "open": 223,
+   "request": 200
+  },
+  {
+   "open": 224,
+   "request": 200
+  },
+  {
+   "open": 225,
+   "request": 200
+  },
+  {
+   "open": 226,
+   "request": 200
+  },
+  {
+   "open": 227,
+   "request": 200
+  },
+  {
+   "open": 228,
+   "request": 200
+  },
+  {
+   "open": 229,
+   "request": 200
+  },
+  {
+   "open": 230,
+   "request": 200
+  },
+  {
+   "open": 231,
+   "request": 200
+  },
+  {
+   "open": 232,
+   "request": 200
+  },
+  {
+   "open": 233,
+   "request": 200
+  },
+  {
+   "open": 234,
+   "request": 200
+  },
+  {
+   "open": 235,
+   "request": 200
+  },
+  {
+   "open": 236,
+   "request": 200
+  },
+  {
+   "open": 237,
+   "request": 200
+  },
+  {
+   "open": 238,
+   "request": 200
+  },
+  {
+   "open": 239,
+   "request": 200
+  },
+  {
+   "open": 240,
+   "request": 200
+  },
+  {
+   "open": 241,
+   "request": 200
+  },
+  {
+   "open": 242,
+   "request": 200
+  },
+  {
+   "open": 243,
+   "request": 200
+  },
+  {
+   "open": 244,
+   "request": 200
+  },
+  {
+   "open": 245,
+   "request": 200
+  },
+  {
+   "open": 246,
+   "request": 200
+  },
+  {
+   "open": 247,
+   "request": 200
+  },
+  {
+   "open": 248,
+   "request": 200
+  },
+  {
+   "open": 249,
+   "request": 200
+  },
+  {
+   "open": 250,
+   "request": 429
+  },
+  {
+   "open": 250,
+   "request": 429
+  },
+  {
+   "open": 250,
+   "request": 429
+  },
+  {
+   "open": 250,
+   "request": 429
+  },
+  {
+   "open": 250,
+   "request": 429
+  },
+  {
+   "open": 250,
+   "request": 429
+  }
+ ],
+ "upgradeRefused": [
+  {
+   "open": 250,
+   "status": 429,
+   "headers": {
+    "retry-after": "1"
+   },
+   "body": ""
+  },
+  {
+   "open": 250,
+   "status": 429,
+   "headers": {
+    "retry-after": "1"
+   },
+   "body": ""
+  },
+  {
+   "open": 250,
+   "status": 429,
+   "headers": {
+    "retry-after": "1"
+   },
+   "body": ""
+  },
+  {
+   "open": 250,
+   "status": 429,
+   "headers": {
+    "retry-after": "1"
+   },
+   "body": ""
+  },
+  {
+   "open": 250,
+   "status": 429,
+   "headers": {
+    "retry-after": "1"
+   },
+   "body": ""
+  },
+  {
+   "open": 250,
+   "status": 429,
+   "headers": {
+    "retry-after": "1"
+   },
+   "body": ""
+  }
+ ],
+ "end": {
+  "open": 250,
+  "echo": 250
+ }
+}

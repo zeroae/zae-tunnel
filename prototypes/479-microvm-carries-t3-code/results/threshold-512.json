@@ -1,0 +1,162 @@
+{
+ "rows": [
+  {
+   "open": 180,
+   "request": 200
+  },
+  {
+   "open": 181,
+   "request": 200
+  },
+  {
+   "open": 182,
+   "request": 200
+  },
+  {
+   "open": 183,
+   "request": 200
+  },
+  {
+   "open": 184,
+   "request": 200
+  },
+  {
+   "open": 185,
+   "request": 200
+  },
+  {
+   "open": 186,
+   "request": 200
+  },
+  {
+   "open": 187,
+   "request": 200
+  },
+  {
+   "open": 188,
+   "request": 200
+  },
+  {
+   "open": 189,
+   "request": 200
+  },
+  {
+   "open": 190,
+   "request": 200
+  },
+  {
+   "open": 191,
+   "request": 200
+  },
+  {
+   "open": 192,
+   "request": 200
+  },
+  {
+   "open": 193,
+   "request": 200
+  },
+  {
+   "open": 194,
+   "request": 200
+  },
+  {
+   "open": 195,
+   "request": 200
+  },
+  {
+   "open": 196,
+   "request": 200
+  },
+  {
+   "open": 197,
+   "request": 200
+  },
+  {
+   "open": 198,
+   "request": 200
+  },
+  {
+   "open": 199,
+   "request": 200
+  },
+  {
+   "open": 200,
+   "request": 429
+  },
+  {
+   "open": 200,
+   "request": 429
+  },
+  {
+   "open": 200,
+   "request": 429
+  },
+  {
+   "open": 200,
+   "request": 429
+  },
+  {
+   "open": 200,
+   "request": 429
+  },
+  {
+   "open": 200,
+   "request": 429
+  }
+ ],
+ "upgradeRefused": [
+  {
+   "open": 200,
+   "status": 429,
+   "headers": {
+    "retry-after": "1"
+   },
+   "body": ""
+  },
+  {
+   "open": 200,
+   "status": 429,
+   "headers": {
+    "retry-after": "1"
+   },
+   "body": ""
+  },
+  {
+   "open": 200,
+   "status": 429,
+   "headers": {
+    "retry-after": "1"
+   },
+   "body": ""
+  },
+  {
+   "open": 200,
+   "status": 429,
+   "headers": {
+    "retry-after": "1"
+   },
+   "body": ""
+  },
+  {
+   "open": 200,
+   "status": 429,
+   "headers": {
+    "retry-after": "1"
+   },
+   "body": ""
+  },
+  {
+   "open": 200,
+   "status": 429,
+   "headers": {
+    "retry-after": "1"
+   },
+   "body": ""
+  }
+ ],
+ "end": {
+  "open": 200,
+  "echo": 200
+ }
+}

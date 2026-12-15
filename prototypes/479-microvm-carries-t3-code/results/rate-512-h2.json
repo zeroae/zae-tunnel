@@ -1,0 +1,265 @@
+{
+ "proto": "h2",
+ "steps": [
+  {
+   "rate": 5,
+   "secs": 10,
+   "n": 50,
+   "by": {
+    "200": 49,
+    "429": 1
+   },
+   "p50": 9,
+   "p95": 15,
+   "max": 149,
+   "firstBad": {
+    "status": 429,
+    "headers": {
+     ":status": 429,
+     "retry-after": "1"
+    },
+    "body": "Rate limit exceeded"
+   },
+   "okPerSecond": [
+    "4/5",
+    "5/5",
+    "5/5",
+    "5/5",
+    "5/5",
+    "5/5",
+    "5/5",
+    "5/5",
+    "5/5",
+    "5/5"
+   ],
+   "recoveryMs": 7
+  },
+  {
+   "rate": 10,
+   "secs": 10,
+   "n": 100,
+   "by": {
+    "200": 93,
+    "429": 7
+   },
+   "p50": 10,
+   "p95": 11,
+   "max": 14,
+   "firstBad": {
+    "status": 429,
+    "headers": {
+     ":status": 429,
+     "retry-after": "1"
+    },
+    "body": "Rate limit exceeded"
+   },
+   "okPerSecond": [
+    "10/10",
+    "10/10",
+    "10/10",
+    "8/10",
+    "5/10",
+    "10/10",
+    "10/10",
+    "10/10",
+    "10/10",
+    "10/10"
+   ],
+   "recoveryMs": 9
+  },
+  {
+   "rate": 20,
+   "secs": 10,
+   "n": 200,
+   "by": {
+    "200": 97,
+    "429": 103
+   },
+   "p50": 10,
+   "p95": 15,
+   "max": 124,
+   "firstBad": {
+    "status": 429,
+    "headers": {
+     ":status": 429,
+     "retry-after": "1"
+    },
+    "body": "Rate limit exceeded"
+   },
+   "okPerSecond": [
+    "20/20",
+    "20/20",
+    "20/20",
+    "17/20",
+    "1/20",
+    "0/20",
+    "0/20",
+    "0/20",
+    "4/20",
+    "15/20"
+   ],
+   "recoveryMs": 1055
+  },
+  {
+   "rate": 40,
+   "secs": 10,
+   "n": 400,
+   "by": {
+    "200": 95,
+    "429": 305
+   },
+   "p50": 9,
+   "p95": 12,
+   "max": 52,
+   "firstBad": {
+    "status": 429,
+    "headers": {
+     ":status": 429,
+     "retry-after": "1"
+    },
+    "body": "Rate limit exceeded"
+   },
+   "okPerSecond": [
+    "40/40",
+    "40/40",
+    "15/40",
+    "0/40",
+    "0/40",
+    "0/40",
+    "0/40",
+    "0/40",
+    "0/40",
+    "0/40"
+   ],
+   "recoveryMs": 223
+  },
+  {
+   "rate": 80,
+   "secs": 10,
+   "n": 800,
+   "by": {
+    "200": 126,
+    "429": 674
+   },
+   "p50": 10,
+   "p95": 24,
+   "max": 62,
+   "firstBad": {
+    "status": 429,
+    "headers": {
+     ":status": 429,
+     "retry-after": "1"
+    },
+    "body": "Rate limit exceeded"
+   },
+   "okPerSecond": [
+    "73/80",
+    "18/80",
+    "5/80",
+    "0/80",
+    "0/80",
+    "0/80",
+    "0/80",
+    "0/80",
+    "0/80",
+    "30/80"
+   ],
+   "recoveryMs": 2315
+  },
+  {
+   "rate": 160,
+   "secs": 10,
+   "n": 1600,
+   "by": {
+    "200": 118,
+    "429": 1482
+   },
+   "p50": 8,
+   "p95": 10,
+   "max": 15,
+   "firstBad": {
+    "status": 429,
+    "headers": {
+     ":status": 429,
+     "retry-after": "1"
+    },
+    "body": "Rate limit exceeded"
+   },
+   "okPerSecond": [
+    "55/160",
+    "10/160",
+    "21/160",
+    "1/160",
+    "0/160",
+    "0/160",
+    "0/160",
+    "27/160",
+    "4/160",
+    "0/160"
+   ],
+   "recoveryMs": 634
+  }
+ ],
+ "bursts": [
+  {
+   "k": 50,
+   "n": 50,
+   "by": {
+    "200": 35,
+    "429": 15
+   },
+   "p50": 27,
+   "p95": 30,
+   "max": 30,
+   "firstBad": {
+    "status": 429,
+    "headers": {
+     ":status": 429,
+     "retry-after": "1"
+    },
+    "body": "Rate limit exceeded"
+   },
+   "recoveryMs": 7
+  },
+  {
+   "k": 100,
+   "n": 100,
+   "by": {
+    "200": 33,
+    "429": 67
+   },
+   "p50": 24,
+   "p95": 28,
+   "max": 28,
+   "firstBad": {
+    "status": 429,
+    "headers": {
+     ":status": 429,
+     "retry-after": "1"
+    },
+    "body": "Rate limit exceeded"
+   },
+   "recoveryMs": 219
+  },
+  {
+   "k": 250,
+   "n": 250,
+   "by": {
+    "200": 75,
+    "429": 175
+   },
+   "p50": 44,
+   "p95": 55,
+   "max": 57,
+   "firstBad": {
+    "status": 429,
+    "headers": {
+     ":status": 429,
+     "retry-after": "1"
+    },
+    "body": "Rate limit exceeded"
+   },
+   "recoveryMs": 422
+  }
+ ]
+}

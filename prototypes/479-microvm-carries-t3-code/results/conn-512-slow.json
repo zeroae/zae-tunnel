@@ -1,0 +1,67 @@
+{
+ "before": "{\"open\":0,\"peak\":113,\"inflight\":1,\"peakInflight\":1,\"requests\":29,\"tcp\":1,\"proto\":{\"1.1\":29},\"up\":557.437,\"cpus\":1,\"memTotalMB\":1989,\"memAvailMB\":1667,\"cpuBusy\":1192,\"cpuAll\":54368}",
+ "opened": 200,
+ "firstRefusal": null,
+ "refused": [],
+ "openMs": {
+  "p50": 34,
+  "max": 124
+ },
+ "aliveAfter": {
+  "echo": 200,
+  "of": 200,
+  "closed": []
+ },
+ "serverOpenAfterOpening": "",
+ "h1While": {
+  "n": 10,
+  "by": {
+   "429": 10
+  },
+  "p50": null,
+  "p95": null,
+  "max": null,
+  "firstBad": {
+   "status": 429,
+   "headers": {
+    "retry-after": "1"
+   },
+   "body": ""
+  }
+ },
+ "statsWhile": "",
+ "h2settings": {
+  "headerTableSize": 4096,
+  "enablePush": true,
+  "initialWindowSize": 65535,
+  "maxFrameSize": 16384,
+  "maxConcurrentStreams": 100,
+  "maxHeaderListSize": 1048576,
+  "maxHeaderSize": 1048576,
+  "enableConnectProtocol": false
+ },
+ "h2While": {
+  "n": 10,
+  "by": {
+   "429": 10
+  },
+  "p50": null,
+  "p95": null,
+  "max": null,
+  "firstBad": {
+   "status": 429,
+   "headers": {
+    ":status": 429,
+    "retry-after": "1"
+   },
+   "body": ""
+  }
+ },
+ "alive20sLater": {
+  "echo": 200,
+  "of": 200,
+  "closed": []
+ },
+ "afterClose": "{\"open\":0,\"peak\":200,\"inflight\":1,\"peakInflight\":1,\"requests\":30,\"tcp\":1,\"proto\":{\"1.1\":30},\"up\":688.165,\"cpus\":1,\"memTotalMB\":1989,\"memAvailMB\":1667,\"cpuBusy\":1444,\"cpuAll\":67421}",
+ "openAfterClose": "open"
+}
