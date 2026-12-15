@@ -1,11 +1,8 @@
----
-
-status: accepted
-date: 2026-12-02
-supersedes: none
----
-
 # A device runs an agent of our own, with a tunnel layer inside AWS's session protocol
+
+Status: Accepted
+
+Date: 2026-12-02
 
 zae-tunnel reaches a local port on a device through AWS Systems Manager sessions. A machine normally takes part in those by running AWS's agent, `amazon-ssm-agent`. We do not install it. A device runs an **agent** of our own, and our client and agent speak a **tunnel layer** of our own inside each session. The owner decided this on 2026-12-02, after the tests below.
 

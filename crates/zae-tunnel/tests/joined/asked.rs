@@ -1,5 +1,5 @@
 //! A service that the tunnel's owner adds from elsewhere: the client asks the broker, the
-//! broker hands it to the agent, and the device decides (ADR 0002, decision 10; spec #151,
+//! broker hands it to the agent, and the device decides (ADR-0001-002, decision 10; spec #151,
 //! decisions 21 to 23).
 
 use std::time::Duration;

@@ -97,7 +97,7 @@ impl fmt::Display for Error {
 /// Which end to update, where the client and the tunnel's agent share no encryption
 /// protocol. A client offers each that it has, and has the first, which every agent has
 /// spoken since the first release and stops speaking only where its tunnel requires another
-/// (ADR 0011, decisions 9 and 11). So the tunnel requires one that the client lacks.
+/// (ADR-0003-001, decisions 9 and 11). So the tunnel requires one that the client lacks.
 const UNSHARED: &str = "the tunnel requires an encryption protocol that this client does not \
                         have: update this client";
 

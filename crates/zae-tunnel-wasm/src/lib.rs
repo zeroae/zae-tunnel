@@ -1,4 +1,4 @@
-//! The core as WebAssembly, for the npm package's driver (ADR 0004).
+//! The core as WebAssembly, for the npm package's driver (ADR-0001-004).
 //!
 //! It is a plain module, with no glue generated for it: its functions take and give
 //! numbers, and bytes through two buffers. The driver writes what it gives into the
@@ -128,7 +128,7 @@ fn clock(now: f64) -> Result<UnixMillis, WrongClock> {
 
 /// The time the driver passed, as a core takes it, once [`clock`] let its session start.
 /// Where the clock reads wrong since, it is [`UnixMillis::EARLIEST`], which a core takes
-/// as a step backwards, as ADR 0004 decides: no time passes, and its date stays where it
+/// as a step backwards, as ADR-0001-004 decides: no time passes, and its date stays where it
 /// was.
 fn at(now: f64) -> UnixMillis {
     clock(now).unwrap_or(UnixMillis::EARLIEST)
@@ -273,7 +273,7 @@ pub extern "C" fn zt_clock(now: f64) -> i32 {
 /// `instance_id`, `session_id`, `tunnel`, `key` (its 32 bytes, base64url), `grant_keys`
 /// (a JWK set), `services` (their names), `properties`, and `protocols`, the names of the
 /// encryption protocols that its tunnel accepts, the one it prefers first, as its device
-/// requires of them (ADR 0011, decision 9): every one the core speaks where there is none.
+/// requires of them (ADR-0003-001, decision 9): every one the core speaks where there is none.
 /// Null where that is not so, and
 /// null, with why in the output buffer, where the time the driver passed is refused: an
 /// agent serves no session with such a clock.

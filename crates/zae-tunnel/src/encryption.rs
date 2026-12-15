@@ -1,5 +1,5 @@
 //! `set --encryption`: what a tunnel requires of its sessions' encryption, set on the
-//! device it is registered on, at once and with no sign-in, and nowhere else (ADR 0011,
+//! device it is registered on, at once and with no sign-in, and nowhere else (ADR-0003-001,
 //! decision 9; spec #310, decisions 11 to 14). The device keeps it beside the tunnel's
 //! services, in a file that a release before 0.2.0 does not write (#324), and the agent
 //! takes it up at its next look: for `hybrid` the tunnel reports the second encryption

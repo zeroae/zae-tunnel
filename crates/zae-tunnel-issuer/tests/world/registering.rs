@@ -1,4 +1,4 @@
-//! An issuer in setup mode (#418, ADR 0014), on the emulator, with a stand-in for GitHub,
+//! An issuer in setup mode (#418, ADR-0000-001), on the emulator, with a stand-in for GitHub,
 //! and the browser of the operator who opened a link.
 
 // Each test program uses a part of it.

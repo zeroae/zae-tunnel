@@ -1,6 +1,6 @@
 """The versioning script on a throwaway repository (#190, decision 24).
 
-Each release, and main's handbook as `dev` (ADR 0009), is added by the steps of
+Each release, and main's handbook as `dev` (ADR-0001-009), is added by the steps of
 .github/workflows/handbook.yml, read from it and run as they are: the archive's step
 in a fresh clone of the repository, which writes gh-pages and bundles it, and the
 push job's step, which pushes the bundle. The repository's origin is a folder that
@@ -322,7 +322,7 @@ class TheRootHoldsTheCommandLinesClientDocument(unittest.TestCase):
 class ThePushWritesOnlyTheBranch(unittest.TestCase):
     def test_a_bundle_whose_gh_pages_is_a_tag(self):
         # The push job's token writes gh-pages and nothing else, whatever the archive
-        # job, which runs the checkout's code, put in the bundle (ADR 0009, decision 1).
+        # job, which runs the checkout's code, put in the bundle (ADR-0001-009, decision 1).
         folder = Path(tempfile.mkdtemp(prefix="zae-tunnel-handbook-"))
         self.addCleanup(shutil.rmtree, folder)
         archive = Archive(folder)

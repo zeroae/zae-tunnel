@@ -1,14 +1,12 @@
----
-
-status: accepted
-date: 2026-12-05
-supersedes: none
-amended: 2026-12-12, decision 1 (a fifth `auth` command), by ADR 0012
----
-
 # The command line names a tunnel by its broker's host, acts where the tunnel is registered, and one agent serves both ends
 
-> Added to on 2026-12-12 by [ADR 0012](0012-a-broker-takes-the-tokens-of-one-issuer-which-a-client-finds-from-the-broker-s-host-by-the-standards.md): its decision 13 puts a fifth `auth` command, `auth token`, beside the four of decision 1 here and changes none of them, and where decision 2 here cites ADR 0005, which ADR 0012 supersedes, read ADR 0012's decision 4. What follows is as it was decided on 2026-12-05, and is not edited.
+Status: Accepted
+
+Date: 2026-12-05
+
+Amended: 2026-12-12, decision 1 (a fifth `auth` command), by ADR-0002-001
+
+> Added to on 2026-12-12 by [ADR-0002-001](0002-001-broker-takes-tokens-of-one-issuer.md): its decision 13 puts a fifth `auth` command, `auth token`, beside the four of decision 1 here and changes none of them, and where decision 2 here cites ADR 0005, which ADR-0002-001 supersedes, read ADR-0002-001's decision 4. What follows is as it was decided on 2026-12-05, and is not edited.
 
 The wayfinder map of epic E1 settled the protocol, the broker, the agent and the libraries, and never designed what a person types. The command line on `main` at `d5870c6` took the broker's URL as an argument of seven commands, kept no default, had twelve commands in one list for two audiences, three ways to remove, and a `connect` that opened one mapping a process. The owner wanted to be signed in to several deployments at once, as `gh` is to several hosts and the AWS CLI to several accounts.
 
@@ -35,9 +33,9 @@ The owner decided what follows on 2026-12-05, after trying seven shapes as stubs
 
 5. **`create` makes and registers; `delete` removes from either end.** `create NAME` makes a tunnel and prints its registration code. `create NAME --here` makes it and registers it on this machine, with no code to carry. `create` with no name asks for a code and registers its tunnel, signed in or not. A device still chooses no broker and needs no sign-in: the code names both.
 
-6. **A service is added, set and removed; the device says what may be added from elsewhere.** `service add` is for a new service and `service set` for a change. Plain access is `--plain-access on|off`, on the tunnel's device alone. `service allow` and `service disallow`, on the device alone, keep the list of targets that the owner may add from elsewhere (ADR 0002, decision 10). The owner may change or remove from elsewhere a service that was added from elsewhere, and no other; a change from elsewhere gives it another target of that list, and never changes plain access. This changes ADR 0002's decision 10: where it says "The owner may add a mapping remotely, through the broker, only for targets the box has opted in to locally", read that the owner may also change or remove remotely a service that was added so, within the same list. The rest of that decision stands: what was set on the device is the device's alone to change or remove.
+6. **A service is added, set and removed; the device says what may be added from elsewhere.** `service add` is for a new service and `service set` for a change. Plain access is `--plain-access on|off`, on the tunnel's device alone. `service allow` and `service disallow`, on the device alone, keep the list of targets that the owner may add from elsewhere (ADR-0001-002, decision 10). The owner may change or remove from elsewhere a service that was added from elsewhere, and no other; a change from elsewhere gives it another target of that list, and never changes plain access. This changes ADR-0001-002's decision 10: where it says "The owner may add a mapping remotely, through the broker, only for targets the box has opted in to locally", read that the owner may also change or remove remotely a service that was added so, within the same list. The rest of that decision stands: what was set on the device is the device's alone to change or remove.
 
-7. **`connect` opens listeners, and a machine can save them.** `connect TUNNEL` opens a listener for each service named, or for every service, in one session (ADR 0004), until stopped. With `--save` it saves them and returns: each service is then named with a port of its own, as `SERVICE:PORT`, and `connect TUNNEL --save` with no service named is refused. `disconnect` forgets the saved listeners of the services named, or all of the tunnel's. A saved listener's session ends when it has carried nothing for a while, by default.
+7. **`connect` opens listeners, and a machine can save them.** `connect TUNNEL` opens a listener for each service named, or for every service, in one session (ADR-0001-004), until stopped. With `--save` it saves them and returns: each service is then named with a port of its own, as `SERVICE:PORT`, and `connect TUNNEL --save` with no service named is refused. `disconnect` forgets the saved listeners of the services named, or all of the tunnel's. A saved listener's session ends when it has carried nothing for a while, by default.
 
 8. **One agent of a machine serves both ends.** `agent run` runs the tunnels registered on the machine and its saved listeners, and `agent install` does that at every start of the user's session. `agent status` says whether it runs, what it is set to and what it serves. `agent set --rate-cap` sets what the agent sends, in place of a file edited by hand; `connect --rate-cap` stays for what a client sends, and is saved with a saved listener.
 

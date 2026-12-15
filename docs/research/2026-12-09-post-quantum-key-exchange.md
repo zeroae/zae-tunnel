@@ -15,7 +15,7 @@ The promise of ADR 0003, that AWS's session service cannot read what a tunnel ca
 
 ## What the owner decided
 
-On 2026-12-09, in the order the questions were put. Each was put as a question and answered by the owner. Decisions 3, 4, 5, 6, 8 and 13 are as first made: [the two prototypes changed them](#what-the-two-prototypes-changed) the next day, and ADR 0011 holds the decision as it stands.
+On 2026-12-09, in the order the questions were put. Each was put as a question and answered by the owner. Decisions 3, 4, 5, 6, 8 and 13 are as first made: [the two prototypes changed them](#what-the-two-prototypes-changed) the next day, and ADR-0003-001 holds the decision as it stands.
 
 1. **The promise extends to a recorder.** ADR 0003's promise is to hold against someone who records a session today and breaks X25519 later, AWS's session service included.
 2. **The handbook does not say so yet.** The architecture page states the limit in the release that ships the second encryption protocol: what today's does not promise against a recorder, and what the new one does. Not in 0.1.1.
@@ -71,7 +71,7 @@ Both are on the branch `prototype/hybrid-key-exchange`, never merged, each with 
 - The Trail of Bits review of `snow` read the commit `009411d` of 2023-08-23, and does not say whether `hfs` was in its scope. No finding of it is about the `hfs` handshake.
 - For the core, from reading it and not from building against it: its `Once` hands out one draw and `hfs` needs two at each end; the randomness is drawn, and the agent's handshake built, before the protocol may be known; the buffer of a handshake message is sized for the payload and 96 bytes, where `hfs` needs 1,296 and 1,152; and too few random bytes for the ML-KEM key is a panic, because `snow`'s `generate` returns no error.
 
-**What the owner decided on it,** on 2026-12-10, which ADR 0011 records:
+**What the owner decided on it,** on 2026-12-10, which ADR-0003-001 records:
 
 - **Decisions 3 and 4:** the new encryption protocol follows Noise's extension. No key changes, the broker keeps nothing new, the grant in the first message is not hidden from a recorder, and the agent is proven by X25519 as today. A protocol with a static ML-KEM key can be added later, since a grant names its encryption protocol.
 - **Decisions 5 and 6:** `snow` is neither extended nor copied. The core depends on `snow` as published, at exactly 0.10.3 with `hfs`. If `snow` removes `hfs`, the pin stays for as long as this protocol ships; if the pin stops being tenable, `snow`'s source goes into a crate of this workspace then; and whatever `snow` ships next is a third encryption protocol.

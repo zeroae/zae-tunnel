@@ -1,7 +1,7 @@
 //! HTTP/1.1 and WebSocket over a stream, for the `fetch` and `WebSocket`
 //! stand-ins of the bindings. It speaks plain HTTP, in the client's role.
 //!
-//! The crate does no I/O (ADR 0004). An [`Exchange`] or a [`WebSocket`] has a
+//! The crate does no I/O (ADR-0001-004). An [`Exchange`] or a [`WebSocket`] has a
 //! stream of its own, and its caller moves the bytes between the two:
 //!
 //! ```

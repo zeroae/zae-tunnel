@@ -109,7 +109,7 @@ impl Client {
 
     /// Asks the tunnel's broker to add a service to a tunnel of the person's, from
     /// elsewhere, and waits for as long as `patience` for the tunnel's device to answer. The
-    /// device decides (ADR 0002, decision 10): it adds one only to a target that a person
+    /// device decides (ADR-0001-002, decision 10): it adds one only to a target that a person
     /// at it allowed, and of a name that the tunnel has not. A tunnel that the person does
     /// not have is [`Error::NoSuchService`], and one that no device has registered
     /// [`Error::TunnelOffline`].

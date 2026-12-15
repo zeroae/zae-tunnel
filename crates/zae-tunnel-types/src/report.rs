@@ -56,7 +56,7 @@ pub struct Reported {
     /// AWS.
     pub lowest_agent_version: String,
     /// Every URL of the broker, which the device keeps in place of those it knew, so that
-    /// it knows the tunnel under an address added since it registered (ADR 0006, decision
+    /// it knows the tunnel under an address added since it registered (ADR-0001-006, decision
     /// 2). A broker's first releases named none.
     #[serde(default)]
     pub addresses: Vec<String>,

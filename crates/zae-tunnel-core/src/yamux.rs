@@ -2,7 +2,7 @@
 //! its own, in the published format (hashicorp/yamux, `spec.md`). The comments
 //! here name the sections of that specification.
 //!
-//! The channel is whatever its caller makes it (ADR 0004): the caller gives
+//! The channel is whatever its caller makes it (ADR-0001-004): the caller gives
 //! [`Multiplexer::receive`] what came out of the channel, and puts what
 //! [`Multiplexer::transmit`] gives into it.
 //!

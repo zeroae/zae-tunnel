@@ -15,7 +15,7 @@ readme = "README.md"
 broker = ["dep:url"]
 # Which of a broker's addresses list it back.
 confirm = ["broker", "dep:futures-util", "dep:serde_json", "dep:tokio"]
-# The driver of a core, at either end of a session (ADR 0004).
+# The driver of a core, at either end of a session (ADR-0001-004).
 driver = [
   "dep:bytes",
   "dep:futures-util",

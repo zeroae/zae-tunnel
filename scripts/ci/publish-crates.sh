@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Publishes the crates to crates.io, in the order given, from the release's crates.io job
 # (.github/workflows/release.yml), with the token in CARGO_REGISTRY_TOKEN that crates.io
-# gave the job for the identity GitHub gave it (ADR 0010).
+# gave the job for the identity GitHub gave it (ADR-0001-010).
 #
 #   scripts/ci/publish-crates.sh <folder> <crate>...
 #

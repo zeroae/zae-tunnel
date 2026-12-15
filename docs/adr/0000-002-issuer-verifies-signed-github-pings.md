@@ -1,11 +1,10 @@
----
-
-status: accepted
-date: 2026-12-13
-supersedes: 0014 decisions 3 and 4 for storage and use of the webhook secret
----
-
 # The issuer verifies signed GitHub pings
+
+Status: Accepted
+
+Date: 2026-12-13
+
+Supersedes: ADR-0000-001 decisions 3 and 4 for storage and use of the webhook secret
 
 In [#423](https://github.com/zeroae/zae-tunnel/issues/423#issuecomment-7679773918) GitHub sent a ping to the address in the App manifest despite the request for inactive delivery. The issuer returned 404. Both the setup redirect and the sign-in callback worked. The owner chose to verify signed pings on 13 December 2026.
 

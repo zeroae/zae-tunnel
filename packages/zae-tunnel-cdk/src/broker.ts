@@ -536,7 +536,7 @@ export class Broker extends Construct {
     });
     const arn = (resource: string) =>
       Stack.of(this).formatArn({ service: "ssm", resource });
-    // The broker's role is the Lambda's own (ADR 0002): nothing else assumes it.
+    // The broker's role is the Lambda's own (ADR-0001-002): nothing else assumes it.
     const brokerRole = roles.role({
       id: "Broker",
       principal: new iam.ServicePrincipal("lambda.amazonaws.com"),

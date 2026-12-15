@@ -1,16 +1,16 @@
----
-
-status: accepted
-date: 2026-12-13
-supersedes: of 0013 decision 16 where it has the App's key supplied by the operator or the setup script, and of decision 22 where it has the operator of a new App type its client secret and download its key
-superseded-by: 0015, in decisions 3 and 4 for the webhook secret
----
-
 # The issuer registers a new GitHub App in setup mode on its first deploy, and the operator handles neither of its credentials
 
-> [ADR 0015](0015-the-issuer-verifies-signed-github-pings.md) amends decisions 3 and 4 for the webhook secret. The original record follows.
+Status: Accepted
 
-ADR 0013's decision 22 has a setup script walk an operator through what only they can do, and counts among it typing the App's client secret into its parameter and downloading the App's private key, which the script imports and deletes. In the live acceptance run of #384 the operator did both. The proof the issuer was built from (#352) had needed neither: a local helper exchanged GitHub's one-time registration code and put both credentials in AWS. #418 asks for that again, for new Apps.
+Date: 2026-12-13
+
+Supersedes: Of ADR-0002-002 decision 16 where it has the App's key supplied by the operator or the setup script, and of decision 22 where it has the operator of a new App type its client secret and download its key
+
+Superseded by: ADR-0000-002, in decisions 3 and 4 for the webhook secret
+
+> [ADR-0000-002](0000-002-issuer-verifies-signed-github-pings.md) amends decisions 3 and 4 for the webhook secret. The original record follows.
+
+ADR-0002-002's decision 22 has a setup script walk an operator through what only they can do, and counts among it typing the App's client secret into its parameter and downloading the App's private key, which the script imports and deletes. In the live acceptance run of #384 the operator did both. The proof the issuer was built from (#352) had needed neither: a local helper exchanged GitHub's one-time registration code and put both credentials in AWS. #418 asks for that again, for new Apps.
 
 A helper on the operator's machine that serves a return address on loopback was built first, and the owner turned it down on 2026-12-13 for one at the issuer, which the staged deployment has made before the App anyway. A second Lambda with a table of its own, to keep the issuer's role free of setup grants, was proposed, and the owner chose the issuer's own Lambda and table.
 
@@ -26,7 +26,7 @@ A helper on the operator's machine that serves a return address on loopback was 
 
 5. **GitHub does not say what callback it stored.** No answer of its REST API gives an App's callback URLs, so it cannot be read back. The issuer checks the App's owner, permissions, events and homepage, and the callback is the one in the manifest it sent.
 
-The rest of ADR 0013's decisions 16 and 22 stands: the deployment comes up in stages, an App that exists already is set up as decision 22 has it, its secret typed and its downloaded key imported into a key the setup script makes, and the key and the parameter are where decision 16 has them. Decision 17, on rotating the key, is unchanged.
+The rest of ADR-0002-002's decisions 16 and 22 stands: the deployment comes up in stages, an App that exists already is set up as decision 22 has it, its secret typed and its downloaded key imported into a key the setup script makes, and the key and the parameter are where decision 16 has them. Decision 17, on rotating the key, is unchanged.
 
 ## Consequences
 

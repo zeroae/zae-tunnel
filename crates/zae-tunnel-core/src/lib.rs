@@ -1,5 +1,5 @@
 //! The core: the protocol library with no I/O that every client and the agent
-//! are built on (ADR 0004).
+//! are built on (ADR-0001-004).
 
 pub mod arrival;
 pub mod backoff;

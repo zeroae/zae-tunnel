@@ -1,5 +1,5 @@
 //! A tunnel's name, `[BROKER/]TUNNEL`, and the one rule that says which tunnel a name is
-//! (ADR 0006, decisions 2 and 3; spec #151, decision 7). Every command that takes a
+//! (ADR-0001-006, decisions 2 and 3; spec #151, decision 7). Every command that takes a
 //! tunnel asks this module, and no other place knows the rule.
 //!
 //! A broker may have several addresses, as a custom domain and AWS's own (spec #151,

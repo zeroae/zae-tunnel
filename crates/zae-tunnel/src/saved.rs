@@ -1,5 +1,5 @@
 //! Saved listeners: the listeners that a machine keeps, and that its agent opens whenever it
-//! runs (ADR 0006, decision 7; spec #151, decision 27). Each is a record in `listeners.json`
+//! runs (ADR-0001-006, decision 7; spec #151, decision 27). Each is a record in `listeners.json`
 //! in the configuration folder. `connect --save` and `disconnect` change it while they hold
 //! `listeners.lock`, as a command changes a device's list of services, and the agent reads
 //! it at each look.

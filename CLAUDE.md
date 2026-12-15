@@ -37,7 +37,10 @@ zae's `triage:` labels, as its own reference lists them. The category is the iss
 
 ### Domain docs
 
-Single-context: `GLOSSARY.md` at the repo root, created lazily. Decisions that bind more than one part are ADRs in `docs/adr/`. See `docs/agents/domain.md`.
+Single-context: `GLOSSARY.md` at the repo root and ADRs in `docs/adr/`, as zae's own reference describes them: a session's start names that file. Two things here are this repository's own:
+
+- **The research note.** `docs/research/2026-12-01-self-hosting-t3-connect-thread.md` records the conversation the project came from. Its section 2a holds what the owner decided, section 2b what was proposed and never confirmed, and section 6 the questions still open. A decision in 2a binds as an Accepted ADR does: when your output contradicts one, say so.
+- **ADRs from before 2026-12-14.** They number their decisions, and code and pages cite them so: "ADR-0001-002, decision 3". Under the `Status:` line they carry `Date`, `Amended`, `Supersedes` and `Superseded by` lines from the format of their day. ADR 0003 and ADR 0005, which older text names, were replaced whole by ADR-0003-001 and ADR-0002-001, and each of those links its last text.
 
 ### Coding standards
 

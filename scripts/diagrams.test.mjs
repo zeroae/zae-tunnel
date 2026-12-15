@@ -1,5 +1,5 @@
 // A diagram's renderings are of its source as committed, in both themes, and a page
-// shows both themes of a diagram or neither (ADR 0008, decision 3; #190, decision 18).
+// shows both themes of a diagram or neither (ADR-0001-008, decision 3; #190, decision 18).
 // No check renders a diagram: two renderings of one source differ in a few of their
 // numbers, so each rendering holds the hash of the source it was rendered from, as
 // scripts/render-diagrams.py writes it, and a test compares the hashes.

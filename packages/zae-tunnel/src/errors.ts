@@ -94,7 +94,7 @@ export class TunnelError extends Error {
  * Which end to update, where the client and the tunnel's agent share no encryption
  * protocol. A client offers each that it has, and has the first, which every agent has
  * spoken since the first release and stops speaking only where its tunnel requires
- * another (ADR 0011, decisions 9 and 11). So the tunnel requires one that the client
+ * another (ADR-0003-001, decisions 9 and 11). So the tunnel requires one that the client
  * lacks, as the Rust client says (crates/zae-tunnel-client/src/error.rs).
  */
 const UNSHARED =

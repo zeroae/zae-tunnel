@@ -199,7 +199,7 @@ finish() {
 # ──────────────────────────────────────────────────────────────────────────
 
 # The maintainer's one-time steps on crates.io, npm, PyPI and GitHub, before a
-# release can publish to the registries (#257, decisions 21 to 24; ADR 0010):
+# release can publish to the registries (#257, decisions 21 to 24; ADR-0001-010):
 #
 #   scripts/registries-wizard.sh hold-names            # stage one, once the wizard exists
 #   scripts/registries-wizard.sh before-first-release  # stage two, within two days of the first tag
@@ -545,7 +545,7 @@ if (( ${#CRATES_ABSENT[@]} + ${#CRATES_TAKING_TOKENS[@]} == 0 )); then
   say "Every crate is held and refuses tokens. A token is needed only to read the"
   say "trusted publishers back; press Enter with no token to skip that."
 else
-  say "crates.io publishes a crate's first version only with a token (ADR 0010)."
+  say "crates.io publishes a crate's first version only with a token (ADR-0001-010)."
 fi
 say "Make one that can do only this; the wizard asks you to revoke it once the crates are done:"
 open_url "$CRATES_IO/settings/tokens/new"
@@ -568,7 +568,7 @@ else
       folder=$(write_crate_placeholder "$name")
       while ! output=$(CARGO_REGISTRY_TOKEN="$CRATES_IO_TOKEN" cargo publish --manifest-path "$folder/Cargo.toml" --allow-dirty 2>&1); do
         # crates.io takes five new crates at once, then one every ten minutes
-        # (its src/rate_limiter.rs, read on 2026-12-08; ADR 0010), and cargo
+        # (its src/rate_limiter.rs, read on 2026-12-08; ADR-0001-010), and cargo
         # says "(status 429 Too Many Requests)" (crates/crates-io/lib.rs at
         # 1.99.0). So the wizard waits for the next, and holds every crate in
         # one run.
@@ -681,7 +681,7 @@ else
   open_url "$PYPI/manage/account/publishing/"
   step "Under GitHub: PyPI Project Name $PYPI_PROJECT, Owner ${REPOSITORY%/*},"
   step "Repository name ${REPOSITORY#*/}, Workflow name $WORKFLOW, Environment name pypi. Add."
-  note "PyPI has no setting that refuses tokens, so make no token for it (ADR 0010)."
+  note "PyPI has no setting that refuses tokens, so make no token for it (ADR-0001-010)."
   if confirm "Does the page list that pending publisher?"; then PYPI_CONFIRMED=1; fi
 fi
 
@@ -771,8 +771,8 @@ report() {
 # ── Stage two: npm's trusted publishers, just before the first release ────
 
 # Whether npm holds our trusted publisher for a package: the repository, the
-# release workflow and the environment npm, allowed to run npm publish (ADR
-# 0010). npm trust list prints one JSON object for each, and asks for the second
+# release workflow and the environment npm, allowed to run npm publish
+# (ADR-0001-010). npm trust list prints one JSON object for each, and asks for the second
 # factor, so it runs on a terminal of its own whose log the wizard's folder holds:
 # to a pipe or a file, npm fails with EOTP instead of asking (the header, #274).
 npm_trusts_us() {
@@ -833,7 +833,7 @@ pause
 
 stage "npm: the two days"
 warn "npm drops a new trusted publisher that has not published within 2 days"
-warn "(docs.npmjs.com/trusted-publishers, read on 2026-12-08; ADR 0010)."
+warn "(docs.npmjs.com/trusted-publishers, read on 2026-12-08; ADR-0001-010)."
 say "If it lapses, delete it on the package's settings page and run this stage again."
 if ! confirm "Will the first release's tag be pushed within two days?"; then
   say "Then nothing is set now. Run this stage again two days before the tag."

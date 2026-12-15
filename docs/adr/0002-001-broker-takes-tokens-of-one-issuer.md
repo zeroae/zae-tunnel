@@ -1,15 +1,14 @@
----
-
-status: accepted
-date: 2026-12-12
-supersedes: 0005, and of 0002 decision 3 where it says that sign-in is a Cognito user pool and that the owner is the Cognito user id, decision 7, which it narrows to where the issuer offers the grant, and decision 8
----
-
 # A broker takes the tokens of one issuer, which a client finds from the broker's host by the standards
 
-ADR 0002 made sign-in a Cognito user pool, and ADR 0005 made a token name the one **broker** it is for. Release 0.1.0 is built on both: the only people who can sign in to a broker are those its operator adds by hand to the user pool the construct makes, and everything a client knows of signing in is Cognito's, from the document it reads to the claims it checks and the way it signs out. A **deployment** whose organisation keeps its people somewhere else, in a GitHub organisation, in Microsoft Entra ID or at an OpenID Connect issuer of its own, could not be signed in to at all, and nothing about signing in followed a standard that another program already speaks.
+Status: Accepted
 
-Epic E2 changes that: a deployment chooses its **sign-in provider**, and a person still types the broker's host and nothing else. This record holds the contract that every **issuer** meets, which is part A of spec #360 (decisions 1 to 12). ADR 0013 holds the first issuer that is not the construct's own pool.
+Date: 2026-12-12
+
+Supersedes: [ADR 0005](https://github.com/zeroae/zae-tunnel/blob/16c0a714a7ef2da6c9bdee010f0838cb8d125fb88f01a28d1cb9d112f54ee683/docs/adr/0005-a-token-names-the-one-broker-it-is-for-and-a-broker-takes-no-other.md), whole (that link is its last text: the file left the tree on 2026-12-14), and of ADR-0001-002 decision 3 where it says that sign-in is a Cognito user pool and that the owner is the Cognito user id, decision 7, which it narrows to where the issuer offers the grant, and decision 8
+
+ADR-0001-002 made sign-in a Cognito user pool, and ADR 0005 made a token name the one **broker** it is for. Release 0.1.0 is built on both: the only people who can sign in to a broker are those its operator adds by hand to the user pool the construct makes, and everything a client knows of signing in is Cognito's, from the document it reads to the claims it checks and the way it signs out. A **deployment** whose organisation keeps its people somewhere else, in a GitHub organisation, in Microsoft Entra ID or at an OpenID Connect issuer of its own, could not be signed in to at all, and nothing about signing in followed a standard that another program already speaks.
+
+Epic E2 changes that: a deployment chooses its **sign-in provider**, and a person still types the broker's host and nothing else. This record holds the contract that every **issuer** meets, which is part A of spec #360 (decisions 1 to 12). ADR-0002-002 holds the first issuer that is not the construct's own pool.
 
 The decisions were made on the map #284. The owner decided the audience (#290), the naming of an owner (#291) and a sign-in's life, signing out and removal (#302) on 2026-12-10, each in a grilling session. The coordinating agent answered #344, #346, #347, #348, #351, #352, #358 and #359 for the owner on 2026-12-11, under the delegation that #351 records. Each point below cites the ticket that made it, and who made it is in that ticket.
 
@@ -17,7 +16,7 @@ The decisions were made on the map #284. The owner decided the audience (#290), 
 
 1. **One contract, one issuer.** A broker takes the tokens of the one issuer its **discovery document** names. A provider that can issue the contract's token is taken directly, as the construct's own pool is. One that cannot, as GitHub cannot, signs people in behind an issuer that can. No client holds code for a provider. Each deployment's issuer is fixed when the deployment is set up, and with nothing set it is the construct's own pool, as in release 0.1.0 (#285, #286, #289).
 
-2. **A person is proven by a token and by nothing else.** A device's agent goes on signing as its managed node. ADR 0002's rule stands: a client holds no AWS credentials (#287).
+2. **A person is proven by a token and by nothing else.** A device's agent goes on signing as its managed node. ADR-0001-002's rule stands: a client holds no AWS credentials (#287).
 
 3. **The discovery document is RFC 9728's,** at `/.well-known/oauth-protected-resource`, served to anyone at every **address**. It holds `resource`, the address it was asked at; `authorization_servers`, exactly one issuer; and `scopes_supported`. It names no provider and nothing of an issuer but its URL. What is ours is in one member, `zae_tunnel`, every member of which is optional to a reader: the build, the broker's addresses, a client id only where the operator made a registration for our clients, the lowest client version only where a floor is set, and the addresses a browser may come back to only where signing out may end the browser's sign-in. A member is only ever added and never changes its meaning, and a reader ignores one it does not know (#292, #302, #344).
 
@@ -25,7 +24,7 @@ The decisions were made on the map #284. The owner decided the audience (#290), 
 
 5. **Neither a client nor a broker asks which client a token was given to.** `client_id` and `token_use` are checked nowhere, the construct's own pool included: a client id is public, and says nothing of which broker a token is for. No client checks a token's signature. The broker's side checks every call (#335).
 
-6. **An owner is one subject of one issuer.** The **subject** is the token's `sub`. A later release may let an operator name another claim that keeps a subject's promise. A subject that is absent, not a string, empty or longer than 255 bytes signs nobody in. At the construct's own pool the owner's name stays `user:<id>`, so release 0.1.0's records are untouched. At an issuer outside the deployment it is `user:sha256.` and the lowercase hex of a SHA-256 digest over the issuer, the claim's name and the subject, each with its length before it as eight bytes. The claim's name in the digest is the literal `sub`. There are two forms of name for good. ADR 0002's decision 1 stands: an owner is a person, set at registration and never changed (#291).
+6. **An owner is one subject of one issuer.** The **subject** is the token's `sub`. A later release may let an operator name another claim that keeps a subject's promise. A subject that is absent, not a string, empty or longer than 255 bytes signs nobody in. At the construct's own pool the owner's name stays `user:<id>`, so release 0.1.0's records are untouched. At an issuer outside the deployment it is `user:sha256.` and the lowercase hex of a SHA-256 digest over the issuer, the claim's name and the subject, each with its length before it as eight bytes. The claim's name in the digest is the literal `sub`. There are two forms of name for good. ADR-0001-002's decision 1 stands: an owner is a person, set at registration and never changed (#291).
 
 7. **The table keeps who an owner is, in the clear.** For an owner at an outside issuer, one item holds the issuer, the claim's name and the subject, written when the broker first sees them, because a digest cannot be read backwards (#291).
 
@@ -45,20 +44,20 @@ The decisions were made on the map #284. The owner decided the audience (#290), 
     - every resource keeps its own audience, and no token is promised to pass from one to another;
     - no MCP endpoint, tool or transport is made, and no layer is added for the sake of one.
 
-13. **The command line gains a fifth `auth` command.** `zae-tunnel auth token [BROKER]` prints a current access token for a program, for the default broker when none is named, so that a program in a language with no sign-in of ours holds no renewal code and reads no file of ours (#335; spec #360, decision 54). It stands beside the four of ADR 0006's decision 1, `auth login`, `auth logout`, `auth whoami` and `auth switch`, and changes none of them.
+13. **The command line gains a fifth `auth` command.** `zae-tunnel auth token [BROKER]` prints a current access token for a program, for the default broker when none is named, so that a program in a language with no sign-in of ours holds no renewal code and reads no file of ours (#335; spec #360, decision 54). It stands beside the four of ADR-0001-006's decision 1, `auth login`, `auth logout`, `auth whoami` and `auth switch`, and changes none of them.
 
 ## What this record supersedes
 
-ADR 0005 and three decisions of ADR 0002. Both records are left as they were written, with a pointer here.
+ADR 0005 and three decisions of ADR-0001-002, which is left as it was written, with a pointer here.
 
-- **ADR 0005, whole.** Its rule is decision 4 above, and its two halves hold as they did: the client asks for the audience, and the broker requires it. What changes is that the rule no longer rests on Cognito. ADR 0005's consequences that name Cognito (a resource server for each address, managed login, a sign-in that ends when its address is removed) are now true of the construct's own pool and are no part of the contract. Where ADR 0006's decision 2 cites ADR 0005, for a broker's several addresses and for the URL a client sends as `resource`, read this record.
-- **ADR 0002, decision 3,** where it says "Sign-in is a Cognito user pool" and "The owner is the Cognito user id". Decisions 1 and 6 above replace the two sentences. The rest of that decision stands under every issuer: sign-in is OAuth 2.0 as published, there is no identity pool, nobody exchanges a token for AWS credentials, and we add no sign-in protocol of our own.
-- **ADR 0002, decision 7,** narrowed. A command-line client and a page still sign in with the authorization code grant and PKCE. A machine with no browser signs in by the device authorization grant where the issuer offers it, by decision 11 above. So the question that decision left open, how the grant is provided at a Cognito user pool, is no longer one this project has to answer for every deployment.
-- **ADR 0002, decision 8,** "Removal is immediate", replaced by these words, which are #302's point 9:
+- **ADR 0005, whole.** Its rule is decision 4 above, and its two halves hold as they did: the client asks for the audience, and the broker requires it. What changes is that the rule no longer rests on Cognito. ADR 0005's consequences that name Cognito (a resource server for each address, managed login, a sign-in that ends when its address is removed) are now true of the construct's own pool and are no part of the contract. Where ADR-0001-006's decision 2 cites ADR 0005, for a broker's several addresses and for the URL a client sends as `resource`, read this record.
+- **ADR-0001-002, decision 3,** where it says "Sign-in is a Cognito user pool" and "The owner is the Cognito user id". Decisions 1 and 6 above replace the two sentences. The rest of that decision stands under every issuer: sign-in is OAuth 2.0 as published, there is no identity pool, nobody exchanges a token for AWS credentials, and we add no sign-in protocol of our own.
+- **ADR-0001-002, decision 7,** narrowed. A command-line client and a page still sign in with the authorization code grant and PKCE. A machine with no browser signs in by the device authorization grant where the issuer offers it, by decision 11 above. So the question that decision left open, how the grant is provided at a Cognito user pool, is no longer one this project has to answer for every deployment.
+- **ADR-0001-002, decision 8,** "Removal is immediate", replaced by these words, which are #302's point 9:
 
   > Removing a tunnel is immediate: the broker ends its open sessions and renews none. A person is removed at the sign-in provider. The issuer then gives them no new token, so they start nothing once their access token runs out and move nothing after that plus a grant's life. The broker ends nothing of theirs sooner until it is told to, which is later work.
 
-Nothing else of ADR 0002 is superseded. Where its decision 4 and its consequences say "the Cognito token" and "a Cognito sign-in", read the token of the deployment's issuer and a sign-in at it.
+Nothing else of ADR-0001-002 is superseded. Where its decision 4 and its consequences say "the Cognito token" and "a Cognito sign-in", read the token of the deployment's issuer and a sign-in at it.
 
 ## Considered options
 
@@ -69,17 +68,17 @@ Nothing else of ADR 0002 is superseded. Where its decision 4 and its consequence
 - **A stand-in for the audience that each provider brings,** such as the Entra prototype's permission named for the host. Rejected in #290 with code for one provider in a client.
 - **The subject alone as the owner's name,** as release 0.1.0 has it. Kept for the construct's own pool alone, whose records it leaves untouched. Elsewhere a subject is only one issuer's name for a person (#291).
 - **One form of the owner's name everywhere.** Rejected in #291: it needs a migration of every partition, or every tunnel of release 0.1.0 registered again.
-- **"At once" as what the contract promises of removal,** as ADR 0002 had it. Rejected in #302: no issuer that was read tells a broker of a removal in a way the others share, and a broker knows a person only by a token it checks offline.
+- **"At once" as what the contract promises of removal,** as ADR-0001-002 had it. Rejected in #302: no issuer that was read tells a broker of a removal in a way the others share, and a broker knows a person only by a token it checks offline.
 - **A longest life in the contract, and `signInLife` for every issuer.** Rejected in #302: no one number fits, and issuers' lives differ in kind.
 - **A revocation endpoint required of every issuer, and "sign-out incomplete" where there is none.** Rejected in #302: the first shuts out Entra taken directly, and the second is an error at every sign-out.
 - **Ending the browser's sign-in wherever the issuer lists a sign-out page.** Rejected in #302: at a company's own issuer that sign-in is the person's whole working day.
-- **A pairing flow of our own for a machine with no browser.** ADR 0002 rejected it, and it stays rejected (#303).
+- **A pairing flow of our own for a machine with no browser.** ADR-0001-002 rejected it, and it stays rejected (#303).
 
 ## What was seen, what a fixture holds, and what nobody verified
 
 From spec #360's "Further Notes", which takes them from #359's scorecard and the proof of #352. The proof ran the prototype on `prototype/github-rust-sign-in` at `59d1574`, which is not merged. This record claims nothing as proven that the spec does not say was seen.
 
-**Seen live,** on 2026-12-11, in the sandbox, at an issuer of ADR 0013's kind, for one organisation, one team and one person:
+**Seen live,** on 2026-12-11, in the sandbox, at an issuer of ADR-0002-002's kind, for one organisation, one team and one person:
 
 - a sign-in from the host alone, from the command line and from a page, each with its own client document;
 - a token that API Gateway's JWT authorizer took, and the same token answered `200` at its own broker and `401` at another broker of the same issuer;
@@ -95,7 +94,7 @@ Measured before E2, and still what the construct's own pool rests on: Cognito gi
 **Verified by nobody.**
 
 - What an issuer promises of a subject (it names one person, is never given to another, survives a rename, and is the same for every client registration) is from each provider's documentation. zae-tunnel cannot detect an issuer that breaks it (#291).
-- On the map, no issuer but Cognito and the issuer of ADR 0013 was signed in to. What Entra, Okta, Keycloak and Auth0 do at a renewal for a disabled person, and whether they ignore `logout_uri`, is from their pages or not said there (#302).
+- On the map, no issuer but Cognito and the issuer of ADR-0002-002 was signed in to. What Entra, Okta, Keycloak and Auth0 do at a renewal for a disabled person, and whether they ignore `logout_uri`, is from their pages or not said there (#302).
 - A token whose `scp` names a broker was never issued by a real Entra tenant (#313).
 - The project's AWS emulator verifies no signature in its JWT authorizer. That a token for one broker is refused at another before the broker's code acts rests on the live observation above, and is to be seen again whenever the authorizer, the token's format or that boundary changes.
 

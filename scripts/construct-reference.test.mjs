@@ -1,4 +1,4 @@
-// The construct reference names every setting of the construct, and no other (ADR 0008,
+// The construct reference names every setting of the construct, and no other (ADR-0001-008,
 // decision 3; #190, decision 17): a setting added to `BrokerProps`, or one taken away,
 // changes the page in the same pull request.
 import assert from "node:assert/strict";

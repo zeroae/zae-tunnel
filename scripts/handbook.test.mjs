@@ -1,4 +1,4 @@
-// What a page of the handbook copies from the code, kept true (ADR 0008, decision 3).
+// What a page of the handbook copies from the code, kept true (ADR-0001-008, decision 3).
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
 import { readFileSync } from "node:fs";
@@ -756,7 +756,7 @@ test("the header has zae-tunnel's mark and favicon, and the home page its wordma
     );
 });
 
-/** The site's address, as the entry pages link to it (ADR 0008, decision 2). */
+/** The site's address, as the entry pages link to it (ADR-0001-008, decision 2). */
 const SITE =
   /https?:\/\/zeroae\.github\.io\/zae-tunnel(?![\w.-])([^\s)"'<>\]`]*)/gi;
 
@@ -966,9 +966,8 @@ const entryLinkProblems = ({ pages, files, handbook }) => {
     for (const target of targets) {
       // A relative link: no scheme, not an anchor of the page itself.
       if (/^[a-z][a-z0-9+.-]*:|^#|^\/\//i.test(target)) continue;
-      // A package's page links by the site's addresses alone (docs/adr/0008-a-handbook-
-      // holds-what-a-reader-needs-one-version-for-each-release-and-a-test-keeps-true-
-      // what-a-page-copies.md, decision 2): its registry shows it away from the tree.
+      // A package's page links by the site's addresses alone (ADR-0001-008,
+      // docs/adr/0001-008-handbook-one-version-per-release.md, decision 2): its registry shows it away from the tree.
       if (page !== "README.md") {
         problems.push(
           `${page}: ${target} is a relative link, which a registry does not resolve`,
@@ -1126,7 +1125,7 @@ test("a link to the site that names no page or an anchor its page lacks, or a re
     "[docs](/docs/)",
   ])
     assert.deepEqual(problems(fine, "README.md"), [], fine);
-  // A package's page links by the site's addresses alone (ADR 0008, decision 2).
+  // A package's page links by the site's addresses alone (ADR-0001-008, decision 2).
   assert.deepEqual(problems("[a](a.md#top)"), [
     "packages/p/README.md: a.md#top is a relative link, which a registry does not resolve",
   ]);
@@ -1186,7 +1185,7 @@ test("no page of the handbook and no entry page calls a session quantum-safe, qu
   assert.deepEqual(found, []);
 });
 
-test("the architecture page states the limits of ADR 0011, decision 3, names both encryption protocols and what the libraries' audits were, and the home page links there (#319)", () => {
+test("the architecture page states the limits of ADR-0003-001, decision 3, names both encryption protocols and what the libraries' audits were, and the home page links there (#319)", () => {
   const text = (page) => read(page).replace(/\s+/g, " ");
   const architecture = text("docs/architecture.md");
   const limits = section(
@@ -1208,7 +1207,10 @@ test("the architecture page states the limits of ADR 0011, decision 3, names bot
       `the limits lack: ${limit}`,
     );
   }
-  assert.match(text("docs/architecture.md"), /ADR 0011\]\([^)]*\), decision 3/);
+  assert.match(
+    text("docs/architecture.md"),
+    /ADR-0003-001\]\([^)]*\), decision 3/,
+  );
 
   for (const name of [
     "Noise_IK_25519_ChaChaPoly_SHA256",
@@ -1543,7 +1545,7 @@ test("the operating page marks its sentences on the user pool, Cognito and a sig
   ]);
   assert.match(
     text("docs/architecture.md", "The decisions behind it"),
-    /\[ADR 0013\]\(/,
+    /\[ADR-0002-002\]\(/,
   );
 
   assert.match(
@@ -1956,7 +1958,7 @@ test("the GitHub page says what this issuer does not offer, the device authoriza
     [...rests.matchAll(/^- \*\*(.+?)\*\*/gm)].map(([, kind]) => kind),
     ["Seen live", "Tested locally", "Cost estimates", "Unverified"],
   );
-  assert.match(rests, /\[ADR 0013\]\(/);
+  assert.match(rests, /\[ADR-0002-002\]\(/);
 });
 
 test("the GitHub page says that a team GitHub does not have admits nobody while the policy's other teams admit as before, as the issuer goes on to the next team (#383)", () => {

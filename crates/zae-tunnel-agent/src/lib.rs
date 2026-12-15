@@ -1,6 +1,6 @@
 //! The agent: what makes a device the managed node of each of its tunnels, with AWS's
 //! session service, and keeps it there. It is the driver around a core in the agent's
-//! role (ADR 0004).
+//! role (ADR-0001-004).
 //!
 //! [`register`] registers a tunnel with a registration code, and keeps it among the
 //! person's [`Tunnels`], and [`unregister`] removes one through its broker. [`run`] runs

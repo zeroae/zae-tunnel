@@ -1,7 +1,7 @@
 //! The tunnel layer: zae-tunnel's own protocol, inside a session, in the client's
 //! role and the agent's.
 //!
-//! A [`Tunnel`] is a [`Session`] whose bytes are encrypted end to end (ADR 0011, decision 1),
+//! A [`Tunnel`] is a [`Session`] whose bytes are encrypted end to end (ADR-0003-001, decision 1),
 //! and its driver drives it as it does a session. The client's core makes a key;
 //! its driver gets a grant that names the key from the broker, and hands it over:
 //!
@@ -121,7 +121,7 @@ use noise::{Channel, Encryption, Handshake};
 use streams::{Happened, Streams};
 
 /// The encryption protocols a core speaks, in either role, the one it prefers first: what a
-/// client offers, and an agent reports (ADR 0011, decisions 9 and 10). The second is first
+/// client offers, and an agent reports (ADR-0003-001, decisions 9 and 10). The second is first
 /// since the written review of `docs/research/2026-12-10-security-review-of-the-hybrid-key-exchange.md`,
 /// so a session between two ends of this release has the hybrid key exchange with nothing
 /// set, and an end that has the first alone still gets it (spec #310, decision 20).
@@ -250,7 +250,7 @@ pub enum Input<'a> {
     /// The services the agent's tunnel has now. A stream that is open stays so.
     Services(BTreeSet<String>),
     /// The encryption protocols the agent's tunnel accepts now, the one it prefers first, as
-    /// after its device required the hybrid key exchange (ADR 0011, decision 9). A session
+    /// after its device required the hybrid key exchange (ADR-0003-001, decision 9). A session
     /// whose handshake is in another ends, and a client's first message is read with these.
     Protocols(Vec<Protocol>),
     /// The [rate cap](session::Settings::rate_cap) from now on, for what all streams send

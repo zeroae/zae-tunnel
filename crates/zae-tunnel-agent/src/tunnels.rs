@@ -173,7 +173,7 @@ impl Tunnels {
     }
 
     /// Every address of a tunnel's broker, as its registration code gave them or its broker
-    /// answered the last report with: the broker is the same one under each (ADR 0006,
+    /// answered the last report with: the broker is the same one under each (ADR-0001-006,
     /// decision 2). None where they cannot be read, as of a broker that named none.
     pub fn addresses(&self, id: &TunnelId) -> Vec<String> {
         let file = self.folder.join(id.as_str()).join(ADDRESSES);

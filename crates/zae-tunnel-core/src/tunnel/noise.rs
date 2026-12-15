@@ -1,4 +1,4 @@
-//! The encryption protocols of the tunnel layer (ADR 0011), and how their messages
+//! The encryption protocols of the tunnel layer (ADR-0003-001), and how their messages
 //! are cut out of the bytes a session carries: each has its length before it, as two
 //! bytes, the first the more significant (the Noise specification, section 13).
 
@@ -126,8 +126,8 @@ fn draw(random: &mut impl FnMut(&mut [u8])) -> [u8; 32] {
 /// The random bytes drawn for a handshake from the core's source, and all that snow
 /// and the ML-KEM of its handshake are given in place of a source of their own: they take
 /// them in order, as many at a time as they ask for, and each is cleared as it is handed out
-/// (#326). Asked for more than are left, it fails, and never panics, and says so after (ADR
-/// 0011, decision 7).
+/// (#326). Asked for more than are left, it fails, and never panics, and says so after
+/// (ADR-0003-001, decision 7).
 #[derive(Clone)]
 pub(super) struct Drawn(Arc<Mutex<Left>>);
 
@@ -243,7 +243,7 @@ impl CryptoResolver for Resolver {
 /// source and its encapsulation none, so it holds the source too. It clears where it holds
 /// them the seed, the randomness and each shared secret (#326). What it cannot reach stays:
 /// what `ml-kem` copies within (it takes the seed by value), the buffer snow hands a shared
-/// secret through (ADR 0011, decision 7), and any copy the compiler leaves on the stack,
+/// secret through (ADR-0003-001, decision 7), and any copy the compiler leaves on the stack,
 /// which `zeroize` says it cannot clear (its "Stack/Heap Zeroing Notes"). The key keeps its
 /// secrets on the heap and clears them when it is dropped: `ml-kem`'s features `alloc` and
 /// `zeroize`.
@@ -327,7 +327,7 @@ impl Kem for MlKem {
 /// ML-KEM-768: so it parses the name with its own Kyber1024 standing in for `MLKEM768`, and
 /// is given the name itself to hash. Nothing but the core's resolver reads which KEM it is,
 /// and it has ML-KEM-768 alone, so the bytes are those of a snow that knew the name (#306;
-/// ADR 0011, decision 7).
+/// ADR-0003-001, decision 7).
 fn params(name: &str) -> NoiseParams {
     let stand_in = name.replace("+MLKEM768_", "+Kyber1024_");
     let parsed: NoiseParams = stand_in.parse().expect("snow knows the pattern");
