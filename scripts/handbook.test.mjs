@@ -2124,6 +2124,18 @@ test("the sign-in page gives the Cognito figures as measured on 2026-12-15 for t
     assert.ok(results.includes(heading), heading);
   // A token is three base64url parts, the first of which starts "eyJ".
   assert.doesNotMatch(results, /eyJ[\w-]+\.[\w-]+\.[\w-]*/);
+  // The figures that carry the result, in the Measured table's rows.
+  const row = (name) =>
+    results.split("\n").find((line) => line.startsWith(`| ${name}`)) ?? "";
+  assert.match(row("Access token lifetime"), /3,600 s.*3,600 s/);
+  assert.match(row("Last `200`"), /−24 s.*−27 s/);
+  assert.match(row("First `401`"), /\+6 s.*\+3 s/);
+  assert.match(row("Samples before `exp`"), /119.*119/);
+  assert.match(row("Samples after `exp`"), /20.*20/);
+  // Nothing that names the deployment: a broker host, an account id, a pool id.
+  assert.ok(!results.includes("execute-api"));
+  assert.doesNotMatch(results, /\d{12}/);
+  assert.doesNotMatch(results, /[a-z]{2}-[a-z]+-\d_[A-Za-z0-9]{5,}/);
 });
 
 test("the construct reference's teams says that a deleted team ends admission through that team alone: a member of another team the policy lists is still admitted, as the issuer goes on to the next team, and another team that takes the deleted team's name brings no admission back (#383)", () => {

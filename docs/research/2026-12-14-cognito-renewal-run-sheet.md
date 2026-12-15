@@ -1,6 +1,6 @@
 # Run sheet: the own pool's token lifetime, and renewal after a person loses access
 
-**Run on 15 December 2026.** This is the check of [#427](https://github.com/zeroae/zae-tunnel/issues/427), written on 14 December 2026 and run once the next day, in our own account, with the owner's approval. The [live results](#live-results) say what was measured, what was computed and where the run departed from this sheet. What was tried without AWS, before the run, is under [Tried without AWS](#tried-without-aws).
+**Run on 15 December 2026.** This is the check of [#427](https://github.com/zeroae/zae-tunnel/issues/427), written on 14 December 2026 and run the next day, in our own account, with the owner's approval. The [live results](#live-results) say what was measured, what was computed and where the run departed from this sheet. What was tried without AWS, before the run, is under [Tried without AWS](#tried-without-aws).
 
 It measures the construct's own user pool with its defaults, in a deployment made for the run: how long an access token lives, whether the next renewal is refused once the person is disabled or deleted, and what a token already held does at the broker. The handbook's [access bound](../sign-in.md#how-long-a-removed-person-keeps-access) rests on the first two. It said that neither was measured, until this run.
 
@@ -310,8 +310,8 @@ Then compare the bound with the handbook's [table](../sign-in.md#how-long-a-remo
 ## Limits of the measurement
 
 - It starts no session. That a held token the broker answers `200` can also start a session is computed: the same authorizer checks both calls. How long an open session carries traffic is computed too, from the grant's life.
-- One user per case, in one region, once. A refusal at the first attempt is an observation, not a promise of how soon Cognito refuses.
-- The sampling is every 30 seconds, so the last `200` and the first `401` are that far apart or more. `exp` is Cognito's clock and the sample times are this machine's.
+- One user per case, in one region. The sampling to expiry was done once, in attempt 2; attempt 1 refused a renewal for each case too, but was not sampled to expiry. A refusal is an observation, not a promise of how soon Cognito refuses.
+- The sampling is every 30 seconds, so the last `200` and the first `401` of a run can be that far apart or more; in this run's pair of samples they were 30 seconds apart on `exp`'s clock. `exp` is Cognito's clock and the sample times are this machine's.
 - It does not cover signing out, which revokes the refresh token, a global sign-out, a removal from a group, or an issuer other than the construct's own pool.
 
 ## Cleanup
@@ -345,7 +345,7 @@ The recovery blocks, the rest of set-up step 3, the deployment, the sign-ins at 
 
 ## Live results
 
-**Measured on 15 December 2026, once, in `us-east-1`, on the construct's own pool with its defaults.** The access token lived 3,600 seconds. The next renewal was refused after the user was disabled and, apart from it, after the user was deleted, each as `sign-in needed: invalid_grant`. A token held from before the change went on answering `200` at the broker until its own expiry, to within the 30-second sampling, and `401` after it.
+**Measured on 15 December 2026, in `us-east-1`, on the construct's own pool with its defaults.** The access token lived 3,600 seconds. The next renewal was refused after the user was disabled and, apart from it, after the user was deleted, each as `sign-in needed: invalid_grant`. A token held from before the change went on answering `200` at the broker until its own expiry, to within the 30-second sampling, and `401` after it.
 
 All times are UTC. The account is our own, `zeroae-code`. The run used `@zeroae/zae-tunnel-cdk` 0.2.0 (aws-cdk-lib 2.279.0, aws-cdk 2.1150.0), `zae-tunnel` 0.2.0 built with `cargo install zae-tunnel --version 0.2.0 --locked`, and AWS CLI 2.41.0. The stack was `zae-tunnel-measure427` with `disposable: true` and the account's IAM settings. The pool client, as set-up step 5 read it: no `AccessTokenValidity` (null), `RefreshTokenValidity` 30, no `TokenValidityUnits`, `EnableTokenRevocation` true. The function's grant life read 60, and a call with no token answered `401`. The probe was `GET /tunnels` with the held token.
 
@@ -366,7 +366,7 @@ Attempt 2, started at 04:19, in full. Attempt 1 is below.
 | Samples after `exp`, to 05:29:14 (+579 s, +576 s)      | 20, every one `401`                               | 20, every one `401`                                       |
 | Renewal once more, 05:29:44 and 05:29:45               | refused, `sign-in needed: invalid_grant`          | refused, `sign-in needed: invalid_grant`                  |
 
-The last `200` and the first `401` are 30 seconds apart at most, so the broker accepted the held token until its own expiry, to within the sampling, and not after. No renewal printed `broker unreachable`, in either attempt.
+The last `200` and the first `401` are 30 seconds apart here, on `exp`'s clock, so the broker accepted the held token until its own expiry, to within the sampling, and not after. No renewal printed `broker unreachable`, in either attempt.
 
 **Attempt 1, 03:25.** Lifetime 3,600 s for both. The renewal before succeeded and the held token answered `200`. Disabled: changed and confirmed at 03:25:42, the next renewal at 03:25:42 refused with `sign-in needed: invalid_grant`, the held token `200` at 03:25:43. Deleted: changed and confirmed at 03:25:51, the next renewal at 03:25:51 refused the same way, the held token `200` at 03:25:51. The first sample, at 03:25:57, answered `200` for both. Then the shell that held the tokens was lost, with the samples to expiry, because its tmux server was killed when the session that ran it ended. As [a lost shell](#a-lost-shell) says, both cases were started again with new users of the same names, and both attempts are recorded here.
 
@@ -385,13 +385,15 @@ Never observed.
 
 Claimed, from the run: the token's lifetime; that renewal was refused for a disabled person and, apart from it, for a deleted person; that a held token answered `200` until its expiry and `401` after it, at the broker's `GET /tunnels`. The first half of the bound, the access token's life, is measured. The second half, a grant's life, and so the sum of 2 hours, is computed from the configured value and is not measured here.
 
-Not measured: starting a session or carrying traffic with a held token; how long a held token stays accepted beyond 10 minutes after its expiry; other regions; a second try of either case; signing out; an issuer other than the construct's own pool. No way to end sessions was added, and the run changed no setting of the pool: [#55](https://github.com/zeroae/zae-tunnel/issues/55) stays as it was.
+Not measured: starting a session or carrying traffic with a held token; how long a held token stays accepted beyond 10 minutes after its expiry; other regions; a second sampling to expiry of either case (attempt 1 was not sampled to expiry); signing out; an issuer other than the construct's own pool. No way to end sessions was added, and the run changed no setting of the pool: [#55](https://github.com/zeroae/zae-tunnel/issues/55) stays as it was.
 
 ### Where the run departed from this sheet
 
 - The owner did not type the password. A random one was made for the two disposable users, never printed, kept in a file readable by its owner alone, and deleted once both were signed in.
 - Managed login was signed in with the repository's own helper, `scripts/examples/sign-in.mjs`, which posts the form over HTTP as a browser does, in place of a private window.
-- The sheet's blocks were taken out of the sheet and sourced in a tmux shell, and the sampling's output was also written to a file with `tee`.
+- The sheet's blocks were taken out of the sheet and sourced in a tmux shell, not pasted, and the sampling's output was also written to a file with `tee`.
+- Attempt 1 has no samples to expiry: its shell was lost after the first sample.
+- The raw sample log is not kept in the repository, only these sanitised tables.
 - For attempt 2 the tmux server ran as a systemd user unit, so that the end of a session could not kill it.
 - At cleanup the sign-out was skipped, because both refresh tokens were refused at the issuer already, and the `signins` folder was removed.
 - The stack was destroyed on 15 December 2026 at 05:30. Afterwards no stack, user pool, role, table or alias of the run was left. The signing key is pending deletion, which costs nothing.
