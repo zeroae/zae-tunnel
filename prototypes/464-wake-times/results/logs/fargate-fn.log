@@ -1,0 +1,35 @@
+
+aws: [ERROR]: Credentials were refreshed, but the refreshed credentials are still expired.
+node:internal/errors:999
+  const err = new Error(message);
+              ^
+
+Error: Command failed: aws cloudfront-keyvaluestore describe-key-value-store --kvs-arn arn:aws:cloudfront::<account>:key-value-store/a84df000-8891-4f5c-a830-36a67437bfd7 --output json
+
+aws: [ERROR]: Credentials were refreshed, but the refreshed credentials are still expired.
+
+    at genericNodeError (node:internal/errors:999:15)
+    at wrappedFn (node:internal/errors:544:14)
+    at checkExecSyncError (node:child_process:999:11)
+    at execFileSync (node:child_process:1035:15)
+    at aws (file:///home/sodre/.t3/worktrees/zae-tunnel/t3-3e2a26b1-a10a93f89c87c474/prototypes/464-wake-times/scripts/lib.mjs:8:15)
+    at awsJson (file:///home/sodre/.t3/worktrees/zae-tunnel/t3-3e2a26b1-a10a93f89c87c474/prototypes/464-wake-times/scripts/lib.mjs:11:48)
+    at putAwake (file:///home/sodre/.t3/worktrees/zae-tunnel/t3-3e2a26b1-a10a93f89c87c474/prototypes/464-wake-times/scripts/wake.mjs:21:16)
+    at sleepTarget (file:///home/sodre/.t3/worktrees/zae-tunnel/t3-3e2a26b1-a10a93f89c87c474/prototypes/464-wake-times/scripts/wake.mjs:28:24)
+    at file:///home/sodre/.t3/worktrees/zae-tunnel/t3-3e2a26b1-a10a93f89c87c474/prototypes/464-wake-times/scripts/wake.mjs:56:23
+    at ModuleJobSync.run (node:internal/modules/esm/module_job:679:46) {
+  status: 255,
+  signal: null,
+  output: [
+    null,
+    '',
+    '\n' +
+      'aws: [ERROR]: Credentials were refreshed, but the refreshed credentials are still expired.\n'
+  ],
+  pid: 3024114,
+  stdout: '',
+  stderr: '\n' +
+    'aws: [ERROR]: Credentials were refreshed, but the refreshed credentials are still expired.\n'
+}
+
+Node.js v26.14.0

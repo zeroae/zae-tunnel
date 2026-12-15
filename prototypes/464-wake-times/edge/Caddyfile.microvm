@@ -1,0 +1,40 @@
+# PROTOTYPE #464: the edge's whole program besides `zae-tunnel connect`.
+# Refuses, before it opens a stream to the tunnel, every request without the secret header.
+{
+	auto_https off
+	admin off
+	servers {
+		timeouts {
+			idle 1h
+		}
+	}
+}
+:{$EDGE_PORT} {
+	@bad not header X-Proto-Secret {$PROTO_SECRET}
+	handle @bad {
+		respond "no" 403
+	}
+	handle /__log/* {
+		uri strip_prefix /__log
+		root * /var/log/edge
+		file_server browse
+	}
+	handle /__edge {
+		header >X-Zt-Boot {$EDGE_BOOT}
+		header >X-Zt-Proc-Start {$EDGE_PROC_START}
+		header X-Zt-Pid-Born {$EDGE_BORN}
+		respond "up"
+	}
+	handle {
+		header >X-Zt-Boot {$EDGE_BOOT}
+		header >X-Zt-Proc-Start {$EDGE_PROC_START}
+		reverse_proxy 127.0.0.1:{$CONNECT_PORT} {
+			flush_interval -1
+			header_up -X-Proto-Secret
+		}
+	}
+}
+
+:9000 {
+	respond "ok" 200
+}

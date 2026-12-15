@@ -1,0 +1,34 @@
+
+aws: [ERROR]: Credentials were refreshed, but the refreshed credentials are still expired.
+
+aws: [ERROR]: Credentials were refreshed, but the refreshed credentials are still expired.
+node:internal/errors:999
+  const err = new Error(message);
+              ^
+
+Error: Command failed: aws ssm describe-sessions --state Active --filters key=Target,value=mi-0f945a9925ba5ab04 --query Sessions[].SessionId --output text
+
+aws: [ERROR]: Credentials were refreshed, but the refreshed credentials are still expired.
+
+    at genericNodeError (node:internal/errors:999:15)
+    at wrappedFn (node:internal/errors:544:14)
+    at checkExecSyncError (node:child_process:999:11)
+    at execFileSync (node:child_process:1035:15)
+    at aws (file:///home/sodre/.t3/worktrees/zae-tunnel/t3-3e2a26b1-a10a93f89c87c474/prototypes/464-wake-times/scripts/lib.mjs:8:15)
+    at endSessions (file:///home/sodre/.t3/worktrees/zae-tunnel/t3-3e2a26b1-a10a93f89c87c474/prototypes/464-wake-times/scripts/lib.mjs:55:15)
+    at file:///home/sodre/.t3/worktrees/zae-tunnel/t3-3e2a26b1-a10a93f89c87c474/prototypes/464-wake-times/scripts/mvm.mjs:37:5 {
+  status: 255,
+  signal: null,
+  output: [
+    null,
+    '',
+    '\n' +
+      'aws: [ERROR]: Credentials were refreshed, but the refreshed credentials are still expired.\n'
+  ],
+  pid: 3025012,
+  stdout: '',
+  stderr: '\n' +
+    'aws: [ERROR]: Credentials were refreshed, but the refreshed credentials are still expired.\n'
+}
+
+Node.js v26.14.0

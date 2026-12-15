@@ -1,0 +1,50 @@
+fargate/og #1 quick total=54.07s attempts=132
+fargate/og #2 quick total=79.23s attempts=207
+fargate/og #3 quick total=57.63s attempts=142
+fargate/og #4 quick total=66.45s attempts=174
+fargate/og #5 quick total=53.05s attempts=127
+fargate/og #6 later total=46.10s attempts=120
+fargate/og #7 later total=46.10s attempts=120
+fargate/og #8 later total=46.63s attempts=121
+fargate/og #9 later total=38.26s attempts=100
+fargate/og #10 later total=38.73s attempts=98
+fargate/og #11 later total=48.48s attempts=125
+fargate/og #12 later total=37.90s attempts=97
+fargate/og #13 later total=37.40s attempts=95
+fargate/og #14 later total=39.31s attempts=97
+fargate/og #15 later total=37.76s attempts=97
+fargate/og #16 later total=38.88s attempts=100
+fargate/og #17 later total=47.91s attempts=123
+fargate/og #18 later total=39.68s attempts=102
+
+aws: [ERROR]: Credentials were refreshed, but the refreshed credentials are still expired.
+node:internal/errors:999
+  const err = new Error(message);
+              ^
+
+Error: Command failed: aws ecs describe-services --cluster zae-tunnel-proto-464 --services edge --query services[0].runningCount --output text
+
+aws: [ERROR]: Credentials were refreshed, but the refreshed credentials are still expired.
+
+    at genericNodeError (node:internal/errors:999:15)
+    at wrappedFn (node:internal/errors:544:14)
+    at checkExecSyncError (node:child_process:999:11)
+    at execFileSync (node:child_process:1035:15)
+    at aws (file:///home/sodre/.t3/worktrees/zae-tunnel/t3-3e2a26b1-a10a93f89c87c474/prototypes/464-wake-times/scripts/lib.mjs:8:15)
+    at sleepTarget (file:///home/sodre/.t3/worktrees/zae-tunnel/t3-3e2a26b1-a10a93f89c87c474/prototypes/464-wake-times/scripts/wake.mjs:43:24)
+    at async file:///home/sodre/.t3/worktrees/zae-tunnel/t3-3e2a26b1-a10a93f89c87c474/prototypes/464-wake-times/scripts/wake.mjs:56:17 {
+  status: 255,
+  signal: null,
+  output: [
+    null,
+    '',
+    '\n' +
+      'aws: [ERROR]: Credentials were refreshed, but the refreshed credentials are still expired.\n'
+  ],
+  pid: 3023588,
+  stdout: '',
+  stderr: '\n' +
+    'aws: [ERROR]: Credentials were refreshed, but the refreshed credentials are still expired.\n'
+}
+
+Node.js v26.14.0

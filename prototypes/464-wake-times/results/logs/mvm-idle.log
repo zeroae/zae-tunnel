@@ -1,0 +1,34 @@
+
+aws: [ERROR]: Credentials were refreshed, but the refreshed credentials are still expired.
+node:internal/errors:999
+  const err = new Error(message);
+              ^
+
+Error: Command failed: aws lambda-microvms run-microvm --image-identifier arn:aws:lambda:us-east-1:<account>:microvm-image:zae-tunnel-proto-464-edge2 --ingress-network-connectors arn:aws:lambda:us-east-1:aws:network-connector:aws-network-connector:HTTP_INGRESS --egress-network-connectors arn:aws:lambda:us-east-1:aws:network-connector:aws-network-connector:INTERNET_EGRESS --idle-policy {"autoResumeEnabled":true,"maxIdleDurationSeconds":60,"suspendedDurationSeconds":3000} --maximum-duration-in-seconds 7200 --output json
+
+aws: [ERROR]: Credentials were refreshed, but the refreshed credentials are still expired.
+
+    at genericNodeError (node:internal/errors:999:15)
+    at wrappedFn (node:internal/errors:544:14)
+    at checkExecSyncError (node:child_process:999:11)
+    at execFileSync (node:child_process:1035:15)
+    at aws (file:///home/sodre/.t3/worktrees/zae-tunnel/t3-3e2a26b1-a10a93f89c87c474/prototypes/464-wake-times/scripts/lib.mjs:8:15)
+    at file:///home/sodre/.t3/worktrees/zae-tunnel/t3-3e2a26b1-a10a93f89c87c474/prototypes/464-wake-times/scripts/mvm-extra.mjs:38:26
+    at ModuleJobSync.run (node:internal/modules/esm/module_job:679:46)
+    at node:internal/modules/run_main:199:19
+    at async asyncRunEntryPointWithESMLoader (node:internal/modules/run_main:105:5) {
+  status: 255,
+  signal: null,
+  output: [
+    null,
+    '',
+    '\n' +
+      'aws: [ERROR]: Credentials were refreshed, but the refreshed credentials are still expired.\n'
+  ],
+  pid: 3026623,
+  stdout: '',
+  stderr: '\n' +
+    'aws: [ERROR]: Credentials were refreshed, but the refreshed credentials are still expired.\n'
+}
+
+Node.js v26.14.0

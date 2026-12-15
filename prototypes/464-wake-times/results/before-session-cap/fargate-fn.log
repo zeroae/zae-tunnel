@@ -1,0 +1,6 @@
+fargate/fn #1 quick total=91.81s attempts=239
+fargate/fn #2 quick total=121.56s attempts=318
+fargate/fn #3 quick total=91.36s attempts=237
+fargate/fn #4 later total=91.40s attempts=241
+fargate/fn #5 later total=FAILEDs attempts=326
+fargate/fn #6 later total=FAILEDs attempts=240

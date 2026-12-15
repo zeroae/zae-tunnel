@@ -1,0 +1,21 @@
+mvm/resume #1 total=0.69s attempts=1 {"suspend":0.47300004959106445}
+mvm/resume #2 total=0.57s attempts=1 {"suspend":0.4509999752044678}
+mvm/resume #3 total=0.56s attempts=1 {"suspend":0.36699986457824707}
+mvm/resume #4 total=0.57s attempts=1 {"suspend":0.6579999923706055}
+mvm/resume #5 total=0.57s attempts=1 {"suspend":0.434999942779541}
+mvm/resume #6 total=1.64s attempts=1 {"suspend":0.46199989318847656}
+mvm/resume #7 total=1.65s attempts=1 {"suspend":0.44700002670288086}
+mvm/resume #8 total=1.59s attempts=1 {"suspend":0.4499998092651367}
+mvm/resume #9 total=1.53s attempts=1 {"suspend":0.4500000476837158}
+mvm/resume #10 total=1.58s attempts=1 {"suspend":0.3900001049041748}
+mvm/resume #11 total=1.56s attempts=1 {"suspend":0.41899991035461426}
+mvm/resume #12 total=1.49s attempts=1 {"suspend":1.065000057220459}
+mvm/resume #13 total=1.53s attempts=1 {"suspend":1.6080000400543213}
+mvm/resume #14 total=1.72s attempts=1 {"suspend":0.39299988746643066}
+mvm/resume #15 total=1.52s attempts=1 {"suspend":0.4120001792907715}
+mvm/resume #16 total=1.55s attempts=1 {"suspend":1.2230000495910645}
+mvm/resume #17 total=1.64s attempts=1 {"suspend":0.874000072479248}
+mvm/resume #18 total=1.61s attempts=1 {"suspend":0.4009997844696045}
+mvm/resume #19 total=1.53s attempts=1 {"suspend":0.9210000038146973}
+mvm/resume #20 total=2.01s attempts=1 {"suspend":0.4780001640319824}
+microvm id microvm-53fc04a7-a870-3526-b26a-e7bcb0cc504a

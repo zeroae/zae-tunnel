@@ -1,0 +1,15 @@
+ec2/og #1 quick total=52.23s attempts=17
+ec2/og #2 quick total=15.05s attempts=12
+ec2/og #3 quick total=14.57s attempts=14
+ec2/og #4 quick total=14.70s attempts=14
+ec2/og #5 quick total=15.78s attempts=14
+ec2/og #6 later total=19.25s attempts=25
+ec2/og #7 later total=15.01s attempts=12
+ec2/og #8 later total=16.76s attempts=14
+ec2/og #9 later total=15.41s attempts=12
+ec2/og #10 later total=14.44s attempts=13
+ec2/og #11 later total=14.36s attempts=13
+ec2/og #12 later total=16.38s attempts=14
+ec2/og #13 later total=14.09s attempts=12
+ec2/og #14 later total=FAILEDs attempts=25
+ec2/og #15 later total=FAILEDs attempts=22
