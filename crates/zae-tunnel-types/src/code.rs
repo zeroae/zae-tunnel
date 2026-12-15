@@ -29,7 +29,7 @@ const PREFIX: &str = "zt1_";
 /// reader ignores a member it does not know.
 ///
 /// `addresses` are all of the broker's own URLs, so that the device knows the tunnel
-/// under any of them (ADR 0006, decision 2). A broker's first releases named none.
+/// under any of them (ADR-0001-006, decision 2). A broker's first releases named none.
 ///
 /// It is a secret while it holds: whoever has it can register the tunnel. So it is
 /// in neither `Display` nor what `Debug` prints.

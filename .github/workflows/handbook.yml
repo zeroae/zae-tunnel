@@ -3,13 +3,13 @@ name: Handbook archive
 # Two things start it. A release calls it last, after its own gates (#91), so that a tag
 # whose release fails archives nothing, and it adds the release's handbook to the
 # archive on the gh-pages branch. A push to main adds main's handbook as `dev`, which
-# the next push replaces (ADR 0009). Both run countersign's versioning script, and this
-# is the only workflow that writes to that branch (ADR 0008, decision 5; #190,
+# the next push replaces (ADR-0001-009). Both run countersign's versioning script, and this
+# is the only workflow that writes to that branch (ADR-0001-008, decision 5; #190,
 # decisions 24 and 25). A pull request runs the same script on a repository that it
 # throws away (scripts/test-handbook-versions.sh).
 #
 # GitHub Pages serves the gh-pages branch itself, so the push is what publishes: each
-# version the script adds is a new commit of the branch, which Pages builds (ADR 0009,
+# version the script adds is a new commit of the branch, which Pages builds (ADR-0001-009,
 # decision 5; #273). Nothing here deploys to Pages. A push made with a workflow's own
 # token starts Pages' build: in zeroae/zae-limiter, whose Pages serves its gh-pages,
 # the push of f5353db1 by github-actions[bot] at 23:12:51Z on 2026-11-09 started
@@ -34,7 +34,7 @@ permissions:
 # to main, each push without force, and gh-pages refuses the second: its push fails.
 # Run its archive job again ("Re-run this job"), which runs the jobs after it too, and
 # it adds to the archive the first one pushed; "Re-run failed jobs" would push the same
-# refused bundle again (ADR 0009, decision 5).
+# refused bundle again (ADR-0001-009, decision 5).
 concurrency:
   group: handbook-${{ github.ref }}
   cancel-in-progress: false

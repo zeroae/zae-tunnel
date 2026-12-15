@@ -1,11 +1,8 @@
----
+# A page names a tunnel and a service in a URL under a prefix
 
-status: proposed
-date: 2026-12-14
-supersedes: none
----
+Status: Proposed
 
-# A page names a tunnel and a service in a URL under a tunnel prefix of its own origin
+Date: 2026-12-14
 
 A page reaches a service today through the stand-ins that `Client.service(tunnel, service)` gives it (`packages/zae-tunnel/src/client.ts`), so the two names are arguments of a call. The map [A page's own URLs reach a device through a service worker, and its tabs share one session](https://github.com/zeroae/zae-tunnel/issues/433) has a service worker answer what a page's tags and frames ask for. A tag holds a URL and nothing else, so the URL has to say which tunnel and which service.
 
@@ -29,7 +26,7 @@ The owner decided the points below on 14 December 2026, in [How does a page name
 - **Both, with a mark that tells them apart.** Rejected: two ways to say one thing, both kept working.
 - **A prefix fixed by the package.** Rejected: an app whose server already serves the path could not use the feature.
 - **No default prefix.** Rejected: every app would decide what the handbook and the example could have shown once.
-- **The broker's host in the URL, always**, so that the URL holds the tunnel's full name, as ADR 0006 has the command line write it. Rejected for now: every URL is longer, and a URL could name a broker the page never set up. A second prefix keeps the door open.
+- **The broker's host in the URL, always**, so that the URL holds the tunnel's full name, as ADR-0001-006 has the command line write it. Rejected for now: every URL is longer, and a URL could name a broker the page never set up. A second prefix keeps the door open.
 - **The broker's host in the URL when it is not the page's default.** Rejected: a rule to tell a host from a tunnel's name, which fails for a host with no dot, and a default broker for a page to define.
 - **Handing a redirect that leaves the service to the browser**, as a reverse proxy does. Rejected: the stand-in and the worker would differ, and a tag under the prefix could be answered by another site.
 - **Rewriting nothing.** Rejected: an ordinary `Location: /login` would reach the page's own server.

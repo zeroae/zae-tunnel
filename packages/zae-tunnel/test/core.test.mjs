@@ -1,5 +1,5 @@
 // The randomness that the binding gives each core, from `crypto.getRandomValues`: an
-// app's author supplies none (ADR 0004, decision 3), and each session's key is its own.
+// app's author supplies none (ADR-0001-004, decision 3), and each session's key is its own.
 // The binding holds its source and its clock from when it loaded, so that nothing in the
 // page or the process that replaces them later supplies either (security review,
 // docs/research/2026-12-08-security-review-before-the-first-release.md, finding 7).

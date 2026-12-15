@@ -311,10 +311,10 @@ test("a deployment accepts the agent of its own release", () => {
   );
 });
 
-// ADR 0011 took ADR 0003's place (#319): the decisions that the encryption rests on are
-// ADR 0011's, so nothing but a line that says ADR 0003 is superseded, outside the ADRs and
+// ADR-0003-001 took ADR 0003's place (#319): the decisions that the encryption rests on are
+// ADR-0003-001's, so nothing but a line that says ADR 0003 is superseded, outside the ADRs and
 // the research notes that are records of their day, may point at it.
-test("nothing outside docs/adr/ and docs/research/ points at ADR 0003 for a decision, which ADR 0011 holds (#319)", () => {
+test("nothing outside docs/adr/ and docs/research/ points at ADR 0003 for a decision, which ADR-0003-001 holds (#319)", () => {
   const found = run(
     "git",
     "ls-files",
@@ -340,9 +340,9 @@ test("nothing outside docs/adr/ and docs/research/ points at ADR 0003 for a deci
         .map((line, at) => [file, at + 1, line])
         .filter(
           ([, , line]) =>
-            /\bADR[ -]?0*3\b|adr\/0003-/i.test(line) &&
+            /\bADR[ -]?0*3\b(?!-)|adr\/0003-sessions-/i.test(line) &&
             !/\bsuperseded\b/i.test(line) &&
-            !/ADR 0011 superseded it/.test(line),
+            !/ADR-0003-001 superseded it/.test(line),
         )
         .map(([file, at]) => `${file}:${at}`),
     );
@@ -354,8 +354,8 @@ test("nothing outside docs/adr/ and docs/research/ points at ADR 0003 for a deci
 // docs/research/2026-12-08-security-review-before-the-first-release.md), and the one
 // the second encryption protocol was measured with: its maintainer has a draft that
 // removes the extension the protocol rests on, so no other version may reach a build
-// unnoticed (ADR 0011, decision 7).
-test("every crate that asks for snow asks for exactly 0.10.3, and the lock holds that version and no other (ADR 0011, decision 7)", () => {
+// unnoticed (ADR-0003-001, decision 7).
+test("every crate that asks for snow asks for exactly 0.10.3, and the lock holds that version and no other (ADR-0003-001, decision 7)", () => {
   const locked = [
     ...read("Cargo.lock").matchAll(
       /^\[\[package\]\]\nname = "snow"\nversion = "([^"]+)"$/gm,
@@ -1555,7 +1555,7 @@ test("a pull request runs the Python package's tests", () => {
 
 test("every pull request builds the handbook strictly and keeps the built site", () => {
   const checks = parse(read(".github/workflows/checks.yml"));
-  // A path filter would skip a change outside docs/ that a page depends on (ADR 0008).
+  // A path filter would skip a change outside docs/ that a page depends on (ADR-0001-008).
   assert.deepEqual(checks.on.pull_request, null);
   assert.deepEqual(checks.permissions, { contents: "read" });
 
@@ -1631,7 +1631,7 @@ const archive = () => parse(read(".github/workflows/handbook.yml"));
 test("a release or a push to main archives a handbook, and only its job writes to gh-pages", () => {
   const { on, permissions, concurrency, jobs } = archive();
   // A release calls it, last (#190, decision 25), and a push to main starts it, for
-  // main's handbook as dev (ADR 0009).
+  // main's handbook as dev (ADR-0001-009).
   assert.deepEqual(Object.keys(on), ["workflow_call", "push"]);
   assert.deepEqual(on.workflow_call.inputs.version, {
     description: "The release's version, without the leading v.",
@@ -1740,7 +1740,7 @@ test("no workflow deploys to GitHub Pages, and none asks for pages: write", () =
   // Pages serves the gh-pages branch itself, which the archive's push job writes, so
   // no workflow hands it anything: a deployment's version was the workflow's commit,
   // and a release's tag, a commit main had already deployed, was served as main's
-  // (#273; ADR 0009, decision 5).
+  // (#273; ADR-0001-009, decision 5).
   const found = [];
   for (const name of workflows) {
     const { permissions, jobs } = parse(read(`.github/workflows/${name}`));
@@ -2732,7 +2732,7 @@ test("the real deployment is deployed by a release and nothing else, from what t
   // check of the role's own stack, which reads it before them (#275): the role lets in
   // the release's workflow, so another job of it could deploy too. A workflow
   // it calls is let in by its own file (infra/). A job in an environment, as a
-  // registry's is (ADR 0010), has the environment in its token's subject, which the
+  // registry's is (ADR-0001-010), has the environment in its token's subject, which the
   // role does not let in (infra/github-actions.ts).
   const ownTokens = Object.entries(release().jobs)
     .filter(
@@ -3186,7 +3186,7 @@ test("the binaries and wheels go to the release's GitHub release, then the crate
     /^ *gh release create "\$TAG" --repo "\$REPOSITORY" --verify-tag --title "\$TAG" --generate-notes "\$\{notes\[@\]\}" "\$\{prerelease\[@\]\}" "\$RUNNER_TEMP"\/release\/\*$/m,
   );
 
-  // The public npm registry, signed in to as the release itself (ADR 0010): a job of the
+  // The public npm registry, signed in to as the release itself (ADR-0001-010): a job of the
   // release workflow, on GitHub's own runner, in the environment `npm`, with the identity
   // token and nothing else, and no secret. It publishes the tarballs the build packed,
   // with no install script run.
@@ -3225,7 +3225,7 @@ test("the binaries and wheels go to the release's GitHub release, then the crate
   for (const gate of ["version", "deploy", "github-release"])
     assert.ok(before(jobs, "npm").has(gate), `npm does not wait for ${gate}`);
 
-  // PyPI, signed in to as the release itself, as npm is (ADR 0010): the four wheels the
+  // PyPI, signed in to as the release itself, as npm is (ADR-0001-010): the four wheels the
   // build made beside the binaries, and the source distribution, uploaded by twine of
   // the version that checked them (scripts/ci/check-python-dist.sh), which takes the
   // identity token when it is given no token, each with the attestation that
@@ -3297,7 +3297,7 @@ test("the binaries and wheels go to the release's GitHub release, then the crate
       assert.ok(!before(jobs, name).has(other), `${name} waits for ${other}`);
   }
   // No step of any workflow that publishes reads a secret, nor does its job or its
-  // workflow give it one: each registry takes the release's identity (ADR 0010).
+  // workflow give it one: each registry takes the release's identity (ADR-0001-010).
   const publishes =
     /npm publish|twine upload|publish-crates\.sh|cargo publish|gh release (create|upload)/;
   for (const name of workflows) {
@@ -3923,7 +3923,7 @@ test("the release's last step adds its handbook to the archive, after everything
     version: "${{ needs.version.outputs.version }}",
   });
   // Every other job of the release first, so that a release that fails archives no
-  // handbook (ADR 0008, decision 5), and nothing after it but the job that starts
+  // handbook (ADR-0001-008, decision 5), and nothing after it but the job that starts
   // main's deploy of the test deployment again (#248), which publishes nothing.
   const others = Object.keys(jobs).filter(
     (name) => !["handbook", "test-deployment-back"].includes(name),

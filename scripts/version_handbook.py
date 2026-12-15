@@ -1,6 +1,6 @@
 # countersign's scripts/version_handbook.py, as its main at 5988288 has it (#190,
 # decision 24), with two changes of zae-tunnel's own: it also takes `dev`, main's
-# handbook, which every push to main replaces (ADR 0009), and it commits the addresses
+# handbook, which every push to main replaces (ADR-0001-009), and it commits the addresses
 # with no version to gh-pages itself, which GitHub Pages serves, where countersign
 # writes them into an artifact that it hands to Pages (#273). A third is of #360,
 # decision 56: it commits the files of site-root/ at the branch's root, at addresses

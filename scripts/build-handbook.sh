@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Builds the handbook strictly (ADR 0008), into target/handbook/site: a page left out
+# Builds the handbook strictly (ADR-0001-008), into target/handbook/site: a page left out
 # of the navigation, a link to a page that is not there, an anchor that is not there,
 # a link from the site's root and a link into a folder the site leaves out each fail
 # it, as mkdocs.yml asks. It runs from the handbook's virtual environment

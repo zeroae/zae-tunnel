@@ -2,7 +2,7 @@
 // against stand-ins for crates.io, npm, PyPI and GitHub: no test reaches a real
 // registry. The stand-ins answer as each registry's API description says
 // (crates.io's /api/openapi.json, npm's trust and access commands at 11.21.3,
-// PyPI's JSON API), as ADR 0010 records.
+// PyPI's JSON API), as ADR-0001-010 records.
 import assert from "node:assert/strict";
 import { spawn } from "node:child_process";
 import {

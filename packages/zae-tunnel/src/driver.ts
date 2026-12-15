@@ -1,4 +1,4 @@
-// The driver of a core (ADR 0004): what carries a session of it over a WebSocket, and
+// The driver of a core (ADR-0001-004): what carries a session of it over a WebSocket, and
 // gives it the time (crates/zae-tunnel-native/src/driver.rs). Both ends of a session
 // can have one; the package's is the client's, and its tests drive an agent's with it.
 // Nobody but the core has a buffer: what it has no room for waits where it comes from.

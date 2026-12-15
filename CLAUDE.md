@@ -26,15 +26,21 @@ Work here follows the zae skill stack. The `zae` plugin comes from the `zeroae/s
 
 ### Issue tracker
 
-GitHub Issues and milestones (`zeroae/zae-tunnel`, via `gh`): an epic is a milestone, a spec an issue of type Feature, its tickets sub-issues. See `docs/agents/issue-tracker.md`.
+GitHub Issues and milestones on `zeroae/zae-tunnel`, through `gh`, as zae's own reference describes them: a session's start names that file. Two things here are this repository's own:
+
+- **Labels.** Put `origin:site` on every issue you open about something found where zae-tunnel is deployed (someone's AWS account or device), `origin:alarm` on one opened from an alarm, and the bare `security` on one about a security control. Creating or changing one of these three is the owner's step, by hand.
+- **Older names.** Notes and ADRs from before 2026-12-14 call the first four milestones E1 to E4. Those are milestones 1 to 4.
 
 ### Triage labels
 
-The five triage states, as `triage:` labels (`triage:needs-triage`, `triage:needs-info`, `triage:ready-for-agent`, `triage:ready-for-human`, `triage:wontfix`). The category is the issue type. See `docs/agents/triage-labels.md`.
+zae's `triage:` labels, as its own reference lists them. The category is the issue type.
 
 ### Domain docs
 
-Single-context: `GLOSSARY.md` at the repo root, created lazily. Decisions that bind more than one part are ADRs in `docs/adr/`. See `docs/agents/domain.md`.
+Single-context: `GLOSSARY.md` at the repo root and ADRs in `docs/adr/`, as zae's own reference describes them: a session's start names that file. Two things here are this repository's own:
+
+- **The research note.** `docs/research/2026-12-01-self-hosting-t3-connect-thread.md` records the conversation the project came from. Its section 2a holds what the owner decided, section 2b what was proposed and never confirmed, and section 6 the questions still open. A decision in 2a binds as an Accepted ADR does: when your output contradicts one, say so.
+- **ADRs from before 2026-12-14.** They number their decisions, and code and pages cite them so: "ADR-0001-002, decision 3". Under the `Status:` line they carry `Date`, `Amended`, `Supersedes` and `Superseded by` lines from the format of their day. ADR 0003 and ADR 0005, which older text names, were replaced whole by ADR-0003-001 and ADR-0002-001, and each of those links its last text.
 
 ### Coding standards
 

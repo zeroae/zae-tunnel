@@ -1,4 +1,4 @@
-# The handbook (ADR 0008). Its settings are countersign's, as its main at 5988288 has
+# The handbook (ADR-0001-008). Its settings are countersign's, as its main at 5988288 has
 # them: each warning below fails the strict build that a pull request runs
 # (scripts/build-handbook.sh). zae-tunnel's mark, favicon and wordmark are its own
 # (#190, decision 32), in docs/assets/brand/; the home page's heading shows the
@@ -72,7 +72,7 @@ markdown_extensions:
   - pymdownx.superfences
   - toc:
       permalink: true
-# The ADRs, the notes for agents and the research notes stay off the site (ADR 0008,
+# The ADRs, the notes for agents and the research notes stay off the site (ADR-0001-008,
 # decision 7): a page links to them at the repository. A relative link to one fails the
 # strict build, by the hook, since MkDocs itself only notes it.
 hooks:

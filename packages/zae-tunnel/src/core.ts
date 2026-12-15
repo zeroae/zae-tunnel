@@ -430,7 +430,7 @@ export async function protocols(): Promise<string[]> {
 /**
  * How a session is encrypted between the client and the tunnel's agent: its encryption
  * protocol, which the broker chose from what both ends have, the agent's preference first
- * (ADR 0011, decision 8). A client has no setting that requires a hybrid key exchange: a
+ * (ADR-0003-001, decision 8). A client has no setting that requires a hybrid key exchange: a
  * program that needs one reads whether a session has it before it sends anything, and
  * sends nothing over a session without it.
  */
@@ -440,7 +440,7 @@ export interface Encryption {
   /**
    * Whether it has a hybrid key exchange, which keeps what the session carries unreadable
    * to someone who records it and later breaks X25519, for as long as ML-KEM holds
-   * (ADR 0011, decision 2).
+   * (ADR-0003-001, decision 2).
    */
   readonly hybrid: boolean;
 }

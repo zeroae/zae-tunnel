@@ -1,5 +1,5 @@
 //! What the device decides of a change that the tunnel's owner asked of its services from
-//! elsewhere, which its broker hands the agent (ADR 0002, decision 10; spec #151, decision
+//! elsewhere, which its broker hands the agent (ADR-0001-002, decision 10; spec #151, decision
 //! 22). The broker decides nothing of a target: the device does, here.
 //!
 //! - A service is added only to a target that a person at the device allowed, with

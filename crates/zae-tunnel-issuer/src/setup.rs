@@ -1,5 +1,5 @@
 //! The registration of a new GitHub App from a manifest, at an issuer that has none yet
-//! (GitHub's "Registering a GitHub App from a manifest"; #418, ADR 0014). The construct
+//! (GitHub's "Registering a GitHub App from a manifest"; #418, ADR-0000-001). The construct
 //! gives the issuer this for the first deploy alone, with the grants it needs for it, and
 //! the next deploy, which gives the issuer its App, takes both away. Without it, or with an
 //! App, the issuer's setup paths are not found.
@@ -62,7 +62,7 @@ const STATE: &str = "setup-state";
 const COOKIE: &str = "zae_tunnel_setup";
 
 /// How long a browser has from its link, which is as long as GitHub gives the whole of
-/// the manifest flow (ADR 0014, decision 2).
+/// the manifest flow (ADR-0000-001, decision 2).
 const PATIENCE: Duration = Duration::from_hours(1);
 /// How long what became of a registration is kept, which is what stops another being
 /// offered unasked: as long as the deployment may be.
@@ -634,7 +634,7 @@ impl Issuer {
         }
         let callback = format!("{}{}", self.address, sign_in::CALLBACK);
         let organization = &setup.organization;
-        // The name's limit and the webhook's address are GitHub's (ADR 0014, decision 1).
+        // The name's limit and the webhook's address are GitHub's (ADR-0000-001, decision 1).
         let name: String = format!("zae-tunnel-{organization}")
             .chars()
             .take(34)

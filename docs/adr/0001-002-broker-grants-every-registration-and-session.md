@@ -1,14 +1,12 @@
----
-
-status: accepted
-date: 2026-12-02
-supersedes: none
-superseded-by: 0012, on 2026-12-12, in decisions 3 and 8, with decision 7 narrowed
----
-
 # Every registration and session goes through a broker, and clients hold no AWS credentials
 
-> Superseded in part on 2026-12-12 by [ADR 0012](0012-a-broker-takes-the-tokens-of-one-issuer-which-a-client-finds-from-the-broker-s-host-by-the-standards.md): decision 3 where it says that sign-in is a Cognito user pool and that the owner is the Cognito user id, decision 8, and decision 7, which it narrows: a machine with no browser signs in by the device authorization grant where the issuer offers it. That record gives the words that replace them. The rest stands, and what follows is as it was decided on 2026-12-02, and is not edited.
+Status: Accepted
+
+Date: 2026-12-02
+
+Superseded by: ADR-0002-001, on 2026-12-12, in decisions 3 and 8, with decision 7 narrowed
+
+> Superseded in part on 2026-12-12 by [ADR-0002-001](0002-001-broker-takes-tokens-of-one-issuer.md): decision 3 where it says that sign-in is a Cognito user pool and that the owner is the Cognito user id, decision 8, and decision 7, which it narrows: a machine with no browser signs in by the device authorization grant where the issuer offers it. That record gives the words that replace them. The rest stands, and what follows is as it was decided on 2026-12-02, and is not edited.
 
 AWS Systems Manager can decide by itself who may open a session to a managed node: an IAM policy can match a tag on the node against a tag on the caller's credentials. We do not rely on that. A **broker** of ours registers every **tunnel** and grants every session, and a client never holds AWS credentials. The owner decided this on 2026-12-02.
 
@@ -31,7 +29,7 @@ What drove it:
 9. **In AWS's own permissions, only the broker's role may start a session to a tunnel.** This is the second layer behind the signed grant.
 10. **The device decides its services.** Adding, changing or removing a service is a local command on the device by default. The owner may add a service remotely, through the broker, only for targets the device has opted in to locally: an allow-list kept on the device, empty unless someone at the device fills it, as with SSH's `PermitOpen`. The broker's table holds a copy of the services for display and lookup; the agent's own list is the one that counts.
 
-This narrows ADR 0001's wording: where it says the agent serves "ports the device's owner allowed", read "the services of each tunnel". The plain-access switch is per service, and is set only on the device.
+This narrows ADR-0001-001's wording: where it says the agent serves "ports the device's owner allowed", read "the services of each tunnel". The plain-access switch is per service, and is set only on the device.
 
 ## Considered options
 
@@ -41,7 +39,7 @@ This narrows ADR 0001's wording: where it says the agent serves "ports the devic
 - **IAM Roles Anywhere with certificates from `zae-zcm` or AWS Private CA.** Not in this epic: a `zae-zcm` certificate names a role, not a person, and goes to a caller that already holds AWS credentials. It may return for clients that connect with nobody present.
 - **The broker for registration only, with clients connecting directly.** Rejected by the owner: every connect goes through the broker, so sessions are counted and granted in one place.
 - **A pairing flow of our own for machines without a browser:** the agent shows a code, the person approves it in a browser, and the agent receives a registration code. Rejected by the owner: it reinvents the device authorization grant.
-- **One grant for a whole session,** with a session reaching one service. This ADR first said so; corrected on 2026-12-02, before anything was built, because a session carries streams to several services (ADR 0004) and each session is billed.
+- **One grant for a whole session,** with a session reaching one service. This ADR first said so; corrected on 2026-12-02, before anything was built, because a session carries streams to several services (ADR-0001-004) and each session is billed.
 - **One local target per tunnel,** with another tunnel registered for each further port. This ADR first said so; corrected on 2026-12-02, before anything was built, because the owner wants to add services to a tunnel that is already up.
 - **The owner adding a service for any port remotely.** Rejected: whoever controls the broker, or steals the owner's sign-in, could then reach every service on the machine. cloudflared's centrally managed tunnels work this way.
 - **Services set only on the device, never remotely.** Rejected: the owner wants to add a service from elsewhere once a tunnel is up, and the allow-list gives that without opening the machine.

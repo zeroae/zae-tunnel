@@ -5,7 +5,7 @@
 //! command as `zae-tunnel …`, and checks it against the program's own commands: each word
 //! that picks a command, and each option. Prose that only says "zae-tunnel" and goes on in
 //! words is no command, unless its next word is one of the program's commands, or one it
-//! had before ADR 0006 removed it with no alias. Where it is code (at the start of a span
+//! had before ADR-0001-006 removed it with no alias. Where it is code (at the start of a span
 //! in backticks, after `$ `, after a variable set for it, at the start of a script's line
 //! or after a workflow's `run:`), any word that is no command is wrong. A line that ends
 //! in `\`, or in a span in backticks that the name opened, goes on in the next.
@@ -16,7 +16,7 @@ use clap::CommandFactory;
 
 use super::Arguments;
 
-/// The commands that ADR 0006 removed, as `main` at `d5870c6` spelled them, with no alias.
+/// The commands that ADR-0001-006 removed, as `main` at `d5870c6` spelled them, with no alias.
 const REMOVED: [&str; 12] = [
     "register",
     "unregister",
@@ -32,9 +32,8 @@ const REMOVED: [&str; 12] = [
     "service uninstall",
 ];
 
-/// What keeps the commands of its day: dated research notes, and the ADRs, which change
-/// only by a new ADR that supersedes them (`docs/agents/domain.md`). And this file, whose
-/// tests spell what is wrong.
+/// What keeps the commands of its day: dated research notes, and the ADRs, which keep the
+/// words of the day each was decided. And this file, whose tests spell what is wrong.
 const OF_THEIR_DAY: [&str; 3] = [
     "docs/research/",
     "docs/adr/",
@@ -286,7 +285,7 @@ fn command_after(after: &str, code: bool, program: &clap::Command) -> Vec<Wrong>
         // After a group's name, prose goes on with no other word than its commands.
         let in_group = path.len() > 1;
         let why = match REMOVED.contains(&tried.as_str()) {
-            true => Some("ADR 0006 removed it, with no alias".to_owned()),
+            true => Some("ADR-0001-006 removed it, with no alias".to_owned()),
             false => (code || in_group).then(|| format!("`{}` has no command {word}", shown())),
         };
         found.extend(why.map(|why| Wrong {

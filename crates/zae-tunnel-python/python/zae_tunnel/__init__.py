@@ -92,7 +92,7 @@ class Encryption:
     ``protocol`` is the protocol's name, as ``Noise_IK_25519_ChaChaPoly_SHA256``.
     ``hybrid`` says whether it has a hybrid key exchange, which keeps what the session
     carries unreadable to someone who records it and later breaks X25519, for as long as
-    ML-KEM holds (ADR 0011, decision 2). A client has no setting that requires one: a
+    ML-KEM holds (ADR-0003-001, decision 2). A client has no setting that requires one: a
     program that needs it reads it before it sends anything, and sends nothing over a
     session without it. ``str()`` of one is the protocol's name, with ``(hybrid)`` after
     one that has a hybrid key exchange.

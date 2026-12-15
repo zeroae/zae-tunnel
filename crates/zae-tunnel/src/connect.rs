@@ -1,5 +1,5 @@
 //! `connect`: ports of this machine that lead to a tunnel's services, every one of them or
-//! those named, all in one session, until stopped (ADR 0006, decision 7; ADR 0004; spec
+//! those named, all in one session, until stopped (ADR-0001-006, decision 7; ADR-0001-004; spec
 //! #151, decision 26). With `--save` it saves them for the agent of the machine to open,
 //! and returns (spec #151, decisions 27 and 28).
 

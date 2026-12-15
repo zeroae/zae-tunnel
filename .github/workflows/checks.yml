@@ -232,7 +232,7 @@ jobs:
           save-if: ${{ github.ref == 'refs/heads/main' }}
       - run: scripts/test-python.sh
 
-  # The handbook, built strictly (ADR 0008): a page missing from the navigation, a link
+  # The handbook, built strictly (ADR-0001-008): a page missing from the navigation, a link
   # to a page that is not there and an anchor that is not there each fail it. The run
   # keeps the built site, for a reviewer to read the pages as a reader will.
   handbook:

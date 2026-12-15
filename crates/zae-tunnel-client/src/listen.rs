@@ -156,7 +156,7 @@ impl Client {
 
     /// Opens a port of this machine for each of several services of one tunnel, by their
     /// names, each as its options say, as [`Client::listen`] does for one. They are in the
-    /// client's one session to the tunnel (ADR 0004), which the first connection to any of
+    /// client's one session to the tunnel (ADR-0001-004), which the first connection to any of
     /// them starts. A service may be named more than once, for a port of each.
     ///
     /// Nothing listens before the broker has said that the person has every service, and

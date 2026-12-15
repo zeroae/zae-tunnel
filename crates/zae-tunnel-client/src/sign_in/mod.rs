@@ -237,7 +237,7 @@ impl SignIn {
 
     /// Every address of the broker, as its metadata document said them when the sign-in
     /// last read it, the one it was made through among them: the broker is the same one
-    /// under each (ADR 0006, decision 2). Only an address whose own metadata document
+    /// under each (ADR-0001-006, decision 2). Only an address whose own metadata document
     /// lists the one the sign-in was made through is kept: any broker can say that any
     /// address is its own. None while nobody is signed in, and none where the broker
     /// named none.

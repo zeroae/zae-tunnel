@@ -358,7 +358,7 @@ fn a_recorder_who_later_breaks_x25519_opens_the_first_message_and_nothing_after_
         assert_eq!(second[reader], first[reader], "{}", READERS[reader]);
     }
     // The recorder who breaks X25519 alone: the client's key and the grant, and neither the
-    // answer nor what the channel carries (ADR 0011, decision 3).
+    // answer nor what the channel carries (ADR-0003-001, decision 3).
     assert_eq!(second[6], [true, true, false, false]);
     // Against the first protocol that recorder has no ML-KEM secret to lack, and opens all.
     assert_eq!(first[6], [true; 4]);

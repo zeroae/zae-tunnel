@@ -65,7 +65,7 @@ impl Agent {
     }
 
     /// Takes a grant, or says why it is refused. A reason is only for a client that the
-    /// broker vouched for (ADR 0004, decision 8), so a stranger is told apart first.
+    /// broker vouched for (ADR-0001-004, decision 8), so a stranger is told apart first.
     pub(super) fn admit(&mut self, grant: &[u8], clock: &Clock) -> Result<Option<Refusal>, Error> {
         let grant = self.grant_keys.check(grant);
         let grant = grant.map_err(|fault| Error::Stranger(Stranger::Grant(fault)))?;

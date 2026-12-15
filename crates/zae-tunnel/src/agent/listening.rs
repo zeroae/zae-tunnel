@@ -1,5 +1,5 @@
 //! The agent's second end: the saved listeners of the machine, which it opens with the
-//! sign-ins of the machine, beside the tunnels registered here (ADR 0006, decision 8; spec
+//! sign-ins of the machine, beside the tunnels registered here (ADR-0001-006, decision 8; spec
 //! #151, decisions 30 and 31). At each look it reads them again, opens the ports of those
 //! that are new, closes those that were forgotten, and tries again those that it could not
 //! open. A saved listener holds no session while nobody uses it: its session starts at its

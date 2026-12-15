@@ -1,4 +1,4 @@
-//! The driver of a core (ADR 0004): what carries a session of it over a WebSocket, and
+//! The driver of a core (ADR-0001-004): what carries a session of it over a WebSocket, and
 //! gives it the time and randomness. Both ends of a session have one.
 //!
 //! A [`Driver`] is what its caller keeps running, with [`Driver::next`]. A [`Link`] is
@@ -51,7 +51,7 @@ pub fn clock() -> Result<UnixMillis, WrongClock> {
 
 /// The time, as a core takes it, once [`clock`] let its session start. Where the clock
 /// reads wrong since, it is [`UnixMillis::EARLIEST`], which a core takes as a step
-/// backwards, as ADR 0004 decides: no time passes, and its date stays where it was.
+/// backwards, as ADR-0001-004 decides: no time passes, and its date stays where it was.
 pub fn now() -> UnixMillis {
     clock().unwrap_or(UnixMillis::EARLIEST)
 }
@@ -766,7 +766,7 @@ mod tests {
     }
 
     /// The driver gives each core the system's randomness itself, and its caller gives
-    /// none (ADR 0004, decision 3): each session's key is its own.
+    /// none (ADR-0001-004, decision 3): each session's key is its own.
     #[test]
     fn each_session_that_the_driver_makes_has_a_key_of_its_own() {
         let keys: BTreeSet<_> = (0..16)

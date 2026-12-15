@@ -1,5 +1,5 @@
 //! The handbook's command reference, `docs/reference/cli.md`, is the program's help
-//! rendered (ADR 0008, decision 3; #190, decision 15).
+//! rendered (ADR-0001-008, decision 3; #190, decision 15).
 //!
 //! The test renders the page from the program's commands and fails when the committed page
 //! differs, so a change to a command's help changes the page in the same pull request.

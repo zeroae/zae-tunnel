@@ -115,7 +115,7 @@ fn an_agent_that_accepts_the_second_protocol_alone_closes_silently_on_a_message_
     assert!(matches!(cores.agent.events[..], [Event::Open { .. }]));
 }
 
-/// As after a person at its device required the hybrid key exchange (ADR 0011, decision 9).
+/// As after a person at its device required the hybrid key exchange (ADR-0003-001, decision 9).
 #[test]
 fn an_agent_told_that_its_tunnel_accepts_the_second_protocol_alone_ends_a_session_of_the_first() {
     let both = [Protocol::NoiseIk, Protocol::NoiseIkHfs];

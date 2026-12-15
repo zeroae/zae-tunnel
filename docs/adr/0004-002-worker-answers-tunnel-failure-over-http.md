@@ -1,13 +1,10 @@
----
+# The service worker answers a tunnel's failure over HTTP and tells every page
 
-status: proposed
-date: 2026-12-14
-supersedes: none
----
+Status: Proposed
 
-# The service worker answers a tunnel's failure with an HTTP answer of its own, and tells every page
+Date: 2026-12-14
 
-A page that calls a stand-in learns of a failure from a rejected promise: a `TunnelError`, whose name is the same in every language (`packages/zae-tunnel/src/errors.ts`). ADR 0016 has a service worker answer what a page's tags and frames ask for under the tunnel prefix. An `<img>`, a `<video>` and a frame have no promise, and the worker has to give each of them something.
+A page that calls a stand-in learns of a failure from a rejected promise: a `TunnelError`, whose name is the same in every language (`packages/zae-tunnel/src/errors.ts`). ADR-0004-001 has a service worker answer what a page's tags and frames ask for under the tunnel prefix. An `<img>`, a `<video>` and a frame have no promise, and the worker has to give each of them something.
 
 What each asker can read is not the same. A tag gets an `error` event whatever the worker answers. The page's own `fetch` reads a status, the headers and a body, and nothing at all from a request that failed with no response. A frame shows the body as a document. An `EventSource` closes for good on a status that is not 200, and should ask again after a request that failed with no response; the map's prototype saw one stay closed when a response failed part-way (`prototype/439-shared-session`).
 
@@ -38,7 +35,7 @@ The owner decided the points below on 14 December 2026, in [What does a tag or a
 6. **Every page that the worker controls hears every failure**, as an event with the request's URL and the `TunnelError`. Tabs share one session, so `sign-in needed` or `cap reached` concerns them all, and a failure inside a frame reaches the page around it.
 7. **A request waits while the session is starting**, as the `fetch` stand-in waits today, up to a limit of the worker's own.
 8. **After an answer has begun, the worker fails the body** and the pages hear of it by the event. The page opens a cut `EventSource` again. The package does not.
-9. **What is HTTP's own failure stays a request that failed with no response.** Where the app's answer is not HTTP, or a redirect leaves the service (ADR 0016, decision 4) or runs past 20 hops, the worker answers as the `fetch` stand-in fails today, with a network error. The pages hear of it by the event.
+9. **What is HTTP's own failure stays a request that failed with no response.** Where the app's answer is not HTTP, or a redirect leaves the service (ADR-0004-001, decision 4) or runs past 20 hops, the worker answers as the `fetch` stand-in fails today, with a network error. The pages hear of it by the event.
 10. **The stand-ins do not change.** A page that calls one still gets a rejected promise with a `TunnelError`. The page's own `fetch` of a URL under the tunnel prefix resolves with the worker's answer and does not reject, and the handbook says how the two differ.
 
 ## Considered options

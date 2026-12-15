@@ -649,7 +649,7 @@ test("two brokers name the one issuer by its address, each is admitted there, an
   }
 });
 
-// #418, ADR 0014: the first deploy may register the App, in the issuer and its table, with
+// #418, ADR-0000-001: the first deploy may register the App, in the issuer and its table, with
 // the App's empty key and the grants for the two places the credentials go.
 const SETUP = { organization: "example" };
 
