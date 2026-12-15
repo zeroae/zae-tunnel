@@ -6,12 +6,15 @@ The map's limits, which this note measures each candidate against: nothing bille
 
 ## Answer
 
-Two candidates meet every limit on paper and are worth measuring. One more is worth a short test for what it tells about the other two. Five are ruled out by AWS's own pages.
+Three candidates meet every limit on paper and are worth measuring. One more, a variant of the first, is worth a short test. Seven are ruled out by AWS's own pages.
 
 - **A small EC2 machine that is stopped when idle** (`t4g.nano`) is the one the first conversation chose, and its prices hold. Asleep it costs its disk, **$0.64 a month** for 8 GB of gp3; awake it costs **$0.0092 an hour** ($0.0042 for the machine, $0.005 for the public IPv4 address that the session leg needs). The prices are as the conversation stated them. Nothing else about it is settled by a source. AWS publishes no start time for a stopped instance.
 - **A Fargate service at zero tasks** costs nothing asleep and **$0.0149 an hour** awake (ARM, 0.25 vCPU, 0.5 GB, with a public IPv4 address), so $10.86 a month if it never slept. That matches the conversation. AWS publishes no start time either. Its weak point is the front: CloudFront's VPC origins take a load balancer or an EC2 machine, not a task, so a task needs a changing address and a DNS update in front of it.
 - **A hibernated EC2 machine** is a variant of the first: the same prices, plus room on the disk for the RAM, and a resume instead of a boot. Whether it resumes faster than a boot, and whether the edge's open sessions survive it, only a measurement settles.
-- **Ruled out:** App Runner (closed to new customers on 30 April 2026), Lightsail (bills a stopped instance), Lambda Managed Instances and API Gateway's WebSocket API (neither holds a connection to a device), ECS Managed Instances (more cost and more steps than EC2 for no gain here) and Bedrock AgentCore Runtime (it can carry a WebSocket and sleeps at no cost, but a visitor's plain browser cannot reach it, and a WebSocket ends after an hour). Section 3 says why.
+- **A Lambda MicroVM**, a service of June 2026, is the only one made to sleep and wake on a request: it suspends when no traffic comes, and AWS holds the next request while it resumes. It takes WebSockets. Asleep it costs its image, about $0.08 a month for each GB; awake **$0.0315 an hour** at its smallest size, over three times the EC2 machine. Three limits count against it: it lives 8 hours at most, sleep included, and then another starts at another address; a token must go with every request; and its smallest size carries 2 MB/s. Section 3.11 says how it might stand behind a public name.
+- **Ruled out:** Lambda Web Functions (no WebSocket), App Runner (closed to new customers on 30 April 2026), Lightsail (bills a stopped instance), Lambda Managed Instances and API Gateway's WebSocket API (neither holds a connection to a device), ECS Managed Instances (more cost and more steps than EC2 for no gain here) and Bedrock AgentCore Runtime (it can carry a WebSocket and sleeps at no cost, but a visitor's plain browser cannot reach it, and a WebSocket ends after an hour). Section 3 says why.
+
+Sections 3.11 and 3.12 were added on review, the same day: the first reading missed both services.
 
 Three findings change the picture the first conversation drew.
 
@@ -81,18 +84,20 @@ What is new in 2026 and bears on the question, from AWS's announcements:
 
 Prices are us-east-1, on demand, from the price lists named. A month is 730 hours.
 
-| Candidate                  | Asleep               | Awake, an hour                                        | Wake call                              | Meets the limits on paper?                                             |
-| -------------------------- | -------------------- | ----------------------------------------------------- | -------------------------------------- | ---------------------------------------------------------------------- |
-| EC2 `t4g.nano`, stopped    | $0.64 a month (8 GB) | $0.0092                                               | `ec2:StartInstances`                   | Yes, if a public subnet can be the VPC origin                          |
-| EC2 `t4g.nano`, hibernated | about $0.64 a month  | $0.0092                                               | `ec2:StartInstances`                   | Yes, same condition; resume time unknown                               |
-| EC2 in a warm pool         | same as stopped      | same                                                  | Auto Scaling raises desired capacity   | Adds Auto Scaling for nothing the first design needs                   |
-| Fargate, zero tasks        | $0                   | $0.0149                                               | `ecs:UpdateService` (desired count 1)  | Yes on cost; no VPC origin, so a changing public address and DNS       |
-| ECS Managed Instances      | none while empty     | $0.0188 at least                                      | task start, which launches an instance | No: starts an instance and a task; smallest type listed is `t4g.small` |
-| Lambda Managed Instances   | none, at zero        | EC2 plus fee                                          | `Invoke`                               | No: no way to hold a connection                                        |
-| App Runner, paused         | none                 | n/a                                                   | `ResumeService`                        | No: closed to new customers                                            |
-| Lightsail instance         | full price, stopped  | n/a                                                   | n/a                                    | No: bills while stopped                                                |
-| Bedrock AgentCore Runtime  | none, no session     | about $0.0085 at 0.5 GB of memory, CPU only when used | an invoke that starts a session        | Not for the first design; the front problem below                      |
-| API Gateway WebSocket API  | none                 | $0.25 a million connection minutes                    | n/a                                    | No: holds no session; see below                                        |
+| Candidate                  | Asleep                    | Awake, an hour                                        | Wake call                                          | Meets the limits on paper?                                             |
+| -------------------------- | ------------------------- | ----------------------------------------------------- | -------------------------------------------------- | ---------------------------------------------------------------------- |
+| EC2 `t4g.nano`, stopped    | $0.64 a month (8 GB)      | $0.0092                                               | `ec2:StartInstances`                               | Yes, if a public subnet can be the VPC origin                          |
+| EC2 `t4g.nano`, hibernated | about $0.64 a month       | $0.0092                                               | `ec2:StartInstances`                               | Yes, same condition; resume time unknown                               |
+| EC2 in a warm pool         | same as stopped           | same                                                  | Auto Scaling raises desired capacity               | Adds Auto Scaling for nothing the first design needs                   |
+| Fargate, zero tasks        | $0                        | $0.0149                                               | `ecs:UpdateService` (desired count 1)              | Yes on cost; no VPC origin, so a changing public address and DNS       |
+| ECS Managed Instances      | none while empty          | $0.0188 at least                                      | task start, which launches an instance             | No: starts an instance and a task; smallest type listed is `t4g.small` |
+| Lambda Managed Instances   | none, at zero             | EC2 plus fee                                          | `Invoke`                                           | No: no way to hold a connection                                        |
+| App Runner, paused         | none                      | n/a                                                   | `ResumeService`                                    | No: closed to new customers                                            |
+| Lightsail instance         | full price, stopped       | n/a                                                   | n/a                                                | No: bills while stopped                                                |
+| Bedrock AgentCore Runtime  | none, no session          | about $0.0085 at 0.5 GB of memory, CPU only when used | an invoke that starts a session                    | Not for the first design; the front problem below                      |
+| Lambda MicroVM, 0.5 GB     | about $0.08 a GB of image | $0.0315                                               | a request while suspended; `RunMicrovm` after that | Yes, if CloudFront can be pointed at it with its token                 |
+| Lambda Web Functions       | none                      | by request, active CPU and memory                     | a request                                          | No: no WebSocket                                                       |
+| API Gateway WebSocket API  | none                      | $0.25 a million connection minutes                    | n/a                                                | No: holds no session; see below                                        |
 
 ### 3.1 EC2, stopped when idle
 
@@ -199,6 +204,33 @@ The strangest fit, and the one the thread could not have known: AgentCore Runtim
 
 **Why ruled out.** API Gateway turns each message into a route and an integration call; the integration timeout is at most 29 seconds. Nothing in it holds a session to a device, so something else must hold it, which is the edge this ticket looks for. It could sit between CloudFront and a sleeping edge to hold the visitor's connection while the edge wakes, but then the edge is still an always-needed compute, and the visitor's WebSocket is capped at 2 hours with 128 KB messages, which a streaming app can exceed. No fit as the edge.
 
+### 3.11 Lambda MicroVMs
+
+**Documentation.**
+
+- **What it is.** A Firecracker virtual machine with Amazon Linux 2023, started from a snapshot of a container image whose program is already running ([core concepts](https://docs.aws.amazon.com/lambda/latest/dg/microvms-how-it-works.html)). [Announced on 22 June 2026](https://aws.amazon.com/about-aws/whats-new/2026/06/aws-lambda-microvms) in five regions; on 2026-12-15 the price lists of 21 regions had a price for it.
+- **Sleeping and waking.** An idle policy suspends it after a set time with no traffic through its endpoint. With `autoResumeEnabled`, "Lambda holds the inbound request while the resume completes", then delivers it. A program can act on its own suspend and resume through hooks ([running MicroVMs](https://docs.aws.amazon.com/lambda/latest/dg/microvms-launching.html)). AWS says "near-instant" and publishes no duration.
+- **Life.** 8 hours at most, "including both running and suspended time", and not adjustable ([quotas](https://docs.aws.amazon.com/lambda/latest/dg/gettingstarted-limits.html#microvms-quotas)). After that it is gone, and `RunMicrovm` makes another, with another endpoint.
+- **The way in.** Each has an HTTPS endpoint of its own that takes HTTP/1.1, HTTP/2, WebSockets and server-sent events. Every request needs a token in the header `X-aws-proxy-auth`, or in a WebSocket's subprotocols; "there is no unauthenticated access option" ([networking](https://docs.aws.amazon.com/lambda/latest/dg/microvms-networking.html)). A token lasts 60 minutes at most ([`create-microvm-auth-token`](https://docs.aws.amazon.com/cli/latest/reference/lambda-microvms/create-microvm-auth-token.html)).
+- **The way out.** Public internet by default, with no VPC, NAT gateway or address to pay for (the same page).
+- **Limits at the smallest size** (0.5 GB and 0.25 vCPU, rising to 2 GB and 1 vCPU under load): 2 MB/s through the endpoint, requests and responses together, after a burst of 10 MB; about 150 connections at once. AWS gives 40 requests a second for a peak of 4 vCPU, and no figure for 1 vCPU ([quotas](https://docs.aws.amazon.com/lambda/latest/dg/gettingstarted-limits.html#microvms-quotas)).
+- **Patching.** AWS publishes the base image, and the operator builds an image of their own on it. Whether a new base reaches an image without a rebuild was not read.
+
+**Prices** ([Lambda price list](https://pricing.us-east-1.amazonaws.com/offers/v1.0/aws/AWSLambda/current/us-east-1/index.json), published 2026-12-10, ARM): $0.0000276944 a vCPU-second and $0.0000036667 a GB-second, so **$0.0315 an hour** for 0.25 vCPU and 0.5 GB, $23 a month if it never slept. Snapshot storage $0.0001111 a GB-hour, $0.08 a GB-month. Each suspend writes a snapshot at $0.0038 a GB, and each start or resume reads one at $0.0015 a GB.
+
+**Inference.**
+
+- **Behind a public name.** A CloudFront Function may give a request another origin `domainName` and add `customHeaders` ([origin helpers](https://docs.aws.amazon.com/AmazonCloudFront/latest/DeveloperGuide/helper-functions-origin-modification.html)). So it could read the current MicroVM's endpoint and token from a KeyValueStore, and send a visitor there with a plain browser. Something must then write both at each new MicroVM, and a fresh token within each hour. Nobody has shown this working, with a WebSocket above all. The same idea might serve AgentCore (3.9), which its 60-minute WebSocket still rules out.
+- **A sleep of more than 8 hours** ends in a new MicroVM and not in a resume, so the wake after a night has the longer path: the waker runs, `RunMicrovm` answers, and the record in CloudFront changes.
+- **WebSockets end** at 8 hours at the latest. Whether an open and quiet one counts as no traffic, so that the MicroVM suspends under it, is not said; AWS's troubleshooting page answers "connections dropping" with "idle timeout triggered".
+- **The fixed ground holds.** The token lets CloudFront reach the edge, and gives the edge nothing at the broker. A snapshot is shared by every MicroVM of an image, so a key made while the image is built would be shared too: the edge must make its keys after it starts.
+
+**Verdict.** Measure it. It is the only candidate that may wake in about a second, and it has no operating system to keep; against that stand its price awake, its 2 MB/s and the moving endpoint.
+
+### 3.12 Lambda Web Functions
+
+Ordinary HTTP servers on Lambda, in Node.js or Python, that scale to zero and take several requests at once ([overview](https://docs.aws.amazon.com/lambda/latest/dg/web-functions.html)). **Ruled out** for the edge: "Lambda does not support WebSocket upgrades" ([networking](https://docs.aws.amazon.com/lambda/latest/dg/web-functions-networking.html)). They bear on Lambda mode ([#49](https://github.com/zeroae/zae-tunnel/issues/49)), which needs no WebSocket.
+
 ## 4. What the owner might care about in how they compare
 
 | Question                                        | EC2 stopped / hibernated                                   | Fargate at zero                                                               |
@@ -220,10 +252,13 @@ The conversation's decision tension, the owner's Fargate preference against the 
 
 1. **EC2 `t4g.nano`, stopped and started, behind CloudFront.** Measure, in this order: (a) whether a machine with an automatic public IPv4 address in a public subnet can be a VPC origin; (b) time from `StartInstances` to the first byte of a first page through CloudFront, split into the instance's boot, Caddy and the broker, and a session to a device; (c) how long a request to the stopped origin waits before failover, at 1 attempt and a 1-second timeout and at the defaults; (d) whether a WebSocket upgrade fails over to the wake Lambda or only the plain `GET` does; (e) a WebSocket held past 10 minutes, with the edge sending nothing and then sending; (f) whether the edge's session client can use `ssm.<region>.api.aws` and `ssmmessages.<region>.api.aws` over IPv6, and whether the `StreamUrl` it gets works without an IPv4 address. If (a) fails, repeat with a custom origin at the instance's public name and a Route 53 record the wake Lambda updates.
 2. **The same machine, hibernated.** Only the resume: time to a first page, and what the edge's sessions do after it. Cheap to add to run 1, since the machine is the same size and only the launch and stop calls differ.
-3. **Fargate at zero tasks, ARM 0.25 vCPU.** Time from `UpdateService` to a first page through a custom origin and the DNS update, with the image as small as the edge program will be, and once with SOCI. This is the owner's earlier preference, and the thread's "tens of seconds" has no source, so it cannot be dropped without a number.
+3. **Fargate at zero tasks, ARM 0.25 vCPU.** Time from `UpdateService` to a first page through a custom origin and the DNS update, with the image as small as the edge program will be, and once with SOCI. This is what the owner first asked for, though while charting they let the measurements decide, and the thread's "tens of seconds" has no source, so it cannot be dropped without a number.
+
+4. **A Lambda MicroVM, 0.5 GB on ARM.** First whether a CloudFront Function can send it a visitor's page and a WebSocket with its token; if not, stop there. Then the time to a first page on a resume and on a new MicroVM, the rate it carries, and whether it suspends under a quiet WebSocket.
 
 **Do not measure**, and what rules each out:
 
+- **Lambda Web Functions**: no WebSocket.
 - **EC2 in a warm pool**: the same bill as 1 and 2 with more parts; a choice for the specs on replacement, not a wake-time candidate.
 - **ECS Managed Instances**: an instance start and a task start in series, on an instance with no `nano` size; AWS replaces it every 14 days.
 - **Lambda Managed Instances**: no inbound socket.
@@ -234,7 +269,7 @@ The conversation's decision tension, the owner's Fargate preference against the 
 
 ## 6. What no source settles
 
-- The start time of a stopped EC2 machine, a hibernate resume, a Fargate task and an AgentCore session. AWS publishes none; only a measurement gives it.
+- The start time of a stopped EC2 machine, a hibernate resume, a Fargate task, a MicroVM and an AgentCore session. AWS publishes none; only a measurement gives it.
 - Whether an EC2 instance in a public subnet can be a CloudFront VPC origin.
 - Whether a stopped origin fails over quickly, and whether a WebSocket upgrade can fail over at all.
 - Whether the session leg works over IPv6 only.
