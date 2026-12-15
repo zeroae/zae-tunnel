@@ -6,7 +6,7 @@ Date: 2026-12-15
 
 Each tab of a page starts a session of its own today, which counts against the person's cap and is paid for (`packages/zae-tunnel/src/client.ts`). The map [A page's own URLs reach a device through a service worker, and its tabs share one session](https://github.com/zeroae/zae-tunnel/issues/433) wants one for all of them, which a service worker can use too (ADR-0004-001). Something that outlives a tab has to hold it. Chromium stops a service worker 30 seconds after its last event, so that cannot (`docs/research/2026-12-14-what-a-service-worker-and-a-sharedworker-may-hold.md`). The map's prototype ran the other two, a SharedWorker and a leader tab chosen by a Web Lock (branch `prototype/439-shared-session`).
 
-The owner decided on 15 December 2026 that a SharedWorker holds it, in [Where does the shared session live: a SharedWorker, the service worker or a leader tab?](https://github.com/zeroae/zae-tunnel/issues/440), because no tab's closing, reload or freezing then touches another tab.
+The owner decided on 15 December 2026 that a SharedWorker holds it, in [Where does the shared session live: a SharedWorker, the service worker or a leader tab?](https://github.com/zeroae/zae-tunnel/issues/440), because no tab's closing, reload or freezing then touches another tab. When the session ends (decisions 7 to 12) they decided the same day, in [When does the shared session end, and does a reload of the only tab keep it?](https://github.com/zeroae/zae-tunnel/issues/449).
 
 ## Decision
 
@@ -16,6 +16,12 @@ The owner decided on 15 December 2026 that a SharedWorker holds it, in [Where do
 4. **Where the browser has no SharedWorker, turning it on fails and says why.** The package does not fall back by itself. The page can go on with the stand-ins and a session for each tab.
 5. **The service worker asks a page for a port to the SharedWorker when it has none**, since neither worker can reach the other. Where the page it asks does not answer, it asks another. ADR-0004-005 says which page it asks, since two tabs may be signed in as two people.
 6. **Where the SharedWorker dies while tabs are open, its streams fail**, and the next request starts another.
+7. **While any tab is open, a tab that goes takes only its own streams with it.** A tab is gone when it closes, reloads, leaves the page, is discarded or crashes. The SharedWorker hears it from the page as it goes, and from a Web Lock that the browser frees where the page could say nothing. A tab in the background, or a frozen one, is still there.
+8. **When the last tab goes, the session waits 30 seconds**, by the SharedWorker's `extendedLifetime`. A tab that connects in that time finds it. After it, the SharedWorker says goodbye to the agent and has the broker end the session.
+9. **It always waits, since a page cannot tell `F5` from a close.** A `navigate` event comes before a link, a form and `location.reload()`, and before neither of those two.
+10. **Signing out never waits** (ADR-0004-005).
+11. **With tabs open, the session ends 30 minutes after the last use by any tab.** An open stream is a use, so an open `WebSocket` or event stream keeps it. Where tabs set different limits, the longest counts, as among clients that share a session today.
+12. **Where the browser quits, the session is left to the device's agent**, which ends one that has heard no client for 22 minutes (`away`, `crates/zae-tunnel-core/src/tunnel.rs`), as it does today for every tab that closes.
 
 ## Considered options
 
@@ -34,10 +40,20 @@ What was seen of each, in Chromium 159, on loopback, against the package's stand
 - **The stand-ins keeping a session for each tab.** Rejected: a page with two tabs, a `WebSocket` in each and images would have three sessions where one does.
 - **One switch for both.** Rejected: a page that only opens `WebSocket`s would take a service worker over its pages to have one session.
 - **Falling back to a session for each tab where there is no SharedWorker.** Rejected: the page would not know that it pays for more sessions, and a tag under the tunnel prefix could not work.
+- **Waiting only for a tab that said it was coming back**, by a `navigate` event. Rejected: it ends the session also when the browser quits, and `F5` would start a new one each time. A new session is $0.05 from AWS, and one that is left costs nothing more and holds one of the person's 10 places for a while.
+- **Not waiting.** Rejected: in an app of several pages, each click would start a new session where one tab is open.
+- **Waiting 5 seconds, or 5 minutes.** Rejected: a slow page load misses the first, and the second holds a place for that much longer after every close.
+- **No idle limit while a tab is open.** Rejected: a tab forgotten for a week would hold a session for a week.
+
+## What was run of the last tab's going
+
+Chromium 159 on one machine, ten times each, on loopback (branch `prototype/449-last-tab-goes`, the last part of its README). With a wait of 30 seconds the session ended 30.0 s after the only tab closed, and was kept over a reload. When the browser's last window closed, a wait of 2 seconds left the session every time, since the SharedWorker goes with the browser, and no wait ended it every time. A browser told to stop by a signal left it either way. Nobody has run a slow page load inside the wait, a crashed tab, or a quit from the browser's menu.
 
 ## Consequences
 
 - The app serves the SharedWorker's script from its own origin.
 - A SharedWorker has no `document`, by which the client tells that it is in a page, so its idle limit has to be given to it.
+- `extendedLifetime` came with Chrome 148. Before it, a reload of the only tab starts a new session.
+- A person who quits the browser keeps a session, and its place among their 10, for up to 22 minutes. The handbook says so.
 - A `WebSocket` stand-in over a SharedWorker, a SharedWorker that crashed, and a page that does not answer when asked for a port have not been run.
 - The map ends at two specs: the shared session, then the service worker on top of it.
