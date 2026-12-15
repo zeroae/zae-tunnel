@@ -8,7 +8,7 @@ A page reaches a service today through the stand-ins that `Client.service(tunnel
 
 Three facts from the map's research shaped the answer. Chromium stops a service worker that has had no event for 30 seconds, and it starts again with no memory (`docs/research/2026-12-14-what-a-service-worker-and-a-sharedworker-may-hold.md`). A worker has to say whether a request is its own before its handler returns, so it cannot wait on anything (`docs/research/2026-12-14-what-a-pages-service-worker-does-not-catch.md`). And a `Location` from the device that is not under the prefix leaves it (`docs/research/2026-12-14-what-a-service-workers-own-response-can-carry.md`).
 
-The owner decided the points below on 14 December 2026, in [How does a page name a tunnel and a service in a URL that the service worker catches?](https://github.com/zeroae/zae-tunnel/issues/438).
+The owner decided points 1 to 7 on 14 December 2026, in [How does a page name a tunnel and a service in a URL that the service worker catches?](https://github.com/zeroae/zae-tunnel/issues/438), and points 8 and 9 the day after, in [What does a page do about the requests its service worker does not catch?](https://github.com/zeroae/zae-tunnel/issues/444).
 
 ## Decision
 
@@ -19,6 +19,8 @@ The owner decided the points below on 14 December 2026, in [How does a page name
 5. **A URL with no slash after the service's name redirects to the one with it.** `/_zaet/desk/http` answers `308` to `/_zaet/desk/http/`, so that a relative URL in a document from the device resolves under the service and not beside it.
 6. **The service sees what it sees today.** The path and query are sent as the `fetch` stand-in sends them, against `http://localhost/`.
 7. **The shape is public.** A page may write such a URL by hand in its markup. The handbook states the shape, and a release does not change it without saying so.
+8. **The app's own server answers 404, with `cache-control: no-store`, to everything under the tunnel prefix.** The worker misses some requests, such as those of tags in the HTML on a first visit, and a request that arrives at the server is always such a miss. A server that answers every unknown path with the app's page would put the app inside its own frame.
+9. **The worker leaves a URL outside the prefix alone, whoever asks for it.** A document of a trusted service (ADR-0004-004) that asks for `/assets/app.js` asks the app's own server.
 
 ## Considered options
 
@@ -30,7 +32,7 @@ The owner decided the points below on 14 December 2026, in [How does a page name
 - **The broker's host in the URL when it is not the page's default.** Rejected: a rule to tell a host from a tunnel's name, which fails for a host with no dot, and a default broker for a page to define.
 - **Handing a redirect that leaves the service to the browser**, as a reverse proxy does. Rejected: the stand-in and the worker would differ, and a tag under the prefix could be answered by another site.
 - **Rewriting nothing.** Rejected: an ordinary `Location: /login` would reach the page's own server.
-- **Sending through the tunnel whatever a document loaded under the prefix asks for**, wherever its URL points, so that an app written with no prefix in mind works in a frame. Not chosen here. Nobody has researched it, and the map rules out an unmodified app from the device as a promise. [What does a page do about the requests its service worker does not catch?](https://github.com/zeroae/zae-tunnel/issues/444) holds what is left of the question.
+- **Sending through the tunnel whatever a document loaded under the prefix asks for**, wherever its URL points, so that an app written with no prefix in mind works in a frame. Rejected: the worker would have to look up who asks for every request that the app itself makes, a page that builds its URLs in another way would still fail, and the map rules out an unmodified app from the device as a promise.
 
 ## What was run
 
@@ -39,6 +41,8 @@ The map's prototype (branch `prototype/439-shared-session`, its README's third r
 - A `Location` that was root-relative, relative, or absolute at `http://localhost`, put back under the prefix, was followed for a frame's navigation, an `<img>`, a `fetch` and a form post, and each hop came back to the worker.
 - The `308` of decision 5 was followed, and a relative URL in the document then resolved under the service.
 - A redirect to another origin failed: a frame showed Chromium's own error page, an `<img>` got `error`, and a `fetch` a `TypeError`.
+
+A second run, with a plain service worker and no tunnel (branch `prototype/444-missed-requests`), showed the misses of decision 8, and the app inside its own frame.
 
 Nobody has run it against a real deployment, or in another browser.
 
