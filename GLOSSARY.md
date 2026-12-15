@@ -144,6 +144,26 @@ _Avoid_: consumer, user, SDK
 One app connection carried through a session to a service.
 _Avoid_: channel, connection, socket
 
+**Shared session**:
+A session whose streams belong to several of one person's clients, such as the tabs of a page.
+_Avoid_: common session, global session, pooled session
+
+**Tunnel prefix**:
+The path of a page's own origin under which a URL names a tunnel of one broker and a service, as in `/_zaet/`.
+_Avoid_: mount, base path, proxy path
+
+**Confined document**:
+A document from a device that runs apart from the app's page, with none of its powers.
+_Avoid_: sandboxed page, isolated frame, untrusted document
+
+**Trusted service**:
+A service whose documents an app lets run as its own page.
+_Avoid_: allowed service, safe service, same-origin service
+
+**Document host**:
+A second host that an app sets up, where documents from its devices are shown apart from the app.
+_Avoid_: sandbox domain, content domain, second origin
+
 ### What a reader is given
 
 **Handbook**:
