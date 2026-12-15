@@ -1,6 +1,6 @@
 // PROTOTYPE (#472). Question 1: the WebSocket stand-in over the port, beside today's client.
 //   node s1-websocket.mjs            both, shared and plain
-import { setup, report, sleep, workerHeap, mb } from "./lib.mjs";
+import { mb, report, setup, sleep, workerHeap } from "./lib.mjs";
 
 const cases = {
   /** Text and binary both ways, a subprotocol. */
@@ -15,7 +15,16 @@ const cases = {
     while (log.messages.length < 4) await T.sleep(10);
     ws.close(1000);
     await log.closed;
-    return { text: log.messages[0] === text, bin: [...new Uint8Array(log.messages[1])].join(), buf: [...new Uint8Array(log.messages[2])].join(), blob: new TextDecoder().decode(log.messages[3]), protocol: log.protocol, encryptionBefore: log.encryptionBefore, encryptionAtOpen: log.encryptionAtOpen, events: log.events.join() };
+    return {
+      text: log.messages[0] === text,
+      bin: [...new Uint8Array(log.messages[1])].join(),
+      buf: [...new Uint8Array(log.messages[2])].join(),
+      blob: new TextDecoder().decode(log.messages[3]),
+      protocol: log.protocol,
+      encryptionBefore: log.encryptionBefore,
+      encryptionAtOpen: log.encryptionAtOpen,
+      events: log.events.join(),
+    };
   },
   /** Large messages intact, by checksum; many small ones in order. */
   large: async () => {
@@ -62,7 +71,13 @@ const cases = {
     while (returned() < 20_000_000) await T.sleep(5);
     ws.close();
     await log.closed;
-    return { rightAfterSending: first, peak, falling: samples.length > 3 && samples[0] > samples.at(-1), drainedMs: Math.round(drained), final: ws.bufferedAmount };
+    return {
+      rightAfterSending: first,
+      peak,
+      falling: samples.length > 3 && samples[0] > samples.at(-1),
+      drainedMs: Math.round(drained),
+      final: ws.bufferedAmount,
+    };
   },
   /** Close from each end. */
   closes: async () => {
@@ -88,7 +103,11 @@ const cases = {
   refused: async () => {
     const { log } = T.ws("/refuse");
     await log.closed;
-    return { events: log.events.join(), close: log.close, encryptionAtOpen: log.encryptionAtOpen ?? null };
+    return {
+      events: log.events.join(),
+      close: log.close,
+      encryptionAtOpen: log.encryptionAtOpen ?? null,
+    };
   },
   /** The session ends under an open WebSocket: what its `error` event holds. */
   sessionEnds: async () => {
@@ -125,7 +144,10 @@ try {
     results[mode] = out;
     s.deployment.terminateSessions();
     await sleep(800);
-    out.sessionEnds = await tab.evaluate(() => ({ events: window.__open.events.join(), close: window.__open.close }));
+    out.sessionEnds = await tab.evaluate(() => ({
+      events: window.__open.events.join(),
+      close: window.__open.close,
+    }));
     await tab.close();
     await sleep(500);
     s.deployment.endSessions?.();
@@ -133,7 +155,10 @@ try {
   for (const name of Object.keys(cases)) {
     const a = JSON.stringify(results.plain[name]);
     const b = JSON.stringify(results.shared[name]);
-    report(`${name}: ${a === b ? "SAME in both" : "DIFFERENT"}`, { plain: results.plain[name], shared: results.shared[name] });
+    report(`${name}: ${a === b ? "SAME in both" : "DIFFERENT"}`, {
+      plain: results.plain[name],
+      shared: results.shared[name],
+    });
   }
 } catch (e) {
   console.log("FAILED", e);

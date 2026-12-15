@@ -18,12 +18,16 @@ const trace = []; // what happened, for the drivers: no token is ever put here
 let endTimer;
 let questions = 0;
 
-const tell = (event, more = {}) => trace.push({ at: Date.now(), event, ...more });
+const tell = (event, more = {}) =>
+  trace.push({ at: Date.now(), event, ...more });
 
 /** Every message to a page goes through here, and is kept as text for the search for tokens. */
 const sent = [];
 function post(tab, message, transfer = []) {
-  const copy = message.t === "data" ? { ...message, buf: `<${message.buf.byteLength} bytes>` } : message;
+  const copy =
+    message.t === "data"
+      ? { ...message, buf: `<${message.buf.byteLength} bytes>` }
+      : message;
   sent.push(JSON.stringify(copy));
   if (sent.length > 20000) sent.splice(0, 10000);
   try {
@@ -33,14 +37,20 @@ function post(tab, message, transfer = []) {
 
 const personOf = (token) => {
   try {
-    return JSON.parse(atob(token.split(".")[1].replace(/-/g, "+").replace(/_/g, "/"))).sub;
+    return JSON.parse(
+      atob(token.split(".")[1].replace(/-/g, "+").replace(/_/g, "/")),
+    ).sub;
   } catch {
     return undefined;
   }
 };
 const expOf = (token) => {
   try {
-    return JSON.parse(atob(token.split(".")[1].replace(/-/g, "+").replace(/_/g, "/"))).exp * 1000;
+    return (
+      JSON.parse(
+        atob(token.split(".")[1].replace(/-/g, "+").replace(/_/g, "/")),
+      ).exp * 1000
+    );
   } catch {
     return Infinity;
   }
@@ -118,7 +128,13 @@ async function tokenFor(tab) {
     return tab.last.token;
   }
   for (const other of tabs.values()) {
-    if (other === tab || !other.alive || other.signedOut || other.broker !== tab.broker) continue;
+    if (
+      other === tab ||
+      !other.alive ||
+      other.signedOut ||
+      other.broker !== tab.broker
+    )
+      continue;
     if (tab.person !== undefined && other.person !== tab.person) continue;
     try {
       const token = await ask(other);
@@ -128,7 +144,10 @@ async function tokenFor(tab) {
     } catch {}
   }
   tell("token", { tab: tab.id, from: "none" });
-  throw new TunnelError("sign-in needed", "the tab did not answer, its last token is no longer valid, and no other tab of the person answered");
+  throw new TunnelError(
+    "sign-in needed",
+    "the tab did not answer, its last token is no longer valid, and no other tab of the person answered",
+  );
 }
 
 /** What carries one stream's bytes across a port, with credit. */
@@ -183,7 +202,9 @@ class Bridge {
           }
           const copy = piece.slice();
           this.out -= copy.length;
-          post(this.tab, { t: "data", s: this.id, buf: copy.buffer }, [copy.buffer]);
+          post(this.tab, { t: "data", s: this.id, buf: copy.buffer }, [
+            copy.buffer,
+          ]);
         }
       } catch (error) {
         return this.fail(error);
@@ -256,7 +277,8 @@ class Bridge {
 
 async function open(tab, data) {
   try {
-    if (tab.signedOut) throw new TunnelError("sign-in needed", "the person signed out");
+    if (tab.signedOut)
+      throw new TunnelError("sign-in needed", "the person signed out");
     const real = await tab.client.openStream(data.tunnel, data.service);
     if (!tab.alive) {
       real.reset();
@@ -265,7 +287,12 @@ async function open(tab, data) {
     }
     const bridge = new Bridge(tab, data.s, real);
     tab.bridges.set(data.s, bridge);
-    post(tab, { t: "opened", r: data.r, s: data.s, encryption: real.encryption ?? null });
+    post(tab, {
+      t: "opened",
+      r: data.r,
+      s: data.s,
+      encryption: real.encryption ?? null,
+    });
     bridge.pump();
   } catch (error) {
     post(tab, { t: "failed", r: data.r, error: describe(error) });
@@ -280,7 +307,11 @@ async function closeClient(tab) {
   try {
     await tab.client.close();
   } catch (error) {
-    tell("close failed", { tab: tab.id, name: error?.name, message: error?.message });
+    tell("close failed", {
+      tab: tab.id,
+      name: error?.name,
+      message: error?.message,
+    });
   }
   tab.last = undefined;
 }
@@ -289,10 +320,15 @@ async function closeClient(tab) {
 async function signedOut(from) {
   const person = from.person;
   tell("sign-out", { tab: from.id });
-  const affected = [...tabs.values()].filter((t) => t.broker === from.broker && (person === undefined ? t === from : t.person === person));
+  const affected = [...tabs.values()].filter(
+    (t) =>
+      t.broker === from.broker &&
+      (person === undefined ? t === from : t.person === person),
+  );
   for (const tab of affected) {
     tab.signedOut = true;
-    for (const bridge of tab.bridges.values()) bridge.fail(new TunnelError("sign-in needed", "the person signed out"));
+    for (const bridge of tab.bridges.values())
+      bridge.fail(new TunnelError("sign-in needed", "the person signed out"));
   }
   await Promise.all(affected.map(closeClient));
   for (const tab of affected) {
@@ -309,7 +345,9 @@ function gone(tab) {
   tell("gone", { tab: tab.id });
   for (const bridge of tab.bridges.values()) bridge.drop();
   tab.bridges.clear();
-  for (const { reject, timer } of tab.asks.values()) (clearTimeout(timer), reject(Object.assign(new Error("gone"), { silent: true })));
+  for (const { reject, timer } of tab.asks.values())
+    clearTimeout(timer),
+      reject(Object.assign(new Error("gone"), { silent: true }));
   tab.asks.clear();
   if ([...tabs.values()].some((t) => t.alive)) return;
   // The last: the session waits, and then ends with the last tokens.
@@ -336,9 +374,22 @@ self.onconnect = ({ ports: [port] }) => {
     }
     if (data.t === "dump") {
       // Not counted in `sent`: it is the drivers' own question.
-      return port.postMessage({ t: "dump", q: data.q, trace, sent: sent.length, tabs: [...tabs.values()].map((t) => ({ id: t.id, alive: t.alive, person: t.person, streams: t.bridges.size, peak: [...t.bridges.values()].map((b) => b.peak) })) });
+      return port.postMessage({
+        t: "dump",
+        q: data.q,
+        trace,
+        sent: sent.length,
+        tabs: [...tabs.values()].map((t) => ({
+          id: t.id,
+          alive: t.alive,
+          person: t.person,
+          streams: t.bridges.size,
+          peak: [...t.bridges.values()].map((b) => b.peak),
+        })),
+      });
     }
-    if (data.t === "dump-sent") return port.postMessage({ t: "dump-sent", q: data.q, sent });
+    if (data.t === "dump-sent")
+      return port.postMessage({ t: "dump-sent", q: data.q, sent });
     if (!tab) return;
     switch (data.t) {
       case "token": {
@@ -348,7 +399,11 @@ self.onconnect = ({ ports: [port] }) => {
         clearTimeout(waiting.timer);
         if (data.error) {
           const e = data.error;
-          waiting.reject(e.tunnel ? new TunnelError(e.name, e.message) : Object.assign(new Error(e.message), { name: "sign-in needed" }));
+          waiting.reject(
+            e.tunnel
+              ? new TunnelError(e.name, e.message)
+              : Object.assign(new Error(e.message), { name: "sign-in needed" }),
+          );
         } else waiting.resolve(data.token);
         return;
       }
@@ -360,7 +415,9 @@ self.onconnect = ({ ports: [port] }) => {
         if (data.token) keep(tab, data.token);
         return void signedOut(tab);
       case "close":
-        return void closeClient(tab).then(() => post(tab, { t: "closed", q: data.q }));
+        return void closeClient(tab).then(() =>
+          post(tab, { t: "closed", q: data.q }),
+        );
       case "set":
         // For the drivers: how long a tab has to answer, and so on.
         return;

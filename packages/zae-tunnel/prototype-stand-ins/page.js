@@ -4,16 +4,20 @@
 import { Client, TunnelError } from "/dist/browser.js";
 import { SharedLink } from "/link.js";
 
-const b64 = (s) => btoa(s).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
+const b64 = (s) =>
+  btoa(s).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
-const hex = (buf) => [...new Uint8Array(buf)].map((b) => b.toString(16).padStart(2, "0")).join("");
-const sha256 = async (bytes) => hex(await crypto.subtle.digest("SHA-256", bytes));
+const hex = (buf) =>
+  [...new Uint8Array(buf)].map((b) => b.toString(16).padStart(2, "0")).join("");
+const sha256 = async (bytes) =>
+  hex(await crypto.subtle.digest("SHA-256", bytes));
 
 /** The test app's content: 0, 1, 2 and on, each as eight bytes. */
 function content(count) {
   const bytes = new Uint8Array(Math.ceil(count / 8) * 8);
   const view = new DataView(bytes.buffer);
-  for (let n = 0; n < bytes.length / 8; n += 1) view.setBigUint64(n * 8, BigInt(n), true);
+  for (let n = 0; n < bytes.length / 8; n += 1)
+    view.setBigUint64(n * 8, BigInt(n), true);
   return bytes.subarray(0, count);
 }
 
@@ -31,21 +35,31 @@ const T = {
     key: (broker) => `zae-si:${broker}`,
     note: (broker) => `zae-signout:${broker}`,
     in(broker, person) {
-      sessionStorage.setItem(this.key(broker), JSON.stringify({ person, at: Date.now() }));
+      sessionStorage.setItem(
+        this.key(broker),
+        JSON.stringify({ person, at: Date.now() }),
+      );
     },
-    record: (broker) => JSON.parse(sessionStorage.getItem(`zae-si:${broker}`) ?? "null"),
+    record: (broker) =>
+      JSON.parse(sessionStorage.getItem(`zae-si:${broker}`) ?? "null"),
     mint(broker, ttl = 3600_000) {
       const r = this.record(broker);
       if (!r) throw new Error("not signed in");
       const jti = Math.random().toString(36).slice(2);
-      const claims = { sub: r.person, exp: Math.floor((Date.now() + ttl) / 1000), jti };
+      const claims = {
+        sub: r.person,
+        exp: Math.floor((Date.now() + ttl) / 1000),
+        jti,
+      };
       const token = `e30.${b64(JSON.stringify(claims))}.${r.person}`;
       T.tokens.push({ token, jti, claims: b64(JSON.stringify(claims)) });
       return token;
     },
     /** Decision 9: a sign-in older than the note is dropped. */
     checkNote(broker) {
-      const note = JSON.parse(localStorage.getItem(this.note(broker)) ?? "null");
+      const note = JSON.parse(
+        localStorage.getItem(this.note(broker)) ?? "null",
+      );
       const r = this.record(broker);
       if (r && note && note.person === r.person && r.at <= note.at) {
         sessionStorage.removeItem(this.key(broker));
@@ -56,12 +70,27 @@ const T = {
     out(broker) {
       const r = this.record(broker);
       sessionStorage.removeItem(this.key(broker));
-      if (r) localStorage.setItem(this.note(broker), JSON.stringify({ person: r.person, at: Date.now() }));
+      if (r)
+        localStorage.setItem(
+          this.note(broker),
+          JSON.stringify({ person: r.person, at: Date.now() }),
+        );
     },
   },
 
   /** Starts a client: shared (`shared: true`) or today's, in the page. */
-  start({ broker, person, shared = true, tunnel = "home", service = "http", ttl = 3600_000, idleLimit, signIn = true, workerUrl, window }) {
+  start({
+    broker,
+    person,
+    shared = true,
+    tunnel = "home",
+    service = "http",
+    ttl = 3600_000,
+    idleLimit,
+    signIn = true,
+    workerUrl,
+    window,
+  }) {
     T.broker = broker;
     T.tunnel = tunnel;
     T.service = service;
@@ -72,12 +101,23 @@ const T = {
       const { kind, ms } = T.mode;
       if (kind === "never") return new Promise(() => {});
       if (kind === "slow") await sleep(ms);
-      if (kind === "throw") throw new TunnelError("sign-in needed", "the app has no sign-in");
+      if (kind === "throw")
+        throw new TunnelError("sign-in needed", "the app has no sign-in");
       return T.signIn.mint(broker, ttl);
     };
     T.shared = shared;
     if (shared) {
-      T.link = new SharedLink({ broker, accessToken, idleLimit, workerUrl, window, onSignedOut: () => { T.signedOutCalls += 1; sessionStorage.removeItem(T.signIn.key(broker)); } });
+      T.link = new SharedLink({
+        broker,
+        accessToken,
+        idleLimit,
+        workerUrl,
+        window,
+        onSignedOut: () => {
+          T.signedOutCalls += 1;
+          sessionStorage.removeItem(T.signIn.key(broker));
+        },
+      });
       T.client = { close: () => T.link.close() };
       T.svc = T.link.service(tunnel, service);
     } else {
@@ -88,7 +128,9 @@ const T = {
   },
 
   serviceFor(tunnel, service = T.service) {
-    return T.shared ? T.link.service(tunnel, service) : T.client.service(tunnel, service);
+    return T.shared
+      ? T.link.service(tunnel, service)
+      : T.client.service(tunnel, service);
   },
 
   async signOut() {
@@ -133,7 +175,12 @@ const T = {
         controller.enqueue(all.subarray(at, (at += 256 * 1024)));
       },
     });
-    const response = await T.svc.fetch("/sink", { method: "POST", body, duplex: "half", signal });
+    const response = await T.svc.fetch("/sink", {
+      method: "POST",
+      body,
+      duplex: "half",
+      signal,
+    });
     const reply = (await response.text()).trim();
     const ms = performance.now() - t0;
     return { reply, expected: `${n} ${await sha256(all)}`, ms };
@@ -158,7 +205,11 @@ const T = {
       log.protocol = ws.protocol;
       log.events.push("open");
     });
-    ws.addEventListener("error", (e) => log.events.push(`error:${e.error?.name}:${e.error instanceof TunnelError ? "TunnelError" : typeof e.error}`));
+    ws.addEventListener("error", (e) =>
+      log.events.push(
+        `error:${e.error?.name}:${e.error instanceof TunnelError ? "TunnelError" : typeof e.error}`,
+      ),
+    );
     ws.addEventListener("close", (e) => {
       log.close = { code: e.code, reason: e.reason, wasClean: e.wasClean };
       log.events.push("close");
@@ -168,7 +219,9 @@ const T = {
       ws.addEventListener("open", resolve);
       ws.addEventListener("close", resolve);
     });
-    log.closed = new Promise((resolve) => ws.addEventListener("close", resolve));
+    log.closed = new Promise((resolve) =>
+      ws.addEventListener("close", resolve),
+    );
     return { ws, log };
   },
 };
@@ -181,15 +234,73 @@ const params = new URL(location.href).searchParams;
 if (params.has("broker")) {
   const broker = params.get("broker");
   T.boot = { wasSignedIn: T.signIn.record(broker)?.person ?? null };
-  if (params.has("person") && !T.signIn.record(broker)) T.signIn.in(broker, params.get("person"));
+  if (params.has("person") && !T.signIn.record(broker))
+    T.signIn.in(broker, params.get("person"));
   T.boot.signedInAtLoad = T.signIn.record(broker)?.person ?? null;
   T.boot.droppedByNote = T.signIn.checkNote(broker);
   T.boot.signedInAfter = T.signIn.record(broker)?.person ?? null;
   const person = T.boot.signedInAfter;
-  T.boot.started = Promise.resolve(person ? T.start({ broker, shared: params.get("shared") !== "0", signIn: false }) : false);
+  T.boot.started = Promise.resolve(
+    person
+      ? T.start({ broker, shared: params.get("shared") !== "0", signIn: false })
+      : false,
+  );
   // A tab that is open hears of it from the other tab's write.
   addEventListener("storage", (e) => {
-    if (e.key === T.signIn.note(broker)) T.boot.droppedByStorageEvent = T.signIn.checkNote(broker);
+    if (e.key === T.signIn.note(broker))
+      T.boot.droppedByStorageEvent = T.signIn.checkNote(broker);
   });
-  document.getElementById("panel").textContent = `tab ${params.get("name") ?? ""}: signed in as ${T.signIn.record(broker)?.person ?? "nobody"}`;
+  document.getElementById("panel").textContent =
+    `tab ${params.get("name") ?? ""}: signed in as ${T.signIn.record(broker)?.person ?? "nobody"}`;
+}
+
+// For the screenshots: `?demo` shows what the tab sees, and keeps a WebSocket going.
+if (params.has("demo")) {
+  const panel = document.getElementById("panel");
+  document.body.style.cssText =
+    "margin:0;font:15px/1.5 ui-monospace,monospace;background:#fbfbf8;color:#111";
+  panel.style.cssText = "margin:0;padding:14px 18px;white-space:pre-wrap";
+  const state = { echoes: 0, last: "-", ws: "none", fetch: "-", n: 0 };
+  const names = ["CONNECTING", "OPEN", "CLOSING", "CLOSED"];
+  (async () => {
+    await T.boot.started;
+    if (!T.svc) return (state.ws = "no client: signed out");
+    const { ws, log } = T.ws();
+    state.log = log;
+    state.sock = ws;
+    ws.addEventListener(
+      "message",
+      (e) => ((state.echoes += 1), (state.last = e.data)),
+    );
+    log.opened.then(() =>
+      setInterval(
+        () => ws.readyState === 1 && ws.send(`ping ${++state.n}`),
+        400,
+      ),
+    );
+    setInterval(
+      async () =>
+        (state.fetch = await T.name(
+          async () => await (await T.svc.fetch("/small")).text(),
+        )),
+      1000,
+    );
+  })();
+  setInterval(async () => {
+    const status = await (await fetch("/status")).json();
+    const rec = T.signIn.record(T.broker ?? params.get("broker"));
+    const closed = state.log?.close;
+    panel.textContent = [
+      `tab ${params.get("name")}  signed in as: ${rec?.person ?? "nobody"}`,
+      `client: ${T.shared === undefined ? "none" : T.shared ? "SharedWorker (shared: true)" : "in the page"}`,
+      ``,
+      `WebSocket: ${state.sock ? names[state.sock.readyState] : state.ws}${closed ? ` (code ${closed.code}, ${state.log.events.join(" ")})` : ""}`,
+      `echoes received: ${state.echoes}   last: ${state.last}`,
+      `fetch /small: ${state.fetch}`,
+      `onSignedOut called: ${T.signedOutCalls}`,
+      ``,
+      `at the stand-in for the deployment:`,
+      `  sessions started: ${status.started}   live: ${status.live}`,
+    ].join("\n");
+  }, 250);
 }

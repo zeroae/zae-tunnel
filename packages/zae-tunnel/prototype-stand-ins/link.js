@@ -14,7 +14,11 @@ const PIECE = 64 * 1024;
 export const RELEASE = "zae-tunnel-prototype-0";
 
 const fromWire = (e) => {
-  if (e.tunnel) return new TunnelError(e.name, e.message, { retryAfter: e.retryAfter, refusal: e.refusal });
+  if (e.tunnel)
+    return new TunnelError(e.name, e.message, {
+      retryAfter: e.retryAfter,
+      refusal: e.refusal,
+    });
   return Object.assign(new Error(e.message), { code: e.code });
 };
 
@@ -77,7 +81,11 @@ class PortStream {
   read(most = PIECE) {
     if (this.#readAll) return "ended";
     const over = this.#over;
-    if (over !== undefined && !(over instanceof TunnelError && over.name === "session lost")) throw over;
+    if (
+      over !== undefined &&
+      !(over instanceof TunnelError && over.name === "session lost")
+    )
+      throw over;
     if (this.#buf.length > 0) {
       let piece = this.#buf[0];
       if (piece.length > most) {
@@ -108,7 +116,9 @@ class PortStream {
     if (n === 0) return 0;
     const copy = bytes.slice(0, n);
     this.#credit -= n;
-    this.#link.post({ t: "data", s: this.#id, buf: copy.buffer }, [copy.buffer]);
+    this.#link.post({ t: "data", s: this.#id, buf: copy.buffer }, [
+      copy.buffer,
+    ]);
     return n;
   }
 
@@ -119,7 +129,9 @@ class PortStream {
 
   reset() {
     this.#link.post({ t: "reset", s: this.#id });
-    this.#over ??= Object.assign(new Error("the other end reset the stream"), { code: "ECONNRESET" });
+    this.#over ??= Object.assign(new Error("the other end reset the stream"), {
+      code: "ECONNRESET",
+    });
   }
 
   release() {
@@ -141,7 +153,17 @@ export class SharedLink {
   /** Every message from the worker, as text with no bytes: the drivers search it. */
   received = [];
 
-  constructor({ broker, accessToken, onSignedOut = () => {}, idleLimit, window = 256 << 10, worker, name = RELEASE, workerUrl, id = Math.random().toString(36).slice(2, 8) }) {
+  constructor({
+    broker,
+    accessToken,
+    onSignedOut = () => {},
+    idleLimit,
+    window = 256 << 10,
+    worker,
+    name = RELEASE,
+    workerUrl,
+    id = Math.random().toString(36).slice(2, 8),
+  }) {
     this.broker = broker;
     this.window = window;
     this.id = id;
@@ -150,11 +172,24 @@ export class SharedLink {
     if (typeof SharedWorker !== "function") {
       throw new TunnelError("session lost", "this browser has no SharedWorker");
     }
-    const url = workerUrl ?? new URL("./shared-worker.js", import.meta.url);
-    this.worker = worker ?? new SharedWorker(url, { type: "module", name, extendedLifetime: true });
+    // The literal form, so that a bundler that looks for `new SharedWorker(new URL(...))` finds it.
+    this.worker =
+      worker ??
+      (workerUrl
+        ? new SharedWorker(workerUrl, {
+            type: "module",
+            name,
+            extendedLifetime: true,
+          })
+        : new SharedWorker(new URL("./shared-worker.js", import.meta.url), {
+            type: "module",
+            name: "zae-tunnel-prototype-0",
+            extendedLifetime: true,
+          }));
     this.port = this.worker.port;
     this.port.onmessage = ({ data }) => this.#message(data);
-    this.worker.onerror = (e) => (this.workerError = e.message || "the worker failed");
+    this.worker.onerror = (e) =>
+      (this.workerError = e.message || "the worker failed");
     this.port.start();
     // The worker is told that this tab is gone by this lock, which the browser frees.
     this.lock = `zae-tab-${id}`;
@@ -162,7 +197,14 @@ export class SharedLink {
     // The worker is told only once the lock is granted: a request that arrived before it
     // would be granted at once, and take this tab for gone.
     navigator.locks.request(this.lock, () => {
-      this.port.postMessage({ t: "hello", id, broker, idleLimit, window, lock: this.lock });
+      this.port.postMessage({
+        t: "hello",
+        id,
+        broker,
+        idleLimit,
+        window,
+        lock: this.lock,
+      });
       return new Promise(() => {});
     });
     addEventListener("pagehide", (event) => {
@@ -177,7 +219,11 @@ export class SharedLink {
   }
 
   #message(m) {
-    this.received.push(m.t === "data" ? `{"t":"data","s":${m.s},"bytes":${m.buf.byteLength}}` : JSON.stringify(m));
+    this.received.push(
+      m.t === "data"
+        ? `{"t":"data","s":${m.s},"bytes":${m.buf.byteLength}}`
+        : JSON.stringify(m),
+    );
     switch (m.t) {
       case "ready":
         return this.#ready();
@@ -207,18 +253,36 @@ export class SharedLink {
       const token = await this.accessToken();
       this.port.postMessage({ t: "token", q, token });
     } catch (error) {
-      this.port.postMessage({ t: "token", q, error: { tunnel: error instanceof TunnelError, name: error?.name, message: String(error?.message ?? error) } });
+      this.port.postMessage({
+        t: "token",
+        q,
+        error: {
+          tunnel: error instanceof TunnelError,
+          name: error?.name,
+          message: String(error?.message ?? error),
+        },
+      });
     }
   }
 
   /** The stream opener that both stand-ins take. */
   open = async (tunnel, service) => {
     await this.ready;
-    if (this.signedOutHere) throw new TunnelError("sign-in needed", "the person signed out in another tab");
-    if (this.workerError) throw new TunnelError("session lost", `the SharedWorker failed: ${this.workerError}`);
+    if (this.signedOutHere)
+      throw new TunnelError(
+        "sign-in needed",
+        "the person signed out in another tab",
+      );
+    if (this.workerError)
+      throw new TunnelError(
+        "session lost",
+        `the SharedWorker failed: ${this.workerError}`,
+      );
     const r = ++this.#next;
     const s = ++this.#next;
-    const answer = new Promise((resolve, reject) => this.#requests.set(r, { resolve, reject }));
+    const answer = new Promise((resolve, reject) =>
+      this.#requests.set(r, { resolve, reject }),
+    );
     this.post({ t: "open", r, s, tunnel, service });
     try {
       return await answer;
@@ -229,7 +293,12 @@ export class SharedLink {
 
   service(tunnel, service) {
     const stream = () => this.open(tunnel, service);
-    return { tunnel, service, fetch: (input, init) => tunnelFetch(stream, input, init), WebSocket: webSocketClass(stream) };
+    return {
+      tunnel,
+      service,
+      fetch: (input, init) => tunnelFetch(stream, input, init),
+      WebSocket: webSocketClass(stream),
+    };
   }
 
   /** The person signed out here: every tab of the person is told. */
