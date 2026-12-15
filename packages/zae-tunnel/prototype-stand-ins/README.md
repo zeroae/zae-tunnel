@@ -222,7 +222,7 @@ One change, `packages/zae-tunnel/src/client.ts`, 8 lines: `Client.openStream(tun
 **Keep**
 
 - The shape: **a `DriverStream` over a port** (`PortStream` in the page, `Bridge` in the worker), with the credit in each direction. Both stand-ins work unchanged on it; the stand-ins do not have to run in the worker. The window of 64 to 256 KiB.
-- The mapping of `read`, `write`, `finish`, `reset`, `release` and `onChange` to messages, including that `finish` and `release` wait for what was written, `reset` does not, and an error follows the data.
+- How `read`, `write`, `finish`, `reset`, `release` and `onChange` become messages, including that `finish` and `release` wait for what was written, `reset` does not, and an error follows the data.
 - `tokenFor` in `worker.js`: the order of the tab, its last token, another tab of the person, `sign-in needed`; tokens only in memory; none sent to a page.
 - The tab's lifetime: a `Client` for each tab, its streams dropped when it goes, a 30 s timer when the last goes, closing every client with the last tokens, a new tab stopping the timer.
 - The sign-out: the page sends a token with it, the worker closes the clients of every tab of that person and tells the others, and the `localStorage` note checked as a tab loads (`checkNote`).
