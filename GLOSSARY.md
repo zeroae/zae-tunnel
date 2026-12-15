@@ -85,8 +85,8 @@ The host at which **visitors** reach one **service**, as in `desk--patrick.tunne
 _Avoid_: public address, hostname, public URL, domain
 
 **Namespace**:
-The word that an **owner** claims once in a **deployment**, under which all their **public names** are, as `patrick` is in `desk--patrick.tunnels.example.com`. It is no name to sign in with.
-_Avoid_: handle, username, login, owner name, prefix
+The one word of an **owner** in a **deployment**, under which all their **public names** are, as `patrick` is in `desk--patrick.tunnels.example.com`. It is the username that the **issuer** gives, or a word that they claimed, and it stays when the username changes.
+_Avoid_: handle, username (but as where it comes from), login, owner name, prefix
 
 **Visitor**:
 Who reaches a **service** at its **public name**, with a plain browser or another program that holds none of zae-tunnel's code. A visitor is not a **client**: the edge is.
