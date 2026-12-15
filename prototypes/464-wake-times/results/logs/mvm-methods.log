@@ -1,0 +1,4 @@
+{"found":"suspended","stateBefore":"SUSPENDED","test":"POST","firstAnswer":{"s":0,"st":200,"ms":2353},"tries":1,"secondsToSuccess":2.35,"last":{"s":0,"st":200,"ms":2353}}
+{"found":"suspended","stateBefore":"SUSPENDED","test":"WebSocket upgrade","firstAnswer":{"s":0,"st":101,"ms":3399},"tries":1,"secondsToSuccess":3.4,"last":{"s":0,"st":101,"ms":3399}}
+{"found":"none","stateBefore":"none","test":"POST","firstAnswer":{"s":0,"st":503,"ms":238},"tries":5,"secondsToSuccess":3.09,"last":{"s":1.5,"st":200,"ms":1586}}
+{"found":"none","stateBefore":"none","test":"WebSocket upgrade","firstAnswer":{"s":0,"st":503,"ms":185},"tries":7,"secondsToSuccess":4.47,"last":{"s":2.38,"st":101,"ms":2092}}
