@@ -26,8 +26,8 @@ def state():
     return ec2.describe_instances(InstanceIds=[os.environ["INSTANCE_ID"]])["Reservations"][0]["Instances"][0]["State"]["Name"]
 
 
-def health(host, limit):
-    q = urllib.request.Request(f"https://{host}/__health", headers={
+def health(host, limit, path="/__health"):
+    q = urllib.request.Request(f"https://{host}{path}", headers={
         "x-proto-secret": os.environ["SECRET"], "cookie": "__Host-zt-awake=9999999999", "user-agent": "proto480-waker"})
     try:
         with urllib.request.urlopen(q, timeout=limit) as r:
@@ -46,10 +46,15 @@ def handler(event, context):
     if h.get("x-proto-secret") != os.environ["SECRET"]:
         return {"statusCode": 403, "body": "no"}
     http = event["requestContext"]["http"]
+    if event.get("rawPath") == "/__status":  # the function's cf.fetch: fast, and it starts nothing
+        st = state()
+        code = health("probe." + os.environ["HEALTH_DOMAIN"], 0.5, "/__stats")[0] if st == "running" else None
+        print("STATUS " + json.dumps({"t0": t0, "state": st, "edge": code, "ms": round((time.time() - t0) * 1000), "cold": t0 - cold < 3}))
+        return {"statusCode": 200 if code == 200 else 503, "headers": {"cache-control": "no-store"}, "body": ""}
     host = h.get("x-proto-host", "probe." + os.environ["HEALTH_DOMAIN"])
     upgrade = "upgrade" in h or "sec-websocket-key" in h
     out = {"id": context.aws_request_id[:8], "t0": t0, "method": http["method"], "path": event.get("rawPath"), "upgrade": upgrade,
-           "cold": t0 - cold < 3, "bodyBytes": len(event.get("body") or "")}
+           "cold": t0 - cold < 3, "how": h.get("x-proto-how"), "bodyBytes": len(event.get("body") or "")}
     st = out["state"] = state()
     while st in ("stopping", "shutting-down") and time.time() - t0 < HOLD:
         time.sleep(1)

@@ -143,6 +143,12 @@ async function handler(event) {
   var a = req.cookies['__Host-zt-awake'];
   var awake = !!a && Number(a.value) > Date.now() / 1000;
   if (!awake) { try { awake = (await kvs.get('awake')) === '1'; } catch (e) {} }
+  // A WebSocket upgrade cannot be sent on by a 307, and its cookie is lost: while the store says asleep, its one
+  // network call (CloudFront ends it after 1 s) asks the waker whether the edge is up after all.
+  if (!awake && (req.headers['sec-websocket-key'] || req.headers['sec-websocket-version'])) {
+    try { var r = await cf.fetch('/__status', { originId: 'waker' }); awake = r.status === 200; req.headers['x-proto-how'] = { value: 'status-' + r.status }; }
+    catch (e) { req.headers['x-proto-how'] = { value: 'status-error ' + String(e.message).slice(0, 120) }; }
+  }
   cf.selectRequestOriginById(awake ? 'edge' : 'waker');
   return req;
 }`;
