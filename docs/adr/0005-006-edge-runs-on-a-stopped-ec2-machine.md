@@ -15,11 +15,11 @@ The **edge** has to take a WebSocket, cost at most about $1 a month more while n
 
 Measured in `us-east-1` ([wake times](https://github.com/zeroae/zae-tunnel/issues/464), [the MicroVM](https://github.com/zeroae/zae-tunnel/issues/479), [the EC2 machine](https://github.com/zeroae/zae-tunnel/issues/480)). The months are computed, with one tunnel and 8 hours on 22 days for each user.
 
-| | From asleep to the first page, median | T3 Code | A month for 1, 10 and 100 users |
-| --- | --- | --- | --- |
-| **EC2 `t4g.nano`, stopped overnight** | 14 s | 8 tabs, or 10 people at once, with no reload | $3.4, $14, $113 |
-| The same, never stopped | none | the same | $7.5, $8.4, $17 |
-| Lambda MicroVM, 1 GB | 1.5 s suspended, 8.1 s for a new one | 8 tabs with no reload; 10 people not tried | $13, $36, $234 |
+|                                       | From asleep to the first page, median | T3 Code                                      | A month for 1, 10 and 100 users |
+| ------------------------------------- | ------------------------------------- | -------------------------------------------- | ------------------------------- |
+| **EC2 `t4g.nano`, stopped overnight** | 14 s                                  | 8 tabs, or 10 people at once, with no reload | $3.4, $14, $113                 |
+| The same, never stopped               | none                                  | the same                                     | $7.5, $8.4, $17                 |
+| Lambda MicroVM, 1 GB                  | 1.5 s suspended, 8.1 s for a new one  | 8 tabs with no reload; 10 people not tried   | $13, $36, $234                  |
 
 - **Lambda MicroVM.** Rejected, though it wakes fastest and has no operating system of the operator's to patch. At its smallest size AWS refuses requests past about 10 a second, and T3 Code, which asks for some 300 files as it loads, needed reloads by hand. The next size costs more than EC2 at each number of users. It lives 8 hours at most, so each user's session starts again every day.
 - **Fargate, at zero tasks.** Rejected: 46 s to the first page, and 79 s at the slowest.
