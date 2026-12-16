@@ -1,0 +1,46 @@
+request 200 0.046720s
+at 05:52:37 UTC
+  live …89vg6b5y 2026-12-16T00:51:07.106000-05:00
+  live …jh8nzlo4 2026-12-16T00:51:07.046000-05:00
+  live …z6gctz94 2026-12-16T00:51:06.692000-05:00
+  live …c2y8vjy4 2026-12-16T00:43:25.885000-05:00
+== systemctl restart edge
+at 05:52:42 UTC
+active
+	
+request 200 1.566554s
+at 05:53:14 UTC
+  live …zncahnxa 2026-12-16T00:52:53.774000-05:00
+-- agent:
+2026-12-16T05:52:44Z desk: a session ended: the session was ended
+2026-12-16T05:52:54Z desk: a session is open
+-- edge:
+1797400364.334 SIGTERM: closing the sessions
+Stopping edge.service - edge...
+1797400365.176 closed
+edge.service: Deactivated successfully.
+Stopped edge.service - edge.
+edge.service: Consumed 15.071s CPU time, 27.9M memory peak, 0B memory swap peak.
+Started edge.service - edge.
+1797400365.200 edge listening, uptime 565.800
+1797400374.405 connect desk/probe took 1518 ms
+	
+== systemctl kill -s SIGKILL edge
+at 05:53:26 UTC
+active
+	
+request 200 1.441329s
+at 05:53:52 UTC
+  live …yp9lgoqi 2026-12-16T00:53:31.954000-05:00
+  live …zncahnxa 2026-12-16T00:52:53.774000-05:00
+-- agent:
+2026-12-16T05:53:32Z desk: a session is open
+-- edge:
+edge.service: Sent signal SIGKILL to main process 1146 (edge) on client request.
+edge.service: Main process exited, code=killed, status=9/KILL
+edge.service: Failed with result 'signal'.
+edge.service: Scheduled restart job, restart counter is at 1.
+Started edge.service - edge.
+1797400408.183 edge listening, uptime 608.790
+1797400412.586 connect desk/probe took 1346 ms
+	
