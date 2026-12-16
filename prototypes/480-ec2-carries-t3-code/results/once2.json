@@ -1,0 +1,60 @@
+{
+ "stale": {
+  "state": "stopped",
+  "stored": "1",
+  "get": {
+   "status": 504,
+   "at": 1.73,
+   "x": "Error from cloudfront",
+   "body": "<!DOCTYPE HTML PUBLIC \"-//W3C//DTD HTML 4.01 Transitional//EN\" \"http://www.w3.org/TR/html4"
+  },
+  "post": {
+   "status": 504,
+   "at": 1.01,
+   "x": "Error from cloudfront",
+   "body": "<!DOCTYPE HTML PUBLIC \"-//W3C//DTD HTML 4.01 Transitional//EN\" \"http://www.w3.org/TR/html4"
+  },
+  "after": {
+   "state": "stopped"
+  }
+ },
+ "two": {
+  "state": "stopped",
+  "answers": [
+   {
+    "status": 307,
+    "at": 14.15,
+    "x": "Miss from cloudfront",
+    "then": 200,
+    "total": 14.19,
+    "body": "<!doctype html><title>probe</title><h1>probe</h1><pre id=o><"
+   },
+   {
+    "status": 307,
+    "at": 14.15,
+    "x": "Miss from cloudfront",
+    "then": 200,
+    "total": 14.19,
+    "body": "<!doctype html><title>posted</title><p id=got>two 6</p>"
+   }
+  ],
+  "wakers": [
+   {
+    "t0": 1.52,
+    "state": "pending",
+    "startCalled": false,
+    "ok": true,
+    "t1": 14.07
+   },
+   {
+    "t0": 0.14,
+    "state": "stopped",
+    "startCalled": true,
+    "previous": "stopped",
+    "ok": true,
+    "t1": 14.07
+   }
+  ],
+  "load": 22.5
+ }
+}

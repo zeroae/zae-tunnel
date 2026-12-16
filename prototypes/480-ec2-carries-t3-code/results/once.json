@@ -1,0 +1,64 @@
+{
+ "stale": {
+  "state": "stopped",
+  "get": {
+   "status": 307,
+   "at": 15.97,
+   "x": "Miss from cloudfront",
+   "then": 200,
+   "total": 16,
+   "body": "<!doctype html><title>probe</title><h1>probe</h1><pre id=o><"
+  },
+  "post": {
+   "status": 200,
+   "at": 0.02,
+   "x": "Miss from cloudfront",
+   "body": "<!doctype html><title>posted</title><p id=got>stale 8</p>"
+  },
+  "after": {
+   "state": "running"
+  }
+ },
+ "two": {
+  "state": "stopped",
+  "answers": [
+   {
+    "status": 200,
+    "at": 0.05,
+    "x": "Miss from cloudfront",
+    "body": "<!doctype html><title>probe</title><h1>probe</h1><pre id=o></pre>"
+   },
+   {
+    "status": 200,
+    "at": 0.05,
+    "x": "Miss from cloudfront",
+    "body": "<!doctype html><title>posted</title><p id=got>two 6</p>"
+   }
+  ],
+  "wakers": [],
+  "load": 21.8
+ },
+ "stopping": {
+  "state": "stopping",
+  "answer": {
+   "status": 307,
+   "at": 29.41,
+   "x": "Miss from cloudfront",
+   "then": 200,
+   "total": 29.47,
+   "body": "<!doctype html><title>probe</title><h1>probe</h1><pre id=o><"
+  },
+  "load": 22.1,
+  "wakers": [
+   {
+    "t0": 0.15,
+    "state": "stopping",
+    "startCalled": true,
+    "previous": "stopped",
+    "waitedForStop": 9.83,
+    "ok": true,
+    "t1": 29.35
+   }
+  ]
+ }
+}
