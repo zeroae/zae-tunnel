@@ -1,0 +1,113 @@
+{
+ "probe": {
+  "page": {
+   "ok": true,
+   "title": "probe",
+   "status": 200,
+   "ms": 14
+  },
+  "headers_seen_by_app_GET": {
+   "ok": true,
+   "host": "probe.proto479.dev.zeroae.com",
+   "origin": null,
+   "referer": "https://probe.proto479.dev.zeroae.com/",
+   "xff": "127.0.0.1",
+   "xfh": "probe.proto479.dev.zeroae.com",
+   "xfp": "https",
+   "ms": 38
+  },
+  "headers_seen_by_app_POST": {
+   "ok": true,
+   "host": "probe.proto479.dev.zeroae.com",
+   "origin": "https://probe.proto479.dev.zeroae.com",
+   "referer": "https://probe.proto479.dev.zeroae.com/",
+   "xff": "127.0.0.1",
+   "xfh": "probe.proto479.dev.zeroae.com",
+   "xfp": "https",
+   "ms": 44
+  },
+  "stream": {
+   "ok": true,
+   "reads": 10,
+   "spreadMs": 2700,
+   "bytes": 250,
+   "streamed": true,
+   "ms": 3044
+  },
+  "sse": {
+   "ok": true,
+   "events": 4,
+   "spreadMs": 1496,
+   "ms": 2034
+  },
+  "upload_20MB": {
+   "ok": true,
+   "bytes": 20971520,
+   "shaMatches": true,
+   "sentMs": 5708,
+   "ms": 5740
+  },
+  "range": {
+   "ok": true,
+   "status": 206,
+   "contentRange": "bytes 100-199/1000000",
+   "len": 100,
+   "rangeMatchesFull": true,
+   "fullShaMatches": true,
+   "ms": 531
+  },
+  "websocket": {
+   "ok": true,
+   "hello": {
+    "hello": true,
+    "host": "probe.proto479.dev.zeroae.com",
+    "origin": "https://probe.proto479.dev.zeroae.com"
+   },
+   "echoedText": 1,
+   "binary1MB": true,
+   "ms": 987
+  }
+ },
+ "testapp": {
+  "source_5MB": {
+   "ok": true,
+   "status": 200,
+   "bytes": 5000000,
+   "patternOk": true,
+   "chunked": true,
+   "ms": 2435
+  },
+  "sink_20MB": {
+   "ok": true,
+   "report": "20971520 c73121f1a0b",
+   "matches": true,
+   "ms": 10489
+  },
+  "websocket_echo": {
+   "ok": true,
+   "echoed": "hello-test-app",
+   "ms": 123
+  }
+ },
+ "page": {
+  "requests": 12,
+  "statuses": {
+   "200": 10,
+   "206": 1,
+   "404": 1
+  },
+  "failed": {
+   "net::ERR_ABORTED": 1
+  },
+  "bad": 1,
+  "badSample": [
+   "404 /none"
+  ],
+  "sockets": {
+   "made": 2,
+   "open": 1,
+   "failed": 0,
+   "errors": []
+  }
+ }
+}

@@ -1,0 +1,235 @@
+[
+ {
+  "navigations": [
+   {
+    "status": 200,
+    "at": 135
+   },
+   {
+    "status": 429,
+    "at": 12537
+   },
+   {
+    "status": 429,
+    "at": 15613
+   },
+   {
+    "status": 429,
+    "at": 18679
+   },
+   {
+    "status": 429,
+    "at": 21763
+   },
+   {
+    "status": 200,
+    "at": 25012
+   }
+  ],
+  "screenWhenStuck": "Rate limit exceeded",
+  "shownMs": 28076,
+  "quietMs": 28886,
+  "requests": 613,
+  "askedAgain": 139,
+  "statuses": {
+   "200": 414,
+   "204": 2,
+   "304": 1,
+   "429": 46
+  },
+  "failed": {
+   "net::ERR_ABORTED": 189
+  },
+  "bad": 46,
+  "badSample": [
+   "429 /assets/<redacted>.js",
+   "429 /assets/wrench-BfQBmFoY.js",
+   "429 /assets/useFileMetadata-DezYUTlu.js",
+   "429 /assets/usageProviders-Dw9RW2ij.js",
+   "429 /assets/lock-BwFneJZ4.js",
+   "429 /assets/sideChatPane-DBeug5ZR.js"
+  ],
+  "sockets": {
+   "made": 4,
+   "open": 2,
+   "failed": 2,
+   "errors": [
+    "HTTP Authentication failed; no valid credentials available",
+    "Error during WebSocket handshake: Unexpected response code: 429"
+   ]
+  },
+  "reload": {
+   "nav": 429,
+   "shownMs": null,
+   "quietMs": 26,
+   "requests": 1,
+   "askedAgain": 0,
+   "statuses": {
+    "429": 1
+   },
+   "failed": {
+    "net::ERR_ABORTED": 1
+   },
+   "bad": 1,
+   "badSample": [
+    "429 /draft/<redacted>"
+   ],
+   "sockets": {
+    "made": 0,
+    "open": 0,
+    "failed": 0,
+    "errors": []
+   }
+  }
+ },
+ {
+  "navigations": [
+   {
+    "status": 200,
+    "at": 157
+   },
+   {
+    "status": 429,
+    "at": 11312
+   },
+   {
+    "status": 200,
+    "at": 14429
+   },
+   {
+    "status": 200,
+    "at": 25859
+   },
+   {
+    "status": 429,
+    "at": 38144
+   },
+   {
+    "status": 429,
+    "at": 41220
+   },
+   {
+    "status": 429,
+    "at": 44287
+   },
+   {
+    "status": 200,
+    "at": 47603
+   }
+  ],
+  "screenWhenStuck": "",
+  "shownMs": 51798,
+  "quietMs": 56646,
+  "requests": 624,
+  "askedAgain": 141,
+  "statuses": {
+   "200": 399,
+   "204": 2,
+   "304": 4,
+   "429": 85
+  },
+  "failed": {
+   "net::ERR_ABORTED": 210
+  },
+  "bad": 85,
+  "badSample": [
+   "429 /assets/index-BbFFFHUq.js",
+   "429 /assets/preload-helper-WlkEuU2h.js",
+   "429 /pair",
+   "429 /assets/user-plus-DtwlVpJT.js",
+   "429 /assets/rotate-ccw-lTCcRJgO.js",
+   "429 /assets/trash-2-ci_QWEOU.js"
+  ],
+  "sockets": {
+   "made": 3,
+   "open": 2,
+   "failed": 1,
+   "errors": [
+    "HTTP Authentication failed; no valid credentials available"
+   ]
+  },
+  "reload": {
+   "nav": 200,
+   "shownMs": null,
+   "quietMs": 13429,
+   "requests": 44,
+   "askedAgain": 2,
+   "statuses": {
+    "200": 36,
+    "429": 8
+   },
+   "failed": {},
+   "bad": 8,
+   "badSample": [
+    "429 /apple-touch-icon.png",
+    "429 /api/auth/session",
+    "429 /.well-known/t3/environment"
+   ],
+   "sockets": {
+    "made": 1,
+    "open": 1,
+    "failed": 0,
+    "errors": []
+   }
+  }
+ },
+ {
+  "navigations": [
+   {
+    "status": 200,
+    "at": 181
+   }
+  ],
+  "shownMs": 2099,
+  "quietMs": 3718,
+  "requests": 361,
+  "askedAgain": 143,
+  "statuses": {
+   "200": 250,
+   "204": 2,
+   "304": 2,
+   "429": 12
+  },
+  "failed": {
+   "net::ERR_ABORTED": 107
+  },
+  "bad": 8,
+  "badSample": [
+   "429 /.well-known/t3/environment",
+   "429 /assets/pair-DJMTi5fT.js",
+   "429 /assets/maximize-CskciztC.js",
+   "429 /assets/rows-3-0aQa2RQN.js",
+   "429 /assets/mouse-pointer-2-Cx5Z5_QH.js",
+   "429 /assets/log-in-CLhz0I0B.js"
+  ],
+  "sockets": {
+   "made": 2,
+   "open": 1,
+   "failed": 1,
+   "errors": [
+    "HTTP Authentication failed; no valid credentials available"
+   ]
+  },
+  "reload": {
+   "nav": 429,
+   "shownMs": null,
+   "quietMs": 38,
+   "requests": 1,
+   "askedAgain": 0,
+   "statuses": {
+    "429": 1
+   },
+   "failed": {},
+   "bad": 1,
+   "badSample": [
+    "429 /draft/<redacted>"
+   ],
+   "sockets": {
+    "made": 0,
+    "open": 0,
+    "failed": 0,
+    "errors": []
+   }
+  }
+ }
+]

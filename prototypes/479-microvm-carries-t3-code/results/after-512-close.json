@@ -1,0 +1,182 @@
+{
+ "keep": "close",
+ "load": {
+  "requests": 5,
+  "askedAgain": 0,
+  "statuses": {
+   "200": 4,
+   "429": 1
+  },
+  "failed": {
+   "net::ERR_ABORTED": 1
+  },
+  "bad": 1,
+  "badSample": [
+   "429 /assets/chunkReloadGuard-gpHyJpsd.js"
+  ],
+  "sockets": {
+   "made": 0,
+   "open": 0,
+   "failed": 0,
+   "errors": []
+  }
+ },
+ "probes": [
+  {
+   "at": 8,
+   "status": 200,
+   "how": "store"
+  },
+  {
+   "at": 10,
+   "status": 429,
+   "how": null,
+   "body": "Rate limit exceeded"
+  },
+  {
+   "at": 12,
+   "status": 200,
+   "how": "store"
+  },
+  {
+   "at": 14,
+   "status": 200,
+   "how": "store"
+  },
+  {
+   "at": 16,
+   "status": 200,
+   "how": "store"
+  },
+  {
+   "at": 18,
+   "status": 200,
+   "how": "store"
+  },
+  {
+   "at": 21,
+   "status": 200,
+   "how": "store"
+  },
+  {
+   "at": 23,
+   "status": 429,
+   "how": null,
+   "body": "Rate limit exceeded"
+  },
+  {
+   "at": 25,
+   "status": 200,
+   "how": "store"
+  },
+  {
+   "at": 27,
+   "status": 200,
+   "how": "store"
+  },
+  {
+   "at": 29,
+   "status": 429,
+   "how": null,
+   "body": "Rate limit exceeded"
+  },
+  {
+   "at": 31,
+   "status": 200,
+   "how": "store"
+  },
+  {
+   "at": 33,
+   "status": 200,
+   "how": "store"
+  },
+  {
+   "at": 35,
+   "status": 200,
+   "how": "store"
+  },
+  {
+   "at": 37,
+   "status": 200,
+   "how": "store"
+  },
+  {
+   "at": 39,
+   "status": 200,
+   "how": "store"
+  },
+  {
+   "at": 41,
+   "status": 200,
+   "how": "store"
+  },
+  {
+   "at": 43,
+   "status": 429,
+   "how": null,
+   "body": "Rate limit exceeded"
+  },
+  {
+   "at": 45,
+   "status": 200,
+   "how": "store"
+  },
+  {
+   "at": 47,
+   "status": 200,
+   "how": "store"
+  },
+  {
+   "at": 49,
+   "status": 200,
+   "how": "store"
+  },
+  {
+   "at": 51,
+   "status": 200,
+   "how": "store"
+  },
+  {
+   "at": 53,
+   "status": 200,
+   "how": "store"
+  },
+  {
+   "at": 55,
+   "status": 200,
+   "how": "store"
+  },
+  {
+   "at": 57,
+   "status": 200,
+   "how": "store"
+  },
+  {
+   "at": 59,
+   "status": 429,
+   "how": null,
+   "body": "Rate limit exceeded"
+  },
+  {
+   "at": 61,
+   "status": 200,
+   "how": "store"
+  },
+  {
+   "at": 63,
+   "status": 200,
+   "how": "store"
+  },
+  {
+   "at": 65,
+   "status": 200,
+   "how": "store"
+  },
+  {
+   "at": 67,
+   "status": 200,
+   "how": "store"
+  }
+ ],
+ "requestsWhileWaiting": 0
+}

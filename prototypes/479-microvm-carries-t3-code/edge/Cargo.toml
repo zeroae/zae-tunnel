@@ -1,0 +1,24 @@
+# PROTOTYPE for issue 479, throwaway: 473's hyper edge and its shared checks, as one crate.
+[workspace]
+
+[package]
+name = "edge"
+version = "0.0.0"
+edition = "2024"
+publish = false
+
+[profile.release]
+strip = true
+
+[dependencies]
+bytes = "1"
+form_urlencoded = "1"
+http = "1"
+http-body-util = "0.1"
+hyper = { version = "1", features = ["server", "client", "http1"] }
+hyper-util = { version = "0.1", features = ["tokio"] }
+serde_json = "1"
+tokio = { version = "1", features = ["rt-multi-thread", "net", "time", "io-util", "macros", "sync", "process"] }
+tokio-util = "0.7"
+zae-tunnel-client = { path = "../../../crates/zae-tunnel-client" }
+zae-tunnel-native = { path = "../../../crates/zae-tunnel-native", features = ["driver"] }

@@ -1,0 +1,230 @@
+{
+ "mode": "tabs",
+ "opened": [
+  {
+   "shownMs": 40891,
+   "reloads": 5,
+   "navs": [
+    200,
+    429,
+    429,
+    429,
+    429,
+    200
+   ]
+  },
+  {
+   "shownMs": 775,
+   "reloads": 0,
+   "navs": [
+    200
+   ]
+  }
+ ],
+ "terminalBefore": {
+  "ok": true,
+  "ms": 646
+ },
+ "sessionsBefore": {
+  "active": [
+   [
+    "pbrl5rfa",
+    "2026-12-15T18:57:47.469000-05:00"
+   ]
+  ],
+  "ended": 0
+ },
+ "edgeBefore": {
+  "conns": 51,
+  "cpuAll": 412259,
+  "cpuBusy": 8937,
+  "edgeRssKB": 6620,
+  "errors": 0,
+  "memAvailMB": 1700,
+  "memTotalMB": 1989,
+  "peakConns": 75,
+  "requests": 4595,
+  "upgraded": 2
+ },
+ "timeline": [
+  {
+   "s": 1.4,
+   "socketsClosed": [
+    2,
+    0
+   ],
+   "socketsNew": [
+    0,
+    0
+   ],
+   "screen": [
+    "",
+    ""
+   ],
+   "state": "SUSPENDING"
+  },
+  {
+   "s": 3.6,
+   "socketsClosed": [
+    2,
+    0
+   ],
+   "socketsNew": [
+    0,
+    0
+   ],
+   "screen": [
+    "",
+    ""
+   ],
+   "state": "SUSPENDED"
+  },
+  {
+   "s": 6.4,
+   "socketsClosed": [
+    3,
+    1
+   ],
+   "socketsNew": [
+    0,
+    0
+   ],
+   "screen": [
+    "",
+    ""
+   ],
+   "state": "SUSPENDED"
+  },
+  {
+   "s": 8.8,
+   "socketsClosed": [
+    3,
+    1
+   ],
+   "socketsNew": [
+    0,
+    0
+   ],
+   "screen": [
+    "proto479-device is reconnecting | Retry now",
+    "proto479-device is reconnecting | Retry now"
+   ],
+   "state": "RUNNING"
+  },
+  {
+   "s": 10.9,
+   "socketsClosed": [
+    3,
+    1
+   ],
+   "socketsNew": [
+    0,
+    1
+   ],
+   "screen": [
+    "proto479-device is reconnecting | Retry now",
+    ""
+   ],
+   "state": "RUNNING"
+  },
+  {
+   "s": 23.6,
+   "socketsClosed": [
+    3,
+    1
+   ],
+   "socketsNew": [
+    1,
+    1
+   ],
+   "screen": [
+    "",
+    ""
+   ],
+   "state": "RUNNING"
+  }
+ ],
+ "backAfterS": 23.7,
+ "terminalAfter": {
+  "ok": true,
+  "ms": 608
+ },
+ "terminalAfterOtherTab": {
+  "ok": true,
+  "ms": 601
+ },
+ "sessionsAfter": {
+  "active": [
+   [
+    "pbrl5rfa",
+    "2026-12-15T18:57:47.469000-05:00"
+   ]
+  ],
+  "ended": 0
+ },
+ "edgeAfter": {
+  "conns": 12,
+  "cpuAll": 415140,
+  "cpuBusy": 9045,
+  "edgeRssKB": 8348,
+  "errors": 0,
+  "memAvailMB": 1707,
+  "memTotalMB": 1989,
+  "peakConns": 75,
+  "requests": 4612,
+  "upgraded": 2
+ },
+ "watch": [
+  {
+   "bad": 19,
+   "failed": {
+    "net::ERR_ABORTED": 16
+   },
+   "sockets": [
+    {
+     "closed": false,
+     "frames": true,
+     "error": null
+    },
+    {
+     "closed": true,
+     "frames": false,
+     "error": "Error during WebSocket handshake: Unexpected response code: 429"
+    },
+    {
+     "closed": true,
+     "frames": false,
+     "error": "Error during WebSocket handshake: Unexpected response code: 429"
+    },
+    {
+     "closed": true,
+     "frames": true,
+     "error": null
+    },
+    {
+     "closed": false,
+     "frames": true,
+     "error": null
+    }
+   ]
+  },
+  {
+   "bad": 2,
+   "failed": {
+    "net::ERR_ABORTED": 1
+   },
+   "sockets": [
+    {
+     "closed": true,
+     "frames": true,
+     "error": null
+    },
+    {
+     "closed": false,
+     "frames": true,
+     "error": null
+    }
+   ]
+  }
+ ]
+}

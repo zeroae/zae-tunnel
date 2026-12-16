@@ -7,6 +7,7 @@ import WebSocket from '../work/node/node_modules/ws/wrapper.mjs';
 export const EP = process.env.EP;
 const TOKEN = fs.readFileSync(process.env.TOKEN_FILE, 'utf8').trim();
 export const auth = { 'x-aws-proxy-auth': TOKEN };
+const extra = process.env.EXTRA_SECRET ? { 'x-proto-secret': fs.readFileSync(process.env.EXTRA_SECRET, 'utf8').trim() } : {};
 export const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 const now = () => performance.now();
 const pick = (h) => Object.fromEntries(Object.entries(h).filter(([k]) => /x-amzn|retry|server|content-type|^:status/i.test(k) && k !== 'x-amzn-requestid'));
@@ -15,7 +16,7 @@ const pick = (h) => Object.fromEntries(Object.entries(h).filter(([k]) => /x-amzn
 export function get(path, agent = false, timeout = 30000) {
   const t = now();
   return new Promise((res) => {
-    const q = https.request({ host: EP, path, headers: auth, agent, timeout }, (r) => {
+    const q = https.request({ host: EP, path, headers: { ...auth, ...extra }, agent, timeout }, (r) => {
       let b = ''; r.on('data', (d) => (b += d));
       r.on('end', () => res({ status: r.statusCode, ms: now() - t, body: b.slice(0, 600), headers: pick(r.headers) }));
       r.on('error', (e) => res({ status: 'ERR', ms: now() - t, error: e.code || e.message }));

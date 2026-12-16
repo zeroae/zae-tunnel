@@ -1,0 +1,138 @@
+{
+ "firstLoad": {
+  "nav": 429,
+  "loadMs": 505,
+  "shownMs": null,
+  "quietMs": -9,
+  "requests": 1,
+  "statuses": {
+   "429": 1
+  },
+  "failed": {},
+  "bad": 1,
+  "badSample": [
+   "429 /pair"
+  ],
+  "sockets": {
+   "made": 0,
+   "open": 0,
+   "failed": 0,
+   "errors": []
+  },
+  "url": "https://t3.proto479.dev.zeroae.com/pair#token=<redacted>",
+  "screen": "Rate limit exceeded",
+  "edge": {
+   "before": {
+    "conns": 23,
+    "cpuAll": 64662,
+    "cpuBusy": 1675,
+    "edgeRssKB": 9232,
+    "errors": 0,
+    "memAvailMB": 1706,
+    "memTotalMB": 1989,
+    "peakConns": 27,
+    "requests": 158,
+    "upgraded": 0
+   },
+   "after": {
+    "conns": 1,
+    "cpuAll": 73738,
+    "cpuBusy": 1845,
+    "edgeRssKB": 6364,
+    "errors": 0,
+    "memAvailMB": 1701,
+    "memTotalMB": 1989,
+    "peakConns": 27,
+    "requests": 158,
+    "upgraded": 0
+   }
+  }
+ },
+ "retry0": {
+  "shownMs": 968,
+  "quietMs": 25745,
+  "requests": 528,
+  "statuses": {
+   "200": 382,
+   "204": 10,
+   "429": 2
+  },
+  "failed": {
+   "net::ERR_ABORTED": 272
+  },
+  "bad": 62,
+  "badSample": [
+   "429 /assets/lib-B8BKUkq6.js",
+   "429 /assets/peerPairingCode-Bt-hKSqg.js",
+   "429 /assets/_chat.index-Dx2EAIdn.js",
+   "429 /assets/listFormat-BhnLS7Ox.js",
+   "429 /assets/usageProviders-Dw9RW2ij.js",
+   "429 /assets/grip-vertical-Bxm7tqdR.js"
+  ],
+  "sockets": {
+   "made": 8,
+   "open": 4,
+   "failed": 0,
+   "errors": []
+  }
+ },
+ "reload": {
+  "loadMs": 151,
+  "shownMs": 422,
+  "quietMs": 2915,
+  "requests": 77,
+  "statuses": {
+   "200": 382,
+   "204": 10,
+   "429": 2
+  },
+  "failed": {},
+  "bad": 2,
+  "badSample": [
+   "429 /.well-known/t3/environment"
+  ],
+  "sockets": {
+   "made": 2,
+   "open": 2,
+   "failed": 0,
+   "errors": []
+  },
+  "screen": "Set up your agents. Install, sign in, paste a code. Set up all Agents Claude Not set up Set up Codex Not set up Set up Antigravity Not set up Set up Add more agents Projects · after your first agent i"
+ },
+ "terminal": {
+  "markerWritten": true,
+  "ms": 930
+ },
+ "afterwards": {
+  "url": "/draft/aae980ce-00a3-48d4-8773-776ed8b5cf26",
+  "edge": {
+   "conns": 40,
+   "cpuAll": 80446,
+   "cpuBusy": 2010,
+   "edgeRssKB": 8232,
+   "errors": 0,
+   "memAvailMB": 1703,
+   "memTotalMB": 1989,
+   "peakConns": 56,
+   "requests": 447,
+   "upgraded": 1
+  },
+  "requests": 197,
+  "statuses": {
+   "200": 382,
+   "204": 10,
+   "429": 2
+  },
+  "failed": {},
+  "bad": 2,
+  "badSample": [
+   "429 /.well-known/t3/environment"
+  ],
+  "sockets": {
+   "made": 2,
+   "open": 2,
+   "failed": 0,
+   "errors": []
+  }
+ }
+}

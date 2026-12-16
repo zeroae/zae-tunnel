@@ -1,0 +1,194 @@
+{
+ "keep": "keep",
+ "load": {
+  "requests": 322,
+  "askedAgain": 138,
+  "statuses": {
+   "200": 268,
+   "204": 1,
+   "304": 1,
+   "429": 32
+  },
+  "failed": {
+   "net::ERR_ABORTED": 49
+  },
+  "bad": 32,
+  "badSample": [
+   "429 /assets/ProviderModelPicker-DA0fdJXG.js",
+   "429 /assets/listFormat-BhnLS7Ox.js",
+   "429 /assets/_chat.index-Dx2EAIdn.js",
+   "429 /api/auth/session",
+   "429 /assets/lucideIconByName-BKXofWh6.js",
+   "429 /assets/at-sign-ASOkgjNh.js"
+  ],
+  "sockets": {
+   "made": 1,
+   "open": 1,
+   "failed": 0,
+   "errors": []
+  }
+ },
+ "probes": [
+  {
+   "at": 8,
+   "status": 429,
+   "how": null,
+   "body": "Rate limit exceeded"
+  },
+  {
+   "at": 10,
+   "status": 429,
+   "how": null,
+   "body": "Rate limit exceeded"
+  },
+  {
+   "at": 12,
+   "status": 429,
+   "how": null,
+   "body": "Rate limit exceeded"
+  },
+  {
+   "at": 14,
+   "status": 200,
+   "how": "store"
+  },
+  {
+   "at": 16,
+   "status": 429,
+   "how": null,
+   "body": "Rate limit exceeded"
+  },
+  {
+   "at": 18,
+   "status": 200,
+   "how": "store"
+  },
+  {
+   "at": 20,
+   "status": 200,
+   "how": "store"
+  },
+  {
+   "at": 22,
+   "status": 429,
+   "how": null,
+   "body": "Rate limit exceeded"
+  },
+  {
+   "at": 24,
+   "status": 200,
+   "how": "store"
+  },
+  {
+   "at": 26,
+   "status": 200,
+   "how": "store"
+  },
+  {
+   "at": 28,
+   "status": 200,
+   "how": "store"
+  },
+  {
+   "at": 31,
+   "status": 429,
+   "how": null,
+   "body": "Rate limit exceeded"
+  },
+  {
+   "at": 33,
+   "status": 200,
+   "how": "store"
+  },
+  {
+   "at": 35,
+   "status": 200,
+   "how": "store"
+  },
+  {
+   "at": 37,
+   "status": 429,
+   "how": null,
+   "body": "Rate limit exceeded"
+  },
+  {
+   "at": 39,
+   "status": 429,
+   "how": null,
+   "body": "Rate limit exceeded"
+  },
+  {
+   "at": 41,
+   "status": 200,
+   "how": "store"
+  },
+  {
+   "at": 43,
+   "status": 200,
+   "how": "store"
+  },
+  {
+   "at": 45,
+   "status": 429,
+   "how": null,
+   "body": "Rate limit exceeded"
+  },
+  {
+   "at": 47,
+   "status": 429,
+   "how": null,
+   "body": "Rate limit exceeded"
+  },
+  {
+   "at": 49,
+   "status": 200,
+   "how": "store"
+  },
+  {
+   "at": 51,
+   "status": 200,
+   "how": "store"
+  },
+  {
+   "at": 53,
+   "status": 200,
+   "how": "store"
+  },
+  {
+   "at": 55,
+   "status": 200,
+   "how": "store"
+  },
+  {
+   "at": 57,
+   "status": 200,
+   "how": "store"
+  },
+  {
+   "at": 59,
+   "status": 200,
+   "how": "store"
+  },
+  {
+   "at": 61,
+   "status": 200,
+   "how": "store"
+  },
+  {
+   "at": 63,
+   "status": 200,
+   "how": "store"
+  },
+  {
+   "at": 65,
+   "status": 200,
+   "how": "store"
+  },
+  {
+   "at": 67,
+   "status": 200,
+   "how": "store"
+  }
+ ],
+ "requestsWhileWaiting": 1
+}
