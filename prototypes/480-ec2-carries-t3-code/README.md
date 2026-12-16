@@ -144,11 +144,35 @@ enough to name a bottleneck. Run 1 over 4 tunnels included the first contact wit
 
 ### CPU credits
 
-__CREDITS__
+The nano ran in `unlimited` mode (the default). From CloudWatch, 5-minute figures:
+
+- It earned about 6 credits an hour and ended with 4.3. Through the first series of wakes, with a stop every two
+  minutes, the balance stayed between 0 and 0.8.
+- A 5-minute window with a boot or a measurement used about 0.2 credits, the heaviest (ten people) 0.29; a quiet one
+  0.01. The highest 5-minute average of processor use was 2.5%.
+- **Surplus credits charged: 1.96 in all**, all in the first series. At AWS's published $0.04 a vCPU-hour for T4g (not
+  looked up live) that is about $0.001.
 
 ## 4. Sessions on an edge that does not sleep
 
-__AGE__
+The machine stopped many times during the run, so the longest sessions are short ones. Ages are from the session's
+start in `describe-sessions`.
+
+| Session | Age | How it ended, and who said so |
+|---|---|---|
+| The one kept through parts 2 and 3 | 9 min 17 s | My orderly restart of the edge. Agent: `the session was ended`. Edge: `SIGTERM: closing the sessions`, `closed` |
+| The one after that restart | 33 s to the kill | The edge killed with `SIGKILL`. It stayed `Connected` until **the device's agent** ended it, 21 min 28 s after the kill: `a session ended: its client was not heard from for too long`. AWS had not ended it |
+| The one after the kill | **25 min 56 s**, most of it idle | Alive until the tunnel was deleted; answered a request in 90 ms after 24 quiet minutes, with no new session |
+
+- **A restart, orderly or not, gave a new session**, opened on the next request (1.5 s and 1.4 s for that request).
+- **What a resume would need** (read from the client's code, not tried): a resume sends the session's id to the broker's
+  `/resume` and goes on with the same connection state, which the library holds in memory only (the id, and the session
+  layer's sequence numbers and keys). A restarted program would have to keep that across the restart, which the client
+  library does not offer today.
+- No session was seen ended by AWS. An orderly `stop-instances` with the SIGTERM handler left none behind (1 before, 0
+  after).
+
+Raw: `results/restart.txt`, `results/age.txt`.
 
 ## Not tried
 
@@ -182,8 +206,22 @@ function's, SSM activations and nodes; here `scripts/device.sh stop`, `work/`, `
 
 ## Spend (limit $3)
 
-__SPEND__
+An estimate; AWS's bill shows later. **50 session starts** (47 to the first tunnel by `describe-sessions`, 3 to the
+others) at $0.05: $2.50. The nano (under 4 hours), Lambda, CloudFront, the hybrid nodes, surplus credits, S3, logs and
+storage: under $0.15. **In all about $2.65.**
 
 ## Removed
 
-__REMOVED__
+Removed and checked on 2026-12-16: the four tunnels, the broker's live sessions (none left), the device's managed
+instances and activations, the rule added by hand, the bucket's contents, the stacks `-edge`, `-broker` and `-base`
+(with the distribution, VPC origin, VPC, machine and volume, function, store, Lambdas, roles, user pool, certificate
+and records), the certificate's validation record, and here the containers, their image, `work/` (both sign-ins and the
+secret), the build output and `cdk/`'s links. No stack, distribution, VPC origin, function, store, Lambda, VPC, volume,
+role, policy, user pool, certificate, record, log group or SSM document of the prototype was found.
+
+**Left:**
+
+- The broker's KMS key, `PendingDeletion`, gone on **2027-01-15**. Nothing while pending.
+- The tag index still lists the deleted distribution, user pool and terminated instance (it lags).
+- The stacks' templates and code in the account's CDK bootstrap bucket, as after any deployment. The templates hold the
+  prototype's secret, which opens nothing now.
