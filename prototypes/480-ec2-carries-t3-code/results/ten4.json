@@ -1,0 +1,350 @@
+[
+ {
+  "run": 1,
+  "allShownMs": 16223,
+  "shown": 10,
+  "opened": [
+   {
+    "shownMs": 1530,
+    "reloads": 0,
+    "navs": [
+     200
+    ]
+   },
+   {
+    "shownMs": 3417,
+    "reloads": 0,
+    "navs": [
+     200
+    ]
+   },
+   {
+    "shownMs": 3533,
+    "reloads": 0,
+    "navs": [
+     200
+    ]
+   },
+   {
+    "shownMs": 3353,
+    "reloads": 0,
+    "navs": [
+     200
+    ]
+   },
+   {
+    "shownMs": 1574,
+    "reloads": 0,
+    "navs": [
+     200
+    ]
+   },
+   {
+    "shownMs": 2389,
+    "reloads": 0,
+    "navs": [
+     200
+    ]
+   },
+   {
+    "shownMs": 2698,
+    "reloads": 0,
+    "navs": [
+     200
+    ]
+   },
+   {
+    "shownMs": 2582,
+    "reloads": 0,
+    "navs": [
+     200
+    ]
+   },
+   {
+    "shownMs": 1764,
+    "reloads": 0,
+    "navs": [
+     200
+    ]
+   },
+   {
+    "shownMs": 1802,
+    "reloads": 0,
+    "navs": [
+     200
+    ]
+   }
+  ],
+  "requests": 3081,
+  "statuses": {
+   "200": 2038,
+   "204": 26,
+   "304": 10
+  },
+  "failed": {
+   "net::ERR_ABORTED": 1007
+  },
+  "sockets": {
+   "made": 20,
+   "open": 11,
+   "errors": 7
+  },
+  "terminal": [
+   {
+    "person": 0,
+    "ok": true,
+    "ms": 825
+   },
+   {
+    "person": 8,
+    "ok": true,
+    "ms": 837
+   }
+  ],
+  "machine": {
+   "samples": 16,
+   "memAvailMinMB": 197,
+   "memTotalMB": 406,
+   "edgeRssMaxKB": 21316,
+   "cpuShare": 0.068,
+   "cpuPeak": 0.413,
+   "peakConns": 217,
+   "errors": 0,
+   "deviceCpuMax": 20.61,
+   "deviceMem": "438MiB",
+   "load": 24.1
+  }
+ },
+ {
+  "run": 2,
+  "allShownMs": 15727,
+  "shown": 10,
+  "opened": [
+   {
+    "shownMs": 1604,
+    "reloads": 0,
+    "navs": [
+     200
+    ]
+   },
+   {
+    "shownMs": 1777,
+    "reloads": 0,
+    "navs": [
+     200
+    ]
+   },
+   {
+    "shownMs": 1734,
+    "reloads": 0,
+    "navs": [
+     200
+    ]
+   },
+   {
+    "shownMs": 1778,
+    "reloads": 0,
+    "navs": [
+     200
+    ]
+   },
+   {
+    "shownMs": 1739,
+    "reloads": 0,
+    "navs": [
+     200
+    ]
+   },
+   {
+    "shownMs": 1732,
+    "reloads": 0,
+    "navs": [
+     200
+    ]
+   },
+   {
+    "shownMs": 1578,
+    "reloads": 0,
+    "navs": [
+     200
+    ]
+   },
+   {
+    "shownMs": 1751,
+    "reloads": 0,
+    "navs": [
+     200
+    ]
+   },
+   {
+    "shownMs": 1715,
+    "reloads": 0,
+    "navs": [
+     200
+    ]
+   },
+   {
+    "shownMs": 1663,
+    "reloads": 0,
+    "navs": [
+     200
+    ]
+   }
+  ],
+  "requests": 2985,
+  "statuses": {
+   "200": 2033,
+   "204": 31,
+   "304": 10
+  },
+  "failed": {
+   "net::ERR_ABORTED": 911
+  },
+  "sockets": {
+   "made": 20,
+   "open": 11,
+   "errors": 8
+  },
+  "terminal": [
+   {
+    "person": 0,
+    "ok": true,
+    "ms": 789
+   },
+   {
+    "person": 8,
+    "ok": true,
+    "ms": 812
+   }
+  ],
+  "machine": {
+   "samples": 16,
+   "memAvailMinMB": 194,
+   "memTotalMB": 406,
+   "edgeRssMaxKB": 21340,
+   "cpuShare": 0.071,
+   "cpuPeak": 0.394,
+   "peakConns": 217,
+   "errors": 0,
+   "deviceCpuMax": 22.39,
+   "deviceMem": "444.7MiB",
+   "load": 24.3
+  }
+ },
+ {
+  "run": 3,
+  "allShownMs": 15440,
+  "shown": 10,
+  "opened": [
+   {
+    "shownMs": 1492,
+    "reloads": 0,
+    "navs": [
+     200
+    ]
+   },
+   {
+    "shownMs": 1545,
+    "reloads": 0,
+    "navs": [
+     200
+    ]
+   },
+   {
+    "shownMs": 1453,
+    "reloads": 0,
+    "navs": [
+     200
+    ]
+   },
+   {
+    "shownMs": 1563,
+    "reloads": 0,
+    "navs": [
+     200
+    ]
+   },
+   {
+    "shownMs": 1636,
+    "reloads": 0,
+    "navs": [
+     200
+    ]
+   },
+   {
+    "shownMs": 1568,
+    "reloads": 0,
+    "navs": [
+     200
+    ]
+   },
+   {
+    "shownMs": 1629,
+    "reloads": 0,
+    "navs": [
+     200
+    ]
+   },
+   {
+    "shownMs": 1650,
+    "reloads": 0,
+    "navs": [
+     200
+    ]
+   },
+   {
+    "shownMs": 1596,
+    "reloads": 0,
+    "navs": [
+     200
+    ]
+   },
+   {
+    "shownMs": 1511,
+    "reloads": 0,
+    "navs": [
+     200
+    ]
+   }
+  ],
+  "requests": 3082,
+  "statuses": {
+   "200": 2035,
+   "204": 28,
+   "304": 10
+  },
+  "failed": {
+   "net::ERR_ABORTED": 1009
+  },
+  "sockets": {
+   "made": 20,
+   "open": 10,
+   "errors": 9
+  },
+  "terminal": [
+   {
+    "person": 0,
+    "ok": true,
+    "ms": 826
+   },
+   {
+    "person": 8,
+    "ok": true,
+    "ms": 824
+   }
+  ],
+  "machine": {
+   "samples": 16,
+   "memAvailMinMB": 197,
+   "memTotalMB": 406,
+   "edgeRssMaxKB": 21596,
+   "cpuShare": 0.068,
+   "cpuPeak": 0.419,
+   "peakConns": 217,
+   "errors": 0,
+   "deviceCpuMax": 53.08,
+   "deviceMem": "435.1MiB",
+   "load": 22.9
+  }
+ }
+]

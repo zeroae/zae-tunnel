@@ -37,9 +37,9 @@ export function watch(page) {
 }
 export const brief = (w) => ({ requests: w.requests, statuses: w.statuses, failed: w.failed, bad: w.bad.length, badSample: [...new Set(w.bad)].slice(0, 6),
   sockets: { made: w.sockets.length, open: w.sockets.filter((s) => !s.closed && s.framesIn > 0).length, failed: w.sockets.filter((s) => s.error).length } });
-export const docker = (cmd) => execFileSync('docker', ['exec', CONTAINER, 'bash', '-c', cmd], { encoding: 'utf8' });
-export function pairLink() { // held in memory, never written
-  const out = docker(`T3CODE_HOME=$HOME/t3home /opt/app/t3/t3 auth pairing create --base-dir $HOME/t3home --base-url ${url('t3', '').replace(/\/$/, '')} --label proto480 --ttl 30m --json`);
+export const docker = (cmd, c = CONTAINER) => execFileSync('docker', ['exec', c, 'bash', '-c', cmd], { encoding: 'utf8' });
+export function pairLink(c = CONTAINER, host = 't3') { // held in memory, never written
+  const out = docker(`T3CODE_HOME=$HOME/t3home /opt/app/t3/t3 auth pairing create --base-dir $HOME/t3home --base-url ${url(host, '').replace(/\/$/, '')} --label proto480 --ttl 30m --json`, c);
   const j = JSON.parse(out.slice(out.indexOf('{')));
   return j.pairUrl ?? j.url ?? Object.values(j).find((v) => typeof v === 'string' && v.includes('/pair'));
 }
