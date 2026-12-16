@@ -1,0 +1,121 @@
+{
+ "mode": "long",
+ "opened": [
+  {
+   "shownMs": 80615,
+   "reloads": 6,
+   "navs": [
+    200,
+    429,
+    429,
+    429,
+    200,
+    200,
+    200
+   ]
+  },
+  {
+   "shownMs": 783,
+   "reloads": 0,
+   "navs": [
+    200
+   ]
+  }
+ ],
+ "terminalBefore": {
+  "ok": true,
+  "ms": 602
+ },
+ "sessionsBefore": {
+  "active": [
+   [
+    "pbrl5rfa",
+    "2026-12-15T18:57:47.469000-05:00"
+   ]
+  ],
+  "ended": 0
+ },
+ "edgeBefore": {
+  "conns": 22,
+  "cpuAll": 431753,
+  "cpuBusy": 9399,
+  "edgeRssKB": 6864,
+  "errors": 0,
+  "memAvailMB": 1684,
+  "memTotalMB": 1989,
+  "peakConns": 75,
+  "requests": 4853,
+  "upgraded": 2
+ },
+ "timeline": [],
+ "suspendedAfterS": 3.4,
+ "stateAfterWait": "SUSPENDED",
+ "sessionsSuspended": {
+  "active": [],
+  "ended": 1
+ },
+ "reopened": {
+  "shownMs": 2884,
+  "reloads": 0,
+  "navs": [
+   200
+  ]
+ },
+ "reopenedMs": 2884,
+ "terminalAfter": {
+  "ok": false,
+  "screen": "Code No project echo la5577 > $HOME/m-la5577 No project / New thread What should we work on? No project No ski"
+ },
+ "sessionsAfter": {
+  "active": [
+   [
+    "csfld7aa",
+    "2026-12-15T20:31:44.175000-05:00"
+   ]
+  ],
+  "ended": 1
+ },
+ "edgeAfter": {
+  "conns": 1,
+  "cpuAll": 434712,
+  "cpuBusy": 9525,
+  "edgeRssKB": 8772,
+  "errors": 0,
+  "memAvailMB": 1705,
+  "memTotalMB": 1989,
+  "peakConns": 75,
+  "requests": 4862,
+  "upgraded": 1
+ },
+ "watch": [
+  {
+   "bad": 30,
+   "failed": {
+    "net::ERR_ABORTED": 69
+   },
+   "sockets": [
+    {
+     "closed": false,
+     "frames": true,
+     "error": null
+    },
+    {
+     "closed": false,
+     "frames": true,
+     "error": null
+    }
+   ]
+  },
+  {
+   "bad": 0,
+   "failed": {},
+   "sockets": [
+    {
+     "closed": false,
+     "frames": true,
+     "error": null
+    }
+   ]
+  }
+ ]
+}

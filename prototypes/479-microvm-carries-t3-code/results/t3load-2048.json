@@ -1,0 +1,172 @@
+[
+ {
+  "navigations": [
+   {
+    "status": 429,
+    "at": 46
+   },
+   {
+    "status": 200,
+    "at": 3287
+   }
+  ],
+  "screenWhenStuck": "Rate limit exceeded",
+  "shownMs": 4794,
+  "quietMs": 7439,
+  "requests": 322,
+  "askedAgain": 138,
+  "statuses": {
+   "200": 215,
+   "204": 3,
+   "304": 1,
+   "429": 2
+  },
+  "failed": {
+   "net::ERR_ABORTED": 101
+  },
+  "bad": 2,
+  "badSample": [
+   "429 /pair",
+   "429 /api/observability/v1/traces"
+  ],
+  "sockets": {
+   "made": 2,
+   "open": 1,
+   "failed": 1,
+   "errors": [
+    "HTTP Authentication failed; no valid credentials available"
+   ]
+  },
+  "reload": {
+   "nav": 200,
+   "shownMs": 601,
+   "quietMs": 5219,
+   "requests": 170,
+   "askedAgain": 1,
+   "statuses": {
+    "200": 168,
+    "429": 2
+   },
+   "failed": {},
+   "bad": 2,
+   "badSample": [
+    "429 /apple-touch-icon.png",
+    "429 /.well-known/t3/environment"
+   ],
+   "sockets": {
+    "made": 2,
+    "open": 0,
+    "failed": 2,
+    "errors": [
+     "Error during WebSocket handshake: Unexpected response code: 429"
+    ]
+   }
+  }
+ },
+ {
+  "navigations": [
+   {
+    "status": 200,
+    "at": 221
+   }
+  ],
+  "shownMs": 1744,
+  "quietMs": 3345,
+  "requests": 319,
+  "askedAgain": 137,
+  "statuses": {
+   "200": 215,
+   "204": 2,
+   "304": 1
+  },
+  "failed": {
+   "net::ERR_ABORTED": 101
+  },
+  "bad": 0,
+  "badSample": [],
+  "sockets": {
+   "made": 2,
+   "open": 1,
+   "failed": 1,
+   "errors": [
+    "HTTP Authentication failed; no valid credentials available"
+   ]
+  },
+  "reload": {
+   "nav": 200,
+   "shownMs": 567,
+   "quietMs": 2512,
+   "requests": 171,
+   "askedAgain": 3,
+   "statuses": {
+    "200": 168,
+    "204": 2,
+    "304": 1
+   },
+   "failed": {},
+   "bad": 0,
+   "badSample": [],
+   "sockets": {
+    "made": 1,
+    "open": 1,
+    "failed": 0,
+    "errors": []
+   }
+  }
+ },
+ {
+  "navigations": [
+   {
+    "status": 200,
+    "at": 105
+   }
+  ],
+  "shownMs": 1488,
+  "quietMs": 3150,
+  "requests": 319,
+  "askedAgain": 137,
+  "statuses": {
+   "200": 215,
+   "204": 2,
+   "304": 1
+  },
+  "failed": {
+   "net::ERR_ABORTED": 101
+  },
+  "bad": 0,
+  "badSample": [],
+  "sockets": {
+   "made": 2,
+   "open": 1,
+   "failed": 1,
+   "errors": [
+    "HTTP Authentication failed; no valid credentials available"
+   ]
+  },
+  "reload": {
+   "nav": 200,
+   "shownMs": 575,
+   "quietMs": 3725,
+   "requests": 173,
+   "askedAgain": 3,
+   "statuses": {
+    "200": 168,
+    "204": 2,
+    "304": 1,
+    "429": 2
+   },
+   "failed": {},
+   "bad": 2,
+   "badSample": [
+    "429 /api/auth/session",
+    "429 /api/observability/v1/traces"
+   ],
+   "sockets": {
+    "made": 1,
+    "open": 1,
+    "failed": 0,
+    "errors": []
+   }
+  }
+ }
+]

@@ -1,0 +1,167 @@
+[
+ {
+  "navigations": [
+   {
+    "status": 200,
+    "at": 80
+   }
+  ],
+  "shownMs": 1729,
+  "quietMs": 3338,
+  "requests": 319,
+  "askedAgain": 137,
+  "statuses": {
+   "200": 215,
+   "204": 2,
+   "304": 1
+  },
+  "failed": {
+   "net::ERR_ABORTED": 101
+  },
+  "bad": 0,
+  "badSample": [],
+  "sockets": {
+   "made": 2,
+   "open": 1,
+   "failed": 1,
+   "errors": [
+    "HTTP Authentication failed; no valid credentials available"
+   ]
+  },
+  "reload": {
+   "nav": 200,
+   "shownMs": 3591,
+   "quietMs": 8752,
+   "requests": 172,
+   "askedAgain": 2,
+   "statuses": {
+    "200": 166,
+    "304": 1,
+    "429": 5
+   },
+   "failed": {},
+   "bad": 5,
+   "badSample": [
+    "429 /api/auth/session",
+    "429 /.well-known/t3/environment"
+   ],
+   "sockets": {
+    "made": 0,
+    "open": 0,
+    "failed": 0,
+    "errors": []
+   }
+  }
+ },
+ {
+  "navigations": [
+   {
+    "status": 200,
+    "at": 96
+   }
+  ],
+  "shownMs": 1716,
+  "quietMs": 3333,
+  "requests": 320,
+  "askedAgain": 137,
+  "statuses": {
+   "200": 216,
+   "204": 2,
+   "304": 1,
+   "429": 1
+  },
+  "failed": {
+   "net::ERR_ABORTED": 101
+  },
+  "bad": 1,
+  "badSample": [
+   "429 /assets/pierre-icons-CJcivBBb.js"
+  ],
+  "sockets": {
+   "made": 2,
+   "open": 1,
+   "failed": 1,
+   "errors": [
+    "HTTP Authentication failed; no valid credentials available"
+   ]
+  },
+  "reload": {
+   "nav": 200,
+   "shownMs": 6663,
+   "quietMs": 9474,
+   "requests": 175,
+   "askedAgain": 3,
+   "statuses": {
+    "200": 168,
+    "204": 2,
+    "429": 5
+   },
+   "failed": {},
+   "bad": 5,
+   "badSample": [
+    "429 /apple-touch-icon.png",
+    "429 /api/auth/session",
+    "429 /.well-known/t3/environment",
+    "429 /api/observability/v1/traces"
+   ],
+   "sockets": {
+    "made": 1,
+    "open": 1,
+    "failed": 0,
+    "errors": []
+   }
+  }
+ },
+ {
+  "navigations": [
+   {
+    "status": 200,
+    "at": 97
+   }
+  ],
+  "shownMs": 1583,
+  "quietMs": 3212,
+  "requests": 319,
+  "askedAgain": 137,
+  "statuses": {
+   "200": 215,
+   "204": 3,
+   "304": 1,
+   "429": 3
+  },
+  "failed": {
+   "net::ERR_ABORTED": 101
+  },
+  "bad": 0,
+  "badSample": [],
+  "sockets": {
+   "made": 2,
+   "open": 1,
+   "failed": 1,
+   "errors": [
+    "HTTP Authentication failed; no valid credentials available"
+   ]
+  },
+  "reload": {
+   "nav": 429,
+   "shownMs": null,
+   "quietMs": 21,
+   "requests": 1,
+   "askedAgain": 0,
+   "statuses": {
+    "429": 1
+   },
+   "failed": {},
+   "bad": 1,
+   "badSample": [
+    "429 /draft/<redacted>"
+   ],
+   "sockets": {
+    "made": 0,
+    "open": 0,
+    "failed": 0,
+    "errors": []
+   }
+  }
+ }
+]

@@ -16,16 +16,23 @@ export async function open(page) {
     await sleep(3000);
   }
 }
+/** Types a command at the tab's terminal, opening the drawer if need be, and looks for the file it writes. */
 export async function terminal(page, mark) {
   try {
     await page.bringToFront();
-    if (!(await page.locator('.xterm, [data-terminal], canvas').count())) { await page.mouse.click(1241, 26); await sleep(2500); }
-    const t = page.locator('.xterm, [data-terminal], canvas').first();
-    if (await t.count()) await t.click({ timeout: 3000 });
+    const toggle = page.getByRole('button', { name: 'Toggle terminal drawer' });
+    const drawn = () => page.locator('canvas').count();
+    for (let k = 0; k < 3 && !(await drawn()); k++) {
+      if ((await toggle.getAttribute('aria-pressed', { timeout: 3000 })) === 'true') { await toggle.click({ timeout: 3000 }); await sleep(800); }
+      await toggle.click({ timeout: 3000 });
+      for (let j = 0; j < 30 && !(await drawn()); j++) await sleep(200);
+    }
+    if (!(await drawn())) return { ok: false, why: 'no terminal drawn', screen: (await text(page)).replace(/\s+/g, ' ').slice(0, 110) };
+    await page.locator('canvas').first().click({ timeout: 3000 }); await sleep(800);
     const t0 = Date.now(); await page.keyboard.type(`echo ${mark} > $HOME/m-${mark}\n`, { delay: 15 });
     for (let i = 0; i < 40; i++) { if (docker(`cat $HOME/m-${mark} 2>/dev/null || true`).trim() === mark) return { ok: true, ms: Date.now() - t0 }; await sleep(250); }
-    return { ok: false, screen: (await text(page)).replace(/\s+/g, ' ').slice(0, 110) };
-  } catch (e) { return { ok: false, error: e.message.split('\n')[0].slice(0, 100) }; }
+    return { ok: false, why: 'no file', screen: (await text(page)).replace(/\s+/g, ' ').slice(0, 110) };
+  } catch (e) { return { ok: false, error: e.message.split('\n')[0].slice(0, 100), screen: (await text(page)).replace(/\s+/g, ' ').slice(0, 110) }; }
 }
 /** The broker's live and ended sessions to this device, by id and start. */
 export function sessions() {

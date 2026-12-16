@@ -1,0 +1,71 @@
+[
+ {
+  "navigations": [
+   {
+    "status": 200,
+    "at": 730
+   }
+  ],
+  "shownMs": 2183,
+  "quietMs": 7814,
+  "requests": 368,
+  "askedAgain": 147,
+  "statuses": {
+   "200": 246,
+   "304": 1,
+   "429": 23
+  },
+  "failed": {
+   "net::ERR_ABORTED": 115
+  },
+  "bad": 20,
+  "badSample": [
+   "429 /assets/smile-plus-BAFphMS1.js",
+   "429 /assets/power-DpqBsawy.js",
+   "429 /assets/unfold-vertical-CIE-NRlo.js",
+   "429 /assets/message-square-off-CzM6BD74.js",
+   "429 /assets/picture-in-picture-2-DIW9sRTy.js",
+   "429 /assets/hard-drive-yVA41qTn.js"
+  ],
+  "sockets": {
+   "made": 2,
+   "open": 1,
+   "failed": 1,
+   "errors": [
+    "HTTP Authentication failed; no valid credentials available"
+   ]
+  },
+  "reload": {
+   "nav": 200,
+   "shownMs": 7279,
+   "quietMs": 10995,
+   "requests": 180,
+   "askedAgain": 5,
+   "statuses": {
+    "200": 167,
+    "204": 4,
+    "429": 9
+   },
+   "failed": {
+    "net::ERR_ABORTED": 12
+   },
+   "bad": 9,
+   "badSample": [
+    "429 /apple-touch-icon.png",
+    "429 /.well-known/t3/environment",
+    "429 /api/auth/session",
+    "429 /assets/smile-plus-BAFphMS1.js",
+    "429 /assets/picture-in-picture-2-DIW9sRTy.js",
+    "429 /api/observability/v1/traces"
+   ],
+   "sockets": {
+    "made": 2,
+    "open": 1,
+    "failed": 1,
+    "errors": [
+     "Error during WebSocket handshake: Unexpected response code: 429"
+    ]
+   }
+  }
+ }
+]

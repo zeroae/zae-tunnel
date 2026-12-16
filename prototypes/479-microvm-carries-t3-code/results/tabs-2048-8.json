@@ -1,0 +1,125 @@
+[
+ {
+  "n": 8,
+  "shown": 8,
+  "opened": [
+   {
+    "shownMs": 1290,
+    "reloads": 0,
+    "navs": [
+     200
+    ]
+   },
+   {
+    "shownMs": 1619,
+    "reloads": 0,
+    "navs": [
+     200
+    ]
+   },
+   {
+    "shownMs": 1337,
+    "reloads": 0,
+    "navs": [
+     200
+    ]
+   },
+   {
+    "shownMs": 1537,
+    "reloads": 0,
+    "navs": [
+     200
+    ]
+   },
+   {
+    "shownMs": 1442,
+    "reloads": 0,
+    "navs": [
+     200
+    ]
+   },
+   {
+    "shownMs": 1841,
+    "reloads": 0,
+    "navs": [
+     200
+    ]
+   },
+   {
+    "shownMs": 1805,
+    "reloads": 0,
+    "navs": [
+     200
+    ]
+   },
+   {
+    "shownMs": 1596,
+    "reloads": 0,
+    "navs": [
+     200
+    ]
+   }
+  ],
+  "requests": 1410,
+  "statuses": {
+   "200": 1392,
+   "204": 17,
+   "429": 1
+  },
+  "failed": {},
+  "sockets": {
+   "made": 8,
+   "open": 8,
+   "errors": 0
+  },
+  "socketsOpenPerTab": [
+   1,
+   1,
+   1,
+   1,
+   1,
+   1,
+   1,
+   1
+  ],
+  "terminal": [
+   {
+    "tab": 0,
+    "ok": true,
+    "ms": 712
+   },
+   {
+    "tab": 7,
+    "ok": true,
+    "ms": 706
+   }
+  ],
+  "edge": {
+   "before": {
+    "conns": 26,
+    "cpuAll": 232584,
+    "cpuBusy": 602,
+    "edgeRssKB": 10692,
+    "errors": 0,
+    "memAvailMB": 7681,
+    "memTotalMB": 8016,
+    "peakConns": 51,
+    "requests": 665,
+    "upgraded": 0
+   },
+   "during": {
+    "conns": 58,
+    "cpuAll": 245420,
+    "cpuBusy": 642,
+    "edgeRssKB": 11212,
+    "errors": 0,
+    "memAvailMB": 7679,
+    "memTotalMB": 8016,
+    "peakConns": 66,
+    "requests": 872,
+    "upgraded": 8
+   },
+   "cpuShare": 0.003
+  }
+ }
+]

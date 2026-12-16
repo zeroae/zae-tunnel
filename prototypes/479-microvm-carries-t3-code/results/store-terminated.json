@@ -1,0 +1,616 @@
+{
+ "mode": "terminated",
+ "rows": [
+  {
+   "at": 6.5,
+   "status": 200,
+   "ms": 86,
+   "how": "store",
+   "xcache": "Miss from cloudfront"
+  },
+  {
+   "at": 10.5,
+   "status": 502,
+   "ms": 3033,
+   "how": null,
+   "xcache": "Error from cloudfront",
+   "body": ""
+  },
+  {
+   "at": 14.6,
+   "status": 502,
+   "ms": 3035,
+   "how": null,
+   "xcache": "Error from cloudfront",
+   "body": ""
+  },
+  {
+   "at": 18.6,
+   "status": 502,
+   "ms": 3027,
+   "how": null,
+   "xcache": "Error from cloudfront",
+   "body": ""
+  },
+  {
+   "at": 22.6,
+   "status": 502,
+   "ms": 3034,
+   "how": null,
+   "xcache": "Error from cloudfront",
+   "body": ""
+  },
+  {
+   "at": 26.7,
+   "status": 502,
+   "ms": 3033,
+   "how": null,
+   "xcache": "Error from cloudfront",
+   "body": ""
+  },
+  {
+   "at": 30.7,
+   "status": 502,
+   "ms": 3028,
+   "how": null,
+   "xcache": "Error from cloudfront",
+   "body": ""
+  },
+  {
+   "at": 34.7,
+   "status": 502,
+   "ms": 3027,
+   "how": null,
+   "xcache": "Error from cloudfront",
+   "body": ""
+  },
+  {
+   "at": 38.7,
+   "status": 502,
+   "ms": 3023,
+   "how": null,
+   "xcache": "Error from cloudfront",
+   "body": ""
+  },
+  {
+   "at": 42.8,
+   "status": 502,
+   "ms": 3033,
+   "how": null,
+   "xcache": "Error from cloudfront",
+   "body": ""
+  },
+  {
+   "at": 46.8,
+   "status": 502,
+   "ms": 3027,
+   "how": null,
+   "xcache": "Error from cloudfront",
+   "body": ""
+  },
+  {
+   "at": 50.8,
+   "status": 502,
+   "ms": 3022,
+   "how": null,
+   "xcache": "Error from cloudfront",
+   "body": ""
+  },
+  {
+   "at": 54.9,
+   "status": 502,
+   "ms": 3032,
+   "how": null,
+   "xcache": "Error from cloudfront",
+   "body": ""
+  },
+  {
+   "at": 58.9,
+   "status": 502,
+   "ms": 3022,
+   "how": null,
+   "xcache": "Error from cloudfront",
+   "body": ""
+  },
+  {
+   "at": 62.9,
+   "status": 502,
+   "ms": 3033,
+   "how": null,
+   "xcache": "Error from cloudfront",
+   "body": ""
+  },
+  {
+   "at": 66.9,
+   "status": 502,
+   "ms": 3028,
+   "how": null,
+   "xcache": "Error from cloudfront",
+   "body": ""
+  },
+  {
+   "at": 71,
+   "status": 502,
+   "ms": 3028,
+   "how": null,
+   "xcache": "Error from cloudfront",
+   "body": ""
+  },
+  {
+   "at": 75,
+   "status": 502,
+   "ms": 3032,
+   "how": null,
+   "xcache": "Error from cloudfront",
+   "body": ""
+  },
+  {
+   "at": 79,
+   "status": 502,
+   "ms": 3035,
+   "how": null,
+   "xcache": "Error from cloudfront",
+   "body": ""
+  },
+  {
+   "at": 83.1,
+   "status": 502,
+   "ms": 3040,
+   "how": null,
+   "xcache": "Error from cloudfront",
+   "body": ""
+  },
+  {
+   "at": 87.1,
+   "status": 502,
+   "ms": 3032,
+   "how": null,
+   "xcache": "Error from cloudfront",
+   "body": ""
+  },
+  {
+   "at": 91.1,
+   "status": 502,
+   "ms": 3026,
+   "how": null,
+   "xcache": "Error from cloudfront",
+   "body": ""
+  },
+  {
+   "at": 104.1,
+   "status": 502,
+   "ms": 3027,
+   "how": null,
+   "xcache": "Error from cloudfront",
+   "body": ""
+  },
+  {
+   "at": 108.1,
+   "status": 502,
+   "ms": 3029,
+   "how": null,
+   "xcache": "Error from cloudfront",
+   "body": ""
+  },
+  {
+   "at": 112.2,
+   "status": 502,
+   "ms": 3035,
+   "how": null,
+   "xcache": "Error from cloudfront",
+   "body": ""
+  },
+  {
+   "at": 116.2,
+   "status": 502,
+   "ms": 3024,
+   "how": null,
+   "xcache": "Error from cloudfront",
+   "body": ""
+  },
+  {
+   "at": 120.2,
+   "status": 502,
+   "ms": 3026,
+   "how": null,
+   "xcache": "Error from cloudfront",
+   "body": ""
+  },
+  {
+   "at": 124.2,
+   "status": 502,
+   "ms": 3035,
+   "how": null,
+   "xcache": "Error from cloudfront",
+   "body": ""
+  },
+  {
+   "at": 128.3,
+   "status": 502,
+   "ms": 3039,
+   "how": null,
+   "xcache": "Error from cloudfront",
+   "body": ""
+  },
+  {
+   "at": 132.3,
+   "status": 502,
+   "ms": 3028,
+   "how": null,
+   "xcache": "Error from cloudfront",
+   "body": ""
+  },
+  {
+   "at": 136.3,
+   "status": 502,
+   "ms": 3026,
+   "how": null,
+   "xcache": "Error from cloudfront",
+   "body": ""
+  },
+  {
+   "at": 137.6,
+   "status": 503,
+   "ms": 235,
+   "how": "resolver-started",
+   "xcache": "FunctionGeneratedResponse from cloudfront",
+   "body": ""
+  },
+  {
+   "at": 140.6,
+   "status": 200,
+   "ms": 2048,
+   "how": "resolver",
+   "xcache": "Miss from cloudfront"
+  },
+  {
+   "at": 141.7,
+   "status": 200,
+   "ms": 116,
+   "how": "resolver",
+   "xcache": "Miss from cloudfront"
+  },
+  {
+   "at": 142.9,
+   "status": 200,
+   "ms": 115,
+   "how": "resolver",
+   "xcache": "Miss from cloudfront"
+  },
+  {
+   "at": 144,
+   "status": 200,
+   "ms": 120,
+   "how": "resolver",
+   "xcache": "Miss from cloudfront"
+  },
+  {
+   "at": 145.1,
+   "status": 200,
+   "ms": 107,
+   "how": "resolver",
+   "xcache": "Miss from cloudfront"
+  },
+  {
+   "at": 146.2,
+   "status": 200,
+   "ms": 100,
+   "how": "resolver",
+   "xcache": "Miss from cloudfront"
+  },
+  {
+   "at": 147.3,
+   "status": 200,
+   "ms": 137,
+   "how": "resolver",
+   "xcache": "Miss from cloudfront"
+  },
+  {
+   "at": 148.4,
+   "status": 200,
+   "ms": 106,
+   "how": "resolver",
+   "xcache": "Miss from cloudfront"
+  },
+  {
+   "at": 149.6,
+   "status": 200,
+   "ms": 123,
+   "how": "resolver",
+   "xcache": "Miss from cloudfront"
+  },
+  {
+   "at": 150.7,
+   "status": 200,
+   "ms": 110,
+   "how": "resolver",
+   "xcache": "Miss from cloudfront"
+  },
+  {
+   "at": 151.8,
+   "status": 200,
+   "ms": 112,
+   "how": "resolver",
+   "xcache": "Miss from cloudfront"
+  },
+  {
+   "at": 152.9,
+   "status": 200,
+   "ms": 108,
+   "how": "resolver",
+   "xcache": "Miss from cloudfront"
+  },
+  {
+   "at": 154,
+   "status": 200,
+   "ms": 87,
+   "how": "resolver",
+   "xcache": "Miss from cloudfront"
+  },
+  {
+   "at": 155.1,
+   "status": 200,
+   "ms": 116,
+   "how": "resolver",
+   "xcache": "Miss from cloudfront"
+  },
+  {
+   "at": 156.2,
+   "status": 200,
+   "ms": 116,
+   "how": "resolver",
+   "xcache": "Miss from cloudfront"
+  },
+  {
+   "at": 157.3,
+   "status": 200,
+   "ms": 107,
+   "how": "resolver",
+   "xcache": "Miss from cloudfront"
+  },
+  {
+   "at": 158.4,
+   "status": 200,
+   "ms": 112,
+   "how": "resolver",
+   "xcache": "Miss from cloudfront"
+  },
+  {
+   "at": 159.5,
+   "status": 200,
+   "ms": 95,
+   "how": "resolver",
+   "xcache": "Miss from cloudfront"
+  },
+  {
+   "at": 160.6,
+   "status": 200,
+   "ms": 115,
+   "how": "resolver",
+   "xcache": "Miss from cloudfront"
+  },
+  {
+   "at": 161.8,
+   "status": 200,
+   "ms": 107,
+   "how": "resolver",
+   "xcache": "Miss from cloudfront"
+  },
+  {
+   "at": 162.9,
+   "status": 200,
+   "ms": 107,
+   "how": "resolver",
+   "xcache": "Miss from cloudfront"
+  },
+  {
+   "at": 164,
+   "status": 200,
+   "ms": 101,
+   "how": "resolver",
+   "xcache": "Miss from cloudfront"
+  },
+  {
+   "at": 165.1,
+   "status": 200,
+   "ms": 95,
+   "how": "resolver",
+   "xcache": "Miss from cloudfront"
+  },
+  {
+   "at": 166.2,
+   "status": 200,
+   "ms": 104,
+   "how": "resolver",
+   "xcache": "Miss from cloudfront"
+  },
+  {
+   "at": 167.2,
+   "status": 200,
+   "ms": 36,
+   "how": "store",
+   "xcache": "Miss from cloudfront"
+  },
+  {
+   "at": 168.2,
+   "status": 200,
+   "ms": 35,
+   "how": "store",
+   "xcache": "Miss from cloudfront"
+  },
+  {
+   "at": 169.3,
+   "status": 200,
+   "ms": 38,
+   "how": "store",
+   "xcache": "Miss from cloudfront"
+  },
+  {
+   "at": 170.3,
+   "status": 200,
+   "ms": 33,
+   "how": "store",
+   "xcache": "Miss from cloudfront"
+  },
+  {
+   "at": 171.3,
+   "status": 200,
+   "ms": 38,
+   "how": "store",
+   "xcache": "Miss from cloudfront"
+  },
+  {
+   "at": 172.4,
+   "status": 200,
+   "ms": 36,
+   "how": "store",
+   "xcache": "Miss from cloudfront"
+  },
+  {
+   "at": 173.4,
+   "status": 200,
+   "ms": 36,
+   "how": "store",
+   "xcache": "Miss from cloudfront"
+  },
+  {
+   "at": 174.5,
+   "status": 200,
+   "ms": 34,
+   "how": "store",
+   "xcache": "Miss from cloudfront"
+  },
+  {
+   "at": 175.5,
+   "status": 200,
+   "ms": 36,
+   "how": "store",
+   "xcache": "Miss from cloudfront"
+  },
+  {
+   "at": 176.5,
+   "status": 200,
+   "ms": 46,
+   "how": "store",
+   "xcache": "Miss from cloudfront"
+  },
+  {
+   "at": 177.6,
+   "status": 200,
+   "ms": 25,
+   "how": "store",
+   "xcache": "Miss from cloudfront"
+  },
+  {
+   "at": 178.6,
+   "status": 200,
+   "ms": 36,
+   "how": "store",
+   "xcache": "Miss from cloudfront"
+  },
+  {
+   "at": 179.6,
+   "status": 200,
+   "ms": 24,
+   "how": "store",
+   "xcache": "Miss from cloudfront"
+  },
+  {
+   "at": 180.7,
+   "status": 200,
+   "ms": 37,
+   "how": "store",
+   "xcache": "Miss from cloudfront"
+  },
+  {
+   "at": 181.7,
+   "status": 200,
+   "ms": 44,
+   "how": "store",
+   "xcache": "Miss from cloudfront"
+  },
+  {
+   "at": 182.8,
+   "status": 200,
+   "ms": 38,
+   "how": "store",
+   "xcache": "Miss from cloudfront"
+  },
+  {
+   "at": 183.8,
+   "status": 200,
+   "ms": 39,
+   "how": "store",
+   "xcache": "Miss from cloudfront"
+  },
+  {
+   "at": 184.8,
+   "status": 200,
+   "ms": 37,
+   "how": "store",
+   "xcache": "Miss from cloudfront"
+  },
+  {
+   "at": 185.9,
+   "status": 200,
+   "ms": 37,
+   "how": "store",
+   "xcache": "Miss from cloudfront"
+  },
+  {
+   "at": 186.9,
+   "status": 200,
+   "ms": 23,
+   "how": "store",
+   "xcache": "Miss from cloudfront"
+  },
+  {
+   "at": 187.9,
+   "status": 200,
+   "ms": 39,
+   "how": "store",
+   "xcache": "Miss from cloudfront"
+  }
+ ],
+ "recordGoodForS": 3140,
+ "goodUntilSetAt": 101.1,
+ "changes": [
+  {
+   "at": 6.5,
+   "status": 200,
+   "ms": 86,
+   "how": "store",
+   "xcache": "Miss from cloudfront"
+  },
+  {
+   "at": 10.5,
+   "status": 502,
+   "ms": 3033,
+   "how": null,
+   "xcache": "Error from cloudfront",
+   "body": ""
+  },
+  {
+   "at": 137.6,
+   "status": 503,
+   "ms": 235,
+   "how": "resolver-started",
+   "xcache": "FunctionGeneratedResponse from cloudfront",
+   "body": ""
+  },
+  {
+   "at": 140.6,
+   "status": 200,
+   "ms": 2048,
+   "how": "resolver",
+   "xcache": "Miss from cloudfront"
+  },
+  {
+   "at": 167.2,
+   "status": 200,
+   "ms": 36,
+   "how": "store",
+   "xcache": "Miss from cloudfront"
+  }
+ ]
+}

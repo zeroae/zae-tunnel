@@ -1,0 +1,156 @@
+[
+ {
+  "n": 1,
+  "shown": 1,
+  "opened": [
+   {
+    "shownMs": 60206,
+    "reloads": 6,
+    "navs": [
+     200,
+     429,
+     429,
+     429,
+     429,
+     200,
+     200
+    ]
+   }
+  ],
+  "requests": 505,
+  "statuses": {
+   "200": 424,
+   "204": 5,
+   "304": 1,
+   "429": 38
+  },
+  "failed": {
+   "net::ERR_ABORTED": 69
+  },
+  "sockets": {
+   "made": 3,
+   "open": 1,
+   "errors": 2
+  },
+  "socketsOpenPerTab": [
+   1
+  ],
+  "terminal": [
+   {
+    "tab": 0,
+    "ok": true,
+    "ms": 744
+   }
+  ],
+  "edge": {
+   "before": {
+    "conns": 3,
+    "cpuAll": 22933,
+    "cpuBusy": 487,
+    "edgeRssKB": 6048,
+    "errors": 0,
+    "memAvailMB": 1680,
+    "memTotalMB": 1989,
+    "peakConns": 3,
+    "requests": 25,
+    "upgraded": 0
+   },
+   "during": {
+    "conns": 20,
+    "cpuAll": 31961,
+    "cpuBusy": 617,
+    "edgeRssKB": 8404,
+    "errors": 0,
+    "memAvailMB": 1677,
+    "memTotalMB": 1989,
+    "peakConns": 46,
+    "requests": 213,
+    "upgraded": 1
+   },
+   "cpuShare": 0.014
+  }
+ },
+ {
+  "n": 2,
+  "shown": 2,
+  "opened": [
+   {
+    "shownMs": 31445,
+    "reloads": 3,
+    "navs": [
+     200,
+     429,
+     429,
+     200
+    ]
+   },
+   {
+    "shownMs": 30505,
+    "reloads": 2,
+    "navs": [
+     200,
+     429,
+     200
+    ]
+   }
+  ],
+  "requests": 916,
+  "statuses": {
+   "200": 853,
+   "204": 14,
+   "304": 4,
+   "429": 25
+  },
+  "failed": {
+   "net::ERR_ABORTED": 40
+  },
+  "sockets": {
+   "made": 4,
+   "open": 2,
+   "errors": 2
+  },
+  "socketsOpenPerTab": [
+   1,
+   1
+  ],
+  "terminal": [
+   {
+    "tab": 0,
+    "ok": true,
+    "ms": 721
+   },
+   {
+    "tab": 1,
+    "ok": true,
+    "ms": 738
+   }
+  ],
+  "edge": {
+   "before": {
+    "conns": 13,
+    "cpuAll": 38480,
+    "cpuBusy": 698,
+    "edgeRssKB": 8404,
+    "errors": 0,
+    "memAvailMB": 1677,
+    "memTotalMB": 1989,
+    "peakConns": 46,
+    "requests": 247,
+    "upgraded": 0
+   },
+   "during": {
+    "conns": 41,
+    "cpuAll": 44619,
+    "cpuBusy": 779,
+    "edgeRssKB": 9144,
+    "errors": 0,
+    "memAvailMB": 1677,
+    "memTotalMB": 1989,
+    "peakConns": 52,
+    "requests": 446,
+    "upgraded": 2
+   },
+   "cpuShare": 0.013
+  }
+ }
+]

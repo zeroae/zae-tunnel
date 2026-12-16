@@ -1,0 +1,661 @@
+{
+ "mode": "time",
+ "rows": [
+  {
+   "skip": false,
+   "at": 1.1,
+   "status": 200,
+   "ms": 31,
+   "how": "store",
+   "xcache": "Miss from cloudfront"
+  },
+  {
+   "skip": true,
+   "at": 2.9,
+   "status": 503,
+   "ms": 1011,
+   "how": "resolver-error",
+   "xcache": "FunctionGeneratedResponse from cloudfront",
+   "body": ""
+  },
+  {
+   "skip": false,
+   "at": 3.6,
+   "status": 200,
+   "ms": 44,
+   "how": "store",
+   "xcache": "Miss from cloudfront"
+  },
+  {
+   "skip": true,
+   "at": 4.4,
+   "status": 200,
+   "ms": 121,
+   "how": "resolver",
+   "xcache": "Miss from cloudfront"
+  },
+  {
+   "skip": false,
+   "at": 5.2,
+   "status": 200,
+   "ms": 32,
+   "how": "store",
+   "xcache": "Miss from cloudfront"
+  },
+  {
+   "skip": true,
+   "at": 6,
+   "status": 200,
+   "ms": 119,
+   "how": "resolver",
+   "xcache": "Miss from cloudfront"
+  },
+  {
+   "skip": false,
+   "at": 6.7,
+   "status": 200,
+   "ms": 29,
+   "how": "store",
+   "xcache": "Miss from cloudfront"
+  },
+  {
+   "skip": true,
+   "at": 7.5,
+   "status": 200,
+   "ms": 107,
+   "how": "resolver",
+   "xcache": "Miss from cloudfront"
+  },
+  {
+   "skip": false,
+   "at": 8.3,
+   "status": 200,
+   "ms": 35,
+   "how": "store",
+   "xcache": "Miss from cloudfront"
+  },
+  {
+   "skip": true,
+   "at": 9.1,
+   "status": 200,
+   "ms": 114,
+   "how": "resolver",
+   "xcache": "Miss from cloudfront"
+  },
+  {
+   "skip": false,
+   "at": 9.8,
+   "status": 200,
+   "ms": 34,
+   "how": "store",
+   "xcache": "Miss from cloudfront"
+  },
+  {
+   "skip": true,
+   "at": 10.6,
+   "status": 200,
+   "ms": 102,
+   "how": "resolver",
+   "xcache": "Miss from cloudfront"
+  },
+  {
+   "skip": false,
+   "at": 11.3,
+   "status": 200,
+   "ms": 27,
+   "how": "store",
+   "xcache": "Miss from cloudfront"
+  },
+  {
+   "skip": true,
+   "at": 12.1,
+   "status": 200,
+   "ms": 108,
+   "how": "resolver",
+   "xcache": "Miss from cloudfront"
+  },
+  {
+   "skip": false,
+   "at": 12.9,
+   "status": 200,
+   "ms": 35,
+   "how": "store",
+   "xcache": "Miss from cloudfront"
+  },
+  {
+   "skip": true,
+   "at": 13.7,
+   "status": 200,
+   "ms": 129,
+   "how": "resolver",
+   "xcache": "Miss from cloudfront"
+  },
+  {
+   "skip": false,
+   "at": 14.4,
+   "status": 200,
+   "ms": 30,
+   "how": "store",
+   "xcache": "Miss from cloudfront"
+  },
+  {
+   "skip": true,
+   "at": 15.2,
+   "status": 200,
+   "ms": 101,
+   "how": "resolver",
+   "xcache": "Miss from cloudfront"
+  },
+  {
+   "skip": false,
+   "at": 16,
+   "status": 200,
+   "ms": 30,
+   "how": "store",
+   "xcache": "Miss from cloudfront"
+  },
+  {
+   "skip": true,
+   "at": 16.8,
+   "status": 200,
+   "ms": 108,
+   "how": "resolver",
+   "xcache": "Miss from cloudfront"
+  },
+  {
+   "skip": false,
+   "at": 17.5,
+   "status": 200,
+   "ms": 26,
+   "how": "store",
+   "xcache": "Miss from cloudfront"
+  },
+  {
+   "skip": true,
+   "at": 18.3,
+   "status": 200,
+   "ms": 100,
+   "how": "resolver",
+   "xcache": "Miss from cloudfront"
+  },
+  {
+   "skip": false,
+   "at": 19,
+   "status": 200,
+   "ms": 33,
+   "how": "store",
+   "xcache": "Miss from cloudfront"
+  },
+  {
+   "skip": true,
+   "at": 19.9,
+   "status": 200,
+   "ms": 117,
+   "how": "resolver",
+   "xcache": "Miss from cloudfront"
+  },
+  {
+   "skip": false,
+   "at": 20.6,
+   "status": 200,
+   "ms": 36,
+   "how": "store",
+   "xcache": "Miss from cloudfront"
+  },
+  {
+   "skip": true,
+   "at": 21.4,
+   "status": 200,
+   "ms": 112,
+   "how": "resolver",
+   "xcache": "Miss from cloudfront"
+  },
+  {
+   "skip": false,
+   "at": 22.1,
+   "status": 200,
+   "ms": 39,
+   "how": "store",
+   "xcache": "Miss from cloudfront"
+  },
+  {
+   "skip": true,
+   "at": 23,
+   "status": 200,
+   "ms": 105,
+   "how": "resolver",
+   "xcache": "Miss from cloudfront"
+  },
+  {
+   "skip": false,
+   "at": 23.7,
+   "status": 200,
+   "ms": 36,
+   "how": "store",
+   "xcache": "Miss from cloudfront"
+  },
+  {
+   "skip": true,
+   "at": 24.5,
+   "status": 200,
+   "ms": 111,
+   "how": "resolver",
+   "xcache": "Miss from cloudfront"
+  },
+  {
+   "skip": false,
+   "at": 25.2,
+   "status": 200,
+   "ms": 37,
+   "how": "store",
+   "xcache": "Miss from cloudfront"
+  },
+  {
+   "skip": true,
+   "at": 26.1,
+   "status": 200,
+   "ms": 130,
+   "how": "resolver",
+   "xcache": "Miss from cloudfront"
+  },
+  {
+   "skip": false,
+   "at": 26.8,
+   "status": 200,
+   "ms": 36,
+   "how": "store",
+   "xcache": "Miss from cloudfront"
+  },
+  {
+   "skip": true,
+   "at": 27.6,
+   "status": 200,
+   "ms": 115,
+   "how": "resolver",
+   "xcache": "Miss from cloudfront"
+  },
+  {
+   "skip": false,
+   "at": 28.4,
+   "status": 200,
+   "ms": 35,
+   "how": "store",
+   "xcache": "Miss from cloudfront"
+  },
+  {
+   "skip": true,
+   "at": 29.2,
+   "status": 200,
+   "ms": 102,
+   "how": "resolver",
+   "xcache": "Miss from cloudfront"
+  },
+  {
+   "skip": false,
+   "at": 29.9,
+   "status": 200,
+   "ms": 38,
+   "how": "store",
+   "xcache": "Miss from cloudfront"
+  },
+  {
+   "skip": true,
+   "at": 30.7,
+   "status": 200,
+   "ms": 119,
+   "how": "resolver",
+   "xcache": "Miss from cloudfront"
+  },
+  {
+   "skip": false,
+   "at": 31.5,
+   "status": 200,
+   "ms": 35,
+   "how": "store",
+   "xcache": "Miss from cloudfront"
+  },
+  {
+   "skip": true,
+   "at": 32.3,
+   "status": 200,
+   "ms": 111,
+   "how": "resolver",
+   "xcache": "Miss from cloudfront"
+  },
+  {
+   "skip": false,
+   "at": 33,
+   "status": 200,
+   "ms": 24,
+   "how": "store",
+   "xcache": "Miss from cloudfront"
+  },
+  {
+   "skip": true,
+   "at": 33.8,
+   "status": 200,
+   "ms": 99,
+   "how": "resolver",
+   "xcache": "Miss from cloudfront"
+  },
+  {
+   "skip": false,
+   "at": 34.5,
+   "status": 200,
+   "ms": 35,
+   "how": "store",
+   "xcache": "Miss from cloudfront"
+  },
+  {
+   "skip": true,
+   "at": 35.3,
+   "status": 200,
+   "ms": 113,
+   "how": "resolver",
+   "xcache": "Miss from cloudfront"
+  },
+  {
+   "skip": false,
+   "at": 36.1,
+   "status": 200,
+   "ms": 34,
+   "how": "store",
+   "xcache": "Miss from cloudfront"
+  },
+  {
+   "skip": true,
+   "at": 36.9,
+   "status": 200,
+   "ms": 121,
+   "how": "resolver",
+   "xcache": "Miss from cloudfront"
+  },
+  {
+   "skip": false,
+   "at": 37.6,
+   "status": 200,
+   "ms": 33,
+   "how": "store",
+   "xcache": "Miss from cloudfront"
+  },
+  {
+   "skip": true,
+   "at": 38.4,
+   "status": 200,
+   "ms": 101,
+   "how": "resolver",
+   "xcache": "Miss from cloudfront"
+  },
+  {
+   "skip": false,
+   "at": 39.2,
+   "status": 200,
+   "ms": 29,
+   "how": "store",
+   "xcache": "Miss from cloudfront"
+  },
+  {
+   "skip": true,
+   "at": 40,
+   "status": 200,
+   "ms": 118,
+   "how": "resolver",
+   "xcache": "Miss from cloudfront"
+  },
+  {
+   "skip": false,
+   "at": 40.7,
+   "status": 200,
+   "ms": 29,
+   "how": "store",
+   "xcache": "Miss from cloudfront"
+  },
+  {
+   "skip": true,
+   "at": 41.5,
+   "status": 200,
+   "ms": 101,
+   "how": "resolver",
+   "xcache": "Miss from cloudfront"
+  },
+  {
+   "skip": false,
+   "at": 42.2,
+   "status": 200,
+   "ms": 28,
+   "how": "store",
+   "xcache": "Miss from cloudfront"
+  },
+  {
+   "skip": true,
+   "at": 43.1,
+   "status": 200,
+   "ms": 111,
+   "how": "resolver",
+   "xcache": "Miss from cloudfront"
+  },
+  {
+   "skip": false,
+   "at": 43.8,
+   "status": 200,
+   "ms": 28,
+   "how": "store",
+   "xcache": "Miss from cloudfront"
+  },
+  {
+   "skip": true,
+   "at": 44.7,
+   "status": 200,
+   "ms": 180,
+   "how": "resolver",
+   "xcache": "Miss from cloudfront"
+  },
+  {
+   "skip": false,
+   "at": 45.4,
+   "status": 200,
+   "ms": 29,
+   "how": "store",
+   "xcache": "Miss from cloudfront"
+  },
+  {
+   "skip": true,
+   "at": 46.2,
+   "status": 200,
+   "ms": 128,
+   "how": "resolver",
+   "xcache": "Miss from cloudfront"
+  },
+  {
+   "skip": false,
+   "at": 47,
+   "status": 200,
+   "ms": 31,
+   "how": "store",
+   "xcache": "Miss from cloudfront"
+  },
+  {
+   "skip": true,
+   "at": 47.8,
+   "status": 200,
+   "ms": 94,
+   "how": "resolver",
+   "xcache": "Miss from cloudfront"
+  },
+  {
+   "skip": false,
+   "at": 48.5,
+   "status": 200,
+   "ms": 35,
+   "how": "store",
+   "xcache": "Miss from cloudfront"
+  },
+  {
+   "skip": true,
+   "at": 49.3,
+   "status": 200,
+   "ms": 94,
+   "how": "resolver",
+   "xcache": "Miss from cloudfront"
+  },
+  {
+   "skip": false,
+   "at": 50,
+   "status": 200,
+   "ms": 25,
+   "how": "store",
+   "xcache": "Miss from cloudfront"
+  },
+  {
+   "skip": true,
+   "at": 50.8,
+   "status": 200,
+   "ms": 112,
+   "how": "resolver",
+   "xcache": "Miss from cloudfront"
+  },
+  {
+   "skip": false,
+   "at": 51.5,
+   "status": 200,
+   "ms": 26,
+   "how": "store",
+   "xcache": "Miss from cloudfront"
+  },
+  {
+   "skip": true,
+   "at": 52.4,
+   "status": 200,
+   "ms": 102,
+   "how": "resolver",
+   "xcache": "Miss from cloudfront"
+  },
+  {
+   "skip": false,
+   "at": 53.1,
+   "status": 200,
+   "ms": 33,
+   "how": "store",
+   "xcache": "Miss from cloudfront"
+  },
+  {
+   "skip": true,
+   "at": 53.9,
+   "status": 200,
+   "ms": 103,
+   "how": "resolver",
+   "xcache": "Miss from cloudfront"
+  },
+  {
+   "skip": false,
+   "at": 54.6,
+   "status": 200,
+   "ms": 25,
+   "how": "store",
+   "xcache": "Miss from cloudfront"
+  },
+  {
+   "skip": true,
+   "at": 55.4,
+   "status": 200,
+   "ms": 101,
+   "how": "resolver",
+   "xcache": "Miss from cloudfront"
+  },
+  {
+   "skip": false,
+   "at": 56.2,
+   "status": 200,
+   "ms": 34,
+   "how": "store",
+   "xcache": "Miss from cloudfront"
+  },
+  {
+   "skip": true,
+   "at": 57,
+   "status": 200,
+   "ms": 99,
+   "how": "resolver",
+   "xcache": "Miss from cloudfront"
+  },
+  {
+   "skip": false,
+   "at": 57.7,
+   "status": 200,
+   "ms": 41,
+   "how": "store",
+   "xcache": "Miss from cloudfront"
+  },
+  {
+   "skip": true,
+   "at": 58.5,
+   "status": 200,
+   "ms": 125,
+   "how": "resolver",
+   "xcache": "Miss from cloudfront"
+  },
+  {
+   "skip": false,
+   "at": 59.2,
+   "status": 200,
+   "ms": 31,
+   "how": "store",
+   "xcache": "Miss from cloudfront"
+  },
+  {
+   "skip": true,
+   "at": 60.1,
+   "status": 200,
+   "ms": 112,
+   "how": "resolver",
+   "xcache": "Miss from cloudfront"
+  },
+  {
+   "skip": false,
+   "at": 60.8,
+   "status": 200,
+   "ms": 43,
+   "how": "store",
+   "xcache": "Miss from cloudfront"
+  },
+  {
+   "skip": true,
+   "at": 61.6,
+   "status": 200,
+   "ms": 130,
+   "how": "resolver",
+   "xcache": "Miss from cloudfront"
+  },
+  {
+   "skip": false,
+   "at": 62.4,
+   "status": 200,
+   "ms": 32,
+   "how": "store",
+   "xcache": "Miss from cloudfront"
+  },
+  {
+   "skip": true,
+   "at": 63.2,
+   "status": 200,
+   "ms": 103,
+   "how": "resolver",
+   "xcache": "Miss from cloudfront"
+  }
+ ],
+ "store": {
+  "n": 40,
+  "p50": 33,
+  "p90": 39,
+  "max": 44
+ },
+ "resolver": {
+  "n": 39,
+  "p50": 111,
+  "p90": 129,
+  "max": 180
+ },
+ "others": [
+  503
+ ]
+}
