@@ -1,0 +1,152 @@
+[
+ {
+  "rate": 10,
+  "sent": 100,
+  "ok": 100,
+  "by": {
+   "200": 100
+  },
+  "p50": 36,
+  "p95": 51,
+  "max": 119,
+  "took": 9.9,
+  "machine": {
+   "samples": 10,
+   "memAvailMinMB": 210,
+   "memTotalMB": 406,
+   "edgeRssMaxKB": 21248,
+   "cpuShare": 0.007,
+   "cpuPeak": 0.015,
+   "peakConns": 217,
+   "errors": 0,
+   "deviceCpuMax": 1.81,
+   "deviceMem": "407.8MiB",
+   "load": 22.3
+  }
+ },
+ {
+  "rate": 20,
+  "sent": 200,
+  "ok": 200,
+  "by": {
+   "200": 200
+  },
+  "p50": 35,
+  "p95": 50,
+  "max": 84,
+  "took": 10,
+  "machine": {
+   "samples": 10,
+   "memAvailMinMB": 207,
+   "memTotalMB": 406,
+   "edgeRssMaxKB": 21248,
+   "cpuShare": 0.055,
+   "cpuPeak": 0.117,
+   "peakConns": 217,
+   "errors": 0,
+   "deviceCpuMax": 3.27,
+   "deviceMem": "410.3MiB",
+   "load": 22.1
+  }
+ },
+ {
+  "rate": 40,
+  "sent": 400,
+  "ok": 400,
+  "by": {
+   "200": 400
+  },
+  "p50": 23,
+  "p95": 68,
+  "max": 88,
+  "took": 10,
+  "machine": {
+   "samples": 10,
+   "memAvailMinMB": 196,
+   "memTotalMB": 406,
+   "edgeRssMaxKB": 21248,
+   "cpuShare": 0.028,
+   "cpuPeak": 0.034,
+   "peakConns": 217,
+   "errors": 0,
+   "deviceCpuMax": 5.12,
+   "deviceMem": "402.5MiB",
+   "load": 22.5
+  }
+ },
+ {
+  "rate": 80,
+  "sent": 800,
+  "ok": 800,
+  "by": {
+   "200": 800
+  },
+  "p50": 22,
+  "p95": 72,
+  "max": 100,
+  "took": 10,
+  "machine": {
+   "samples": 10,
+   "memAvailMinMB": 195,
+   "memTotalMB": 406,
+   "edgeRssMaxKB": 21248,
+   "cpuShare": 0.04,
+   "cpuPeak": 0.044,
+   "peakConns": 217,
+   "errors": 0,
+   "deviceCpuMax": 5.39,
+   "deviceMem": "407.3MiB",
+   "load": 22.1
+  }
+ },
+ {
+  "rate": 160,
+  "sent": 1600,
+  "ok": 1600,
+  "by": {
+   "200": 1600
+  },
+  "p50": 22,
+  "p95": 73,
+  "max": 148,
+  "took": 10,
+  "machine": {
+   "samples": 10,
+   "memAvailMinMB": 195,
+   "memTotalMB": 406,
+   "edgeRssMaxKB": 21248,
+   "cpuShare": 0.066,
+   "cpuPeak": 0.081,
+   "peakConns": 217,
+   "errors": 0,
+   "deviceCpuMax": 4.57,
+   "deviceMem": "412.4MiB",
+   "load": 21.7
+  }
+ },
+ {
+  "rate": 300,
+  "sent": 3000,
+  "ok": 3000,
+  "by": {
+   "200": 3000
+  },
+  "p50": 23,
+  "p95": 76,
+  "max": 108,
+  "took": 10,
+  "machine": {
+   "samples": 10,
+   "memAvailMinMB": 195,
+   "memTotalMB": 406,
+   "edgeRssMaxKB": 21248,
+   "cpuShare": 0.13,
+   "cpuPeak": 0.14,
+   "peakConns": 217,
+   "errors": 0,
+   "deviceCpuMax": 13.86,
+   "deviceMem": "420MiB",
+   "load": 21.6
+  }
+ }
+]
