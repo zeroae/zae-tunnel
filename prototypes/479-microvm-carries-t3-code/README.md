@@ -205,4 +205,16 @@ snapshots, CloudFront, Lambda, the store's writes, S3, logs, Cognito: under $0.6
 
 ## Removed
 
-REMOVED_GOES_HERE
+Removed and checked on 2026-12-15: the tunnel (deleted on its device), every MicroVM, the six images and their log
+groups, the stacks `-front`, `-broker` and `-base`, the bucket's contents, the certificate's validation record, the
+resolver's log group, the SSM activation (the node was already gone), and here the container, its image and the
+temporary folder with both sign-ins and the secret. No stack, distribution, function, store, Lambda, MicroVM, image,
+role, policy, record, certificate, user pool, bucket, table or log group of `zae-tunnel-proto-479` is left.
+
+**Left:**
+
+- The broker's KMS key, scheduled for deletion by CloudFormation, which goes on **2027-01-14**. Nothing while pending.
+  The tag index still lists it, and the deleted user pool.
+- The broker stack's and the resolver's code in the account's CDK bootstrap bucket, as after any deployment.
+- Not of this run, and not touched: one Session Manager session of a `zae-tunnel-proto-broker` role that still shows
+  `Connected`, started at 18:29 UTC, before this run's broker existed.
