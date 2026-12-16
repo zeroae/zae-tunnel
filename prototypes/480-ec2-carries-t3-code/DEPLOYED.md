@@ -2,3 +2,9 @@
 
 us-east-1, profile zeroae-code/ZAEPowerUserAccess, tag zae-tunnel-prototype=480.
 
+- [ ] stacks `zae-tunnel-proto-480-broker` (KMS key: schedule only) and `-base` (bucket: empty it first)
+- [ ] stack `zae-tunnel-proto-480-edge`: VPC, t4g.nano + 8 GB gp3, VPC origin, distribution, function, KV store, 2 Lambdas with URLs, cert, wildcard records `*.proto480.dev.zeroae.com`
+- [ ] by hand: security group rule (VPC origin's group into the machine's), certificate validation CNAME left in the zone
+- [ ] SSM: the device containers' managed instances and activations (`zae-tunnel delete` on each), live sessions
+- [ ] log groups `/aws/lambda/zae-tunnel-proto-480-*` and the broker's
+- [ ] here: containers `zae-proto480-device*`, image `zae-proto480-device`, `work/`, `edge/target/`
