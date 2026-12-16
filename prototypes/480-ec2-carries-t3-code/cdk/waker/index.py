@@ -26,11 +26,11 @@ def state():
     return ec2.describe_instances(InstanceIds=[os.environ["INSTANCE_ID"]])["Reservations"][0]["Instances"][0]["State"]["Name"]
 
 
-def health(host):
+def health(host, limit):
     q = urllib.request.Request(f"https://{host}/__health", headers={
         "x-proto-secret": os.environ["SECRET"], "cookie": "__Host-zt-awake=9999999999", "user-agent": "proto480-waker"})
     try:
-        with urllib.request.urlopen(q, timeout=20) as r:
+        with urllib.request.urlopen(q, timeout=limit) as r:
             return r.status, json.loads(r.read())
     except urllib.error.HTTPError as e:
         return e.code, None
@@ -64,7 +64,7 @@ def handler(event, context):
     ok, seen, polls = False, [], 0
     while st not in ("stopping",) and time.time() - t0 < HOLD:
         polls += 1
-        code, body = health(host)
+        code, body = health(host, max(1.0, HOLD - (time.time() - t0)))  # never past the function's own limit
         if code == 200:
             ok, out["health"], out["healthy"] = True, body, time.time()
             break

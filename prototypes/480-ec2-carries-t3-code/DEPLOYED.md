@@ -7,4 +7,4 @@ us-east-1, profile zeroae-code/ZAEPowerUserAccess, tag zae-tunnel-prototype=480.
 - [ ] by hand: security group rule (VPC origin's group into the machine's), certificate validation CNAME left in the zone
 - [ ] SSM: the device containers' managed instances and activations (`zae-tunnel delete` on each), live sessions
 - [ ] log groups `/aws/lambda/zae-tunnel-proto-480-*` and the broker's
-- [ ] here: containers `zae-proto480-device*`, image `zae-proto480-device`, `work/`, `edge/target/`
+- [ ] here: containers `zae-proto480-device*` (stopped), image `zae-proto480-device`, `work/`, `edge/target/`

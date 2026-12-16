@@ -18,7 +18,7 @@ http-body-util = "0.1"
 hyper = { version = "1", features = ["server", "client", "http1"] }
 hyper-util = { version = "0.1", features = ["tokio"] }
 serde_json = "1"
-tokio = { version = "1", features = ["rt-multi-thread", "net", "time", "io-util", "macros", "sync", "process"] }
+tokio = { version = "1", features = ["rt-multi-thread", "net", "time", "io-util", "macros", "sync", "process", "signal"] }
 tokio-util = "0.7"
 zae-tunnel-client = { path = "../../../crates/zae-tunnel-client" }
 zae-tunnel-native = { path = "../../../crates/zae-tunnel-native", features = ["driver"] }

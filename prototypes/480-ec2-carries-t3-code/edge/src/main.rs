@@ -49,6 +49,16 @@ async fn main() {
     let listener = TcpListener::bind(("0.0.0.0", 80)).await.unwrap();
     log(&format!("edge listening, uptime {:.3}", uptime()));
     STARTED.set(uptime()).ok();
+    // A stop of the machine sends SIGTERM: end the sessions, or they stay live until the agent gives up on them.
+    let stopping = edge.clone();
+    tokio::spawn(async move {
+        use tokio::signal::unix::{SignalKind, signal};
+        signal(SignalKind::terminate()).expect("SIGTERM").recv().await;
+        log("SIGTERM: closing the sessions");
+        let _ = timeout(std::time::Duration::from_secs(10), stopping.tunnel.close()).await;
+        log("closed");
+        std::process::exit(0);
+    });
     loop {
         let Ok((tcp, peer)) = listener.accept().await else { continue };
         let (edge, secret) = (edge.clone(), secret.clone());

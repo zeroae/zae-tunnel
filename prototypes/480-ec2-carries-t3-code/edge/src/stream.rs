@@ -49,6 +49,10 @@ impl Tunnel {
         Tunnel { client }
     }
 
+    pub async fn close(&self) {
+        self.client.close().await
+    }
+
     pub async fn open(&self, service: &str, cancel: &CancellationToken) -> io::Result<Guarded> {
         let t = Instant::now();
         let (name, service) = service.split_once('/').expect("tunnel/service");
