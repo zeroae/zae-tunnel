@@ -1,0 +1,118 @@
+{
+ "firstLoad": {
+  "nav": 200,
+  "loadMs": 865,
+  "shownMs": 1327,
+  "quietMs": 3018,
+  "requests": 302,
+  "statuses": {
+   "200": 190,
+   "204": 5,
+   "304": 1
+  },
+  "failed": {
+   "net::ERR_ABORTED": 101
+  },
+  "bad": 0,
+  "badSample": [],
+  "sockets": {
+   "made": 2,
+   "open": 1,
+   "failed": 1
+  },
+  "url": "https://t3.proto480.dev.zeroae.com/welcome",
+  "screen": "Set up your agents. Install, sign in, paste a code. Set up all Agents Claude Not set up Set up Codex Not set up Set up Antigravity Not set up Set up Add more agents Projects · after your first agent i",
+  "edge": {
+   "before": {
+    "conns": 1,
+    "cpuAll": 10011,
+    "cpuBusy": 977,
+    "edgeRssKB": 9284,
+    "errors": 0,
+    "memAvailMB": 212,
+    "memTotalMB": 406,
+    "peakConns": 5,
+    "requests": 16,
+    "upgraded": 0
+   },
+   "after": {
+    "conns": 21,
+    "cpuAll": 11422,
+    "cpuBusy": 1001,
+    "edgeRssKB": 11320,
+    "errors": 0,
+    "memAvailMB": 212,
+    "memTotalMB": 406,
+    "peakConns": 75,
+    "requests": 259,
+    "upgraded": 1
+   }
+  }
+ },
+ "reload": {
+  "loadMs": 249,
+  "shownMs": 240,
+  "quietMs": 1065,
+  "requests": 76,
+  "statuses": {
+   "200": 190,
+   "204": 5,
+   "304": 1
+  },
+  "failed": {},
+  "bad": 0,
+  "badSample": [],
+  "sockets": {
+   "made": 1,
+   "open": 1,
+   "failed": 0
+  },
+  "screen": "Set up your agents. Install, sign in, paste a code. Set up all Agents Claude Not set up Set up Codex Not set up Set up Antigravity Not set up Set up Add more agents Projects · after your first agent i"
+ },
+ "terminal": {
+  "markerWritten": true,
+  "ms": 936
+ },
+ "afterwards": {
+  "url": "/draft/c98b0184-2012-4b73-bd2a-f0c4bf917558",
+  "edge": {
+   "conns": 8,
+   "cpuAll": 18621,
+   "cpuBusy": 1016,
+   "edgeRssKB": 11412,
+   "errors": 0,
+   "memAvailMB": 214,
+   "memTotalMB": 406,
+   "peakConns": 75,
+   "requests": 306,
+   "upgraded": 1
+  },
+  "requests": 196,
+  "statuses": {
+   "200": 190,
+   "204": 5,
+   "304": 1
+  },
+  "failed": {},
+  "bad": 0,
+  "badSample": [],
+  "sockets": {
+   "made": 1,
+   "open": 1,
+   "failed": 0
+  }
+ },
+ "machine": {
+  "samples": 43,
+  "memAvailMinMB": 211,
+  "memTotalMB": 406,
+  "edgeRssMaxKB": 11412,
+  "cpuShare": 0.005,
+  "cpuPeak": 0.092,
+  "peakConns": 75,
+  "errors": 0,
+  "deviceCpuMax": 30,
+  "deviceMem": "359.9MiB",
+  "load": 22.8
+ }
+}

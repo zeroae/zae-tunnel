@@ -1,0 +1,270 @@
+[
+ {
+  "n": 1,
+  "shown": 1,
+  "opened": [
+   {
+    "shownMs": 1290,
+    "reloads": 0,
+    "navs": [
+     200
+    ]
+   }
+  ],
+  "requests": 176,
+  "statuses": {
+   "200": 174,
+   "204": 2
+  },
+  "failed": {},
+  "sockets": {
+   "made": 1,
+   "open": 1,
+   "errors": 0
+  },
+  "terminal": [
+   {
+    "tab": 0,
+    "ok": true,
+    "ms": 767
+   }
+  ],
+  "machine": {
+   "samples": 13,
+   "memAvailMinMB": 214,
+   "memTotalMB": 406,
+   "edgeRssMaxKB": 11820,
+   "cpuShare": 0.009,
+   "cpuPeak": 0.078,
+   "peakConns": 83,
+   "errors": 0,
+   "deviceCpuMax": 23.19,
+   "deviceMem": "360.3MiB",
+   "load": 22.4
+  }
+ },
+ {
+  "n": 2,
+  "shown": 2,
+  "opened": [
+   {
+    "shownMs": 1208,
+    "reloads": 0,
+    "navs": [
+     200
+    ]
+   },
+   {
+    "shownMs": 1202,
+    "reloads": 0,
+    "navs": [
+     200
+    ]
+   }
+  ],
+  "requests": 354,
+  "statuses": {
+   "200": 348,
+   "204": 6
+  },
+  "failed": {},
+  "sockets": {
+   "made": 2,
+   "open": 2,
+   "errors": 0
+  },
+  "terminal": [
+   {
+    "tab": 0,
+    "ok": true,
+    "ms": 780
+   },
+   {
+    "tab": 1,
+    "ok": true,
+    "ms": 762
+   }
+  ],
+  "machine": {
+   "samples": 15,
+   "memAvailMinMB": 213,
+   "memTotalMB": 406,
+   "edgeRssMaxKB": 12788,
+   "cpuShare": 0.009,
+   "cpuPeak": 0.074,
+   "peakConns": 83,
+   "errors": 0,
+   "deviceCpuMax": 22.32,
+   "deviceMem": "353.7MiB",
+   "load": 22
+  }
+ },
+ {
+  "n": 4,
+  "shown": 4,
+  "opened": [
+   {
+    "shownMs": 1450,
+    "reloads": 0,
+    "navs": [
+     200
+    ]
+   },
+   {
+    "shownMs": 1243,
+    "reloads": 0,
+    "navs": [
+     200
+    ]
+   },
+   {
+    "shownMs": 1261,
+    "reloads": 0,
+    "navs": [
+     200
+    ]
+   },
+   {
+    "shownMs": 1533,
+    "reloads": 0,
+    "navs": [
+     200
+    ]
+   }
+  ],
+  "requests": 706,
+  "statuses": {
+   "200": 696,
+   "204": 10
+  },
+  "failed": {},
+  "sockets": {
+   "made": 4,
+   "open": 4,
+   "errors": 0
+  },
+  "terminal": [
+   {
+    "tab": 0,
+    "ok": true,
+    "ms": 762
+   },
+   {
+    "tab": 3,
+    "ok": true,
+    "ms": 767
+   }
+  ],
+  "machine": {
+   "samples": 15,
+   "memAvailMinMB": 215,
+   "memTotalMB": 406,
+   "edgeRssMaxKB": 12868,
+   "cpuShare": 0.011,
+   "cpuPeak": 0.074,
+   "peakConns": 86,
+   "errors": 0,
+   "deviceCpuMax": 16.58,
+   "deviceMem": "358.7MiB",
+   "load": 21.8
+  }
+ },
+ {
+  "n": 8,
+  "shown": 8,
+  "opened": [
+   {
+    "shownMs": 1367,
+    "reloads": 0,
+    "navs": [
+     200
+    ]
+   },
+   {
+    "shownMs": 1325,
+    "reloads": 0,
+    "navs": [
+     200
+    ]
+   },
+   {
+    "shownMs": 1603,
+    "reloads": 0,
+    "navs": [
+     200
+    ]
+   },
+   {
+    "shownMs": 1289,
+    "reloads": 0,
+    "navs": [
+     200
+    ]
+   },
+   {
+    "shownMs": 1639,
+    "reloads": 0,
+    "navs": [
+     200
+    ]
+   },
+   {
+    "shownMs": 1620,
+    "reloads": 0,
+    "navs": [
+     200
+    ]
+   },
+   {
+    "shownMs": 1662,
+    "reloads": 0,
+    "navs": [
+     200
+    ]
+   },
+   {
+    "shownMs": 1682,
+    "reloads": 0,
+    "navs": [
+     200
+    ]
+   }
+  ],
+  "requests": 1408,
+  "statuses": {
+   "200": 1392,
+   "204": 16
+  },
+  "failed": {},
+  "sockets": {
+   "made": 8,
+   "open": 8,
+   "errors": 0
+  },
+  "terminal": [
+   {
+    "tab": 0,
+    "ok": true,
+    "ms": 743
+   },
+   {
+    "tab": 7,
+    "ok": true,
+    "ms": 753
+   }
+  ],
+  "machine": {
+   "samples": 15,
+   "memAvailMinMB": 216,
+   "memTotalMB": 406,
+   "edgeRssMaxKB": 13656,
+   "cpuShare": 0.013,
+   "cpuPeak": 0.092,
+   "peakConns": 122,
+   "errors": 0,
+   "deviceCpuMax": 9.84,
+   "deviceMem": "363.3MiB",
+   "load": 22
+  }
+ }
+]
