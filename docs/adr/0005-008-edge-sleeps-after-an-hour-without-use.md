@@ -6,7 +6,7 @@ The **edge**'s machine costs $0.0092 for each hour it is awake ([ADR-0005-006](0
 
 ## Decision
 
-1. **It sleeps after one hour without use.** An operator may set another time, or that it never sleeps. No setting caps its hours in a month.
+1. **It sleeps after one hour without use,** or after about 10 minutes where it woke for nothing ([ADR-0005-010](0005-010-what-strangers-can-make-a-deployment-spend.md)). An operator may set another time, or that it never sleeps. No setting caps its hours in a month.
 2. **Use is** a page that is opened, a request from a program that is no browser, or an open page that moves more than about 10 KB in ten minutes, in either direction. So what an agent writes counts while nobody types, and an untouched T3 Code tab, at about 2 KB in ten minutes, does not.
 3. **A page that is already open does not wake it.** While the edge sleeps, what such a page asks for by itself, a background request or a WebSocket, is turned away by what stands in front. Opening a page or loading it again wakes the edge, a form that is sent does, and so does a program's request.
 4. **A watcher beside the edge puts it to sleep.** It looks every 5 minutes and asks the edge how long it has been without use. It stops an idle one. It stops one that has not answered three times in a row, so that the next visitor wakes it afresh, or starts it again where it never sleeps. It mends the record that tells CloudFront whether the edge is awake. The edge has no right over its own machine or that record.
