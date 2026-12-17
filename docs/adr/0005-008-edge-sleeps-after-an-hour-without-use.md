@@ -30,4 +30,4 @@ The **edge**'s machine costs $0.0092 for each hour it is awake ([ADR-0005-006](0
 - What a page asks for by itself is told apart by the headers that browsers set (`Sec-Fetch-Mode`). A program that sets them as a browser does is taken for one.
 - An app whose open page is chattier than T3 Code's keeps the edge awake, for about $7 a month at the most on a `t4g.nano`. The 10 KB were held against T3 Code alone.
 - The agent ends a session today whose client it has not heard for 22 minutes. It has to wait longer for an edge's.
-- The watcher is one more part that may stop and start the edge's machine, and nothing else.
+- The watcher is one more part that may stop and start the edge's machine. It also renews its disk ([ADR-0005-011](0005-011-edge-machine-is-renewed-by-a-fresh-disk.md)).
