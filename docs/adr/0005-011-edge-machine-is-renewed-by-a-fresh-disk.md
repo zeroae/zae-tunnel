@@ -30,5 +30,5 @@ The **edge** takes requests from the internet on an EC2 machine in the operator'
 - What an intruder left on the disk is gone with the next image, within days for an edge that sleeps.
 - An image of AWS's that breaks the edge is found by the trial in each deployment, and not by us before.
 - An edge that never sleeps is away for some minutes about once a week. Its sessions start again, at $0.05 for each tunnel that is then visited, unless they can be taken up ([ADR-0005-008](0005-008-edge-sleeps-after-an-hour-without-use.md)).
-- The watcher may now change the machine's disk too, with images of Amazon's alone, so it is a security control.
+- The watcher may now change the machine's disk too, with images of Amazon's alone, so it is a security control ([ADR-0005-012](0005-012-broken-into-edge-is-confined-and-shut-off.md)).
 - We have to keep the public list of security fixes, and say in each release whether it holds one.

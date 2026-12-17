@@ -21,7 +21,7 @@ The months are computed for 1, 10 and 100 users, with one tunnel each, 8 hours o
 
 ## Consequences
 
-- Whoever breaks into the edge sees everything that passes through it, reaches every service published to all in the deployment, and the services published to self of each owner who is signed in there. They reach no service that its device did not publish.
+- Whoever breaks into the edge sees everything that passes through it, reaches every service published to all in the deployment, and the services published to self of each owner who is signed in there. They reach no service that its device did not publish, and nothing else in the operator's account ([ADR-0005-012](0005-012-broken-into-edge-is-confined-and-shut-off.md)).
 - A visitor to one tunnel keeps the edge awake for all. That costs at most a machine that is awake all month: about $7.4 for a `t4g.nano`, $17 for a `t4g.small` and $29 for a `t4g.medium`.
 - One busy or hostile visitor can slow the edge for everybody, so what each service and each stranger may take of it has a limit ([ADR-0005-010](0005-010-what-strangers-can-make-a-deployment-spend.md)).
 - When the machine is replaced, made bigger or lost, every public name is away until it is back.
