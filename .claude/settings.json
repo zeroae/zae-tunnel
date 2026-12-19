@@ -1,6 +1,6 @@
 {
   "extraKnownMarketplaces": {
-    "zeroae.com": {
+    "zeroae": {
       "source": {
         "source": "github",
         "repo": "zeroae/skills"
@@ -8,7 +8,7 @@
     }
   },
   "enabledPlugins": {
-    "zae@zeroae.com": true,
+    "zae@zeroae": true,
     "foresight@foresight-vendored": false,
     "superpowers@foresight-vendored": false,
     "mattpocock-skills@foresight-vendored": false
